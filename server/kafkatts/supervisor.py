@@ -472,6 +472,8 @@ class SupervisorHandler(BaseHTTPRequestHandler):
                 log.info("line %r: qwen, %.0f ms", text[:80], (time.perf_counter() - started) * 1000)
                 return
             if outcome in ("stopped", "broken"):
+                # Nothing more will be written: close, so a caller still listening is never left waiting
+                self.close_connection = True
                 return
             if sup.piper.state != "ready":  # Qwen failed before any audio, and no Piper to take it
                 if not headers_sent:
@@ -517,10 +519,15 @@ class SupervisorHandler(BaseHTTPRequestHandler):
             sock = socket.create_connection(("127.0.0.1", worker.port), timeout=2)
         except OSError as exc:
             return f"no answer: {exc}", False
-        writer: Optional[Writer] = None
         try:
             sock.sendall(b"POST /speak HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
                          + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
+        except OSError as exc:
+            # The worker, not the bridge: on Windows one killed a moment ago can accept and then reset
+            sock.close()
+            return f"no answer: {exc}", False
+        writer: Optional[Writer] = None
+        try:
             head, data = b"", b""
             end = FrameEnd()
             last = time.monotonic()

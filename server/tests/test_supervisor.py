@@ -257,3 +257,42 @@ def test_a_worker_with_no_audio_in_time_leaves_the_line_to_piper_before_the_brid
         server.shutdown()
         server.server_close()
         fake.server.shutdown()
+
+
+def test_a_worker_that_resets_while_taking_a_line_does_not_leave_the_caller_waiting(tmp_path, monkeypatch):
+    """On Windows a worker killed a moment ago can still accept the connection and then reset it while the
+    line goes over. That is the worker failing, not the bridge hanging up: the caller must get an answer."""
+    real_connect = socket.create_connection
+
+    class ResettingWorker:
+        def sendall(self, _data):
+            raise ConnectionResetError(10054, "An existing connection was forcibly closed by the remote host")
+
+        def close(self):
+            pass
+
+    class Alive:
+        pid = 1
+
+        def poll(self):
+            return None
+
+    worker = Worker([sys.executable, "-c", "pass"])
+    worker.port = 1  # never dialled for real: the fake below answers for it
+    worker.proc, worker.snapshot = Alive(), {"state": "ready"}
+    monkeypatch.setattr(supervisor.socket, "create_connection",
+                        lambda address, *a, **k: ResettingWorker() if address[1] == worker.port else real_connect(address, *a, **k))
+    sup = Supervisor(worker, PiperFallback(None), LexiconFile(tmp_path / "lexicon.txt"))
+    server = make_supervisor_server(sup, "127.0.0.1", 0)
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+    try:
+        body = json.dumps({"text": "The worker died just now.", "rate": 0}).encode()
+        sock = real_connect(("127.0.0.1", server.server_address[1]), timeout=5)
+        sock.sendall(b"POST /speak HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                     + f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+        reply = sock.recv(65536)  # before the fix: nothing came, and this timed out
+        sock.close()
+        assert reply.startswith(b"HTTP/1.1 503"), reply[:80]
+    finally:
+        server.shutdown()
+        server.server_close()
