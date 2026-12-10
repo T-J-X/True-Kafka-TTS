@@ -969,7 +969,7 @@ $xamlRaw = @'
         <!-- ====================================================================== -->
         <Border x:Name="DragBar" VerticalAlignment="Top" Height="44" Background="Transparent" Padding="24,10,16,0">
           <Grid>
-            <TextBlock Text="VOICE STUDIO" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeInkMuted}" VerticalAlignment="Center"/>
+            <TextBlock x:Name="StudioVersionLabel" Text="VOICE STUDIO" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeInkMuted}" VerticalAlignment="Center"/>
 
             <!-- These sit over Kafka's art, not over the glass column -->
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -1903,7 +1903,7 @@ function Select-HelperTab([int]$idx) {
 # ---- Fast Loopback Health Probe ----
 function Get-LiveHealth {
     if ($PreviewState -eq 'green') {
-        return [pscustomobject]@{ state = 'ready'; backend = 'faster-qwen3-tts'; speed = 1.4; voice = 'qwen'; lines = 18; lines_by_voice = [pscustomobject]@{ qwen = 18; piper = 1 } }
+        return [pscustomobject]@{ state = 'ready'; backend = 'faster-qwen3-tts'; speed = 1.7; voice = 'qwen'; lines = 18; cache_hits = 5; lines_by_voice = [pscustomobject]@{ qwen = 18; piper = 1 } }
     }
     if ($PreviewState -eq 'amber') {
         return [pscustomobject]@{ state = 'loading'; voice = 'piper'; loading_s = 12; last_load_s = 28; lines = 2; lines_by_voice = [pscustomobject]@{ qwen = 0; piper = 2 } }
@@ -2237,7 +2237,13 @@ function Update-LiveStatus {
     (Find-El 'StateLineText').Text   = $stateLine
     Set-ThemeBrush (Find-El 'StateLineText') 'Ink' $stateKey
     Set-ThemeBrush (Find-El 'StateDot') 'Dot' $stateKey
-    (Find-El 'InlineStatsText').Text = "Qwen $qwenLines  $dot  Piper $piperLines"
+    $cacheHits = 0
+    if ($null -ne $h -and $h.PSObject.Properties['cache_hits'] -and $null -ne $h.cache_hits) {
+        $cacheHits = [int]$h.cache_hits
+    }
+    $statsText = "Qwen $qwenLines  $dot  Piper $piperLines"
+    if ($cacheHits -gt 0) { $statsText += "  $dot  Cache $cacheHits" }
+    (Find-El 'InlineStatsText').Text = $statsText
     (Find-El 'GreetingText').Text    = Format-GreetingLine $h
     # With no server the button starts one, and only then does it carry a colour (amber: this needs doing).
     (Find-El 'RestartSrvBtn').Content = if ($null -ne $h) { 'Restart' } else { 'Start' }
@@ -2649,6 +2655,15 @@ function Get-UpdateChannel {
     return 'alpha'
 }
 
+function Update-StudioVersionLabel {
+    $dot = [char]0x00B7
+    $ch = (Get-UpdateChannel).ToUpper()
+    $tag = Get-InstalledKitTag
+    $verNum = Get-KitTagNumber $tag
+    $verPart = if ($verNum -gt 0) { "V$verNum $ch" } elseif ($PreviewState -ne 'auto') { "V10 $ch" } else { $ch }
+    (Find-El 'StudioVersionLabel').Text = "VOICE STUDIO  $dot  $verPart"
+}
+
 function Set-UpdateChannel([string]$ch) {
     $norm = if ($ch -and $ch.Trim().ToLower() -eq 'stable') { 'stable' } else { 'alpha' }
     try {
@@ -2656,12 +2671,14 @@ function Set-UpdateChannel([string]$ch) {
         Set-ItemProperty -Path 'HKCU:\SOFTWARE\KafkaTTS' -Name 'UpdateChannel' -Value $norm
     } catch { }
     (Find-El 'UpdateChannelBtn').Content = $norm.ToUpper()
+    Update-StudioVersionLabel
     return $norm
 }
 
 $script:updateChannel = Get-UpdateChannel
 (Find-El 'UpdateChannelBtn').Content = $script:updateChannel.ToUpper()
 (Find-El 'UpdateCheckBtn').ToolTip   = "Check for updates ($($script:updateChannel.ToUpper()) channel)"
+Update-StudioVersionLabel
 
 function Start-UpdateCheck([switch]$Manual) {
     if (($PreviewState -or $env:KAFKA_UI_SHOT) -and -not $Manual) { return }
