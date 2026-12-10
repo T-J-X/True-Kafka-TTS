@@ -503,6 +503,27 @@ def make_avatar_badge(path: Path, size: int = 92, colour: str = GREEN):
 
 # ---- the icon ---------------------------------------------------------------------------------------
 
+def enable_windows_menu_theme() -> None:
+    """Allow Windows 10/11 native tray context menus to follow Dark Mode or Light Mode automatically."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ux = ctypes.WinDLL("uxtheme.dll")
+        # Ordinal 135: SetPreferredAppMode(1 = AllowDark -> follows Windows system Dark/Light setting)
+        set_mode = ux[135]
+        set_mode.argtypes = [ctypes.c_int]
+        set_mode.restype = ctypes.c_int
+        set_mode(1)
+        # Ordinal 136: FlushMenuThemes()
+        flush = ux[136]
+        flush.argtypes = []
+        flush.restype = None
+        flush()
+    except Exception:  # noqa: BLE001 - safe no-op on older Windows builds
+        pass
+
+
 class Tray:
     def __init__(self, args: argparse.Namespace):
         self.args = args
@@ -708,6 +729,7 @@ class Tray:
     def run(self) -> int:
         import pystray
 
+        enable_windows_menu_theme()
         self.refresh(with_checks=False)
         self.icon = pystray.Icon("KafkaTTS", make_image(self.colour), self.tip, menu=self.menu())
 

@@ -21,6 +21,13 @@ if (-not $PreviewOnly) {
 }
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
+try {
+    Add-Type -Namespace KafkaInstShell -Name AppId -MemberDefinition @'
+[DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+public static extern int SetCurrentProcessExplicitAppUserModelID(string AppID);
+'@ -ErrorAction SilentlyContinue
+    [KafkaInstShell.AppId]::SetCurrentProcessExplicitAppUserModelID('TJX.TrueKafkaTTS.Installer') | Out-Null
+} catch { }
 
 $Kit = Split-Path $PSScriptRoot -Parent
 $Assets = Join-Path $PSScriptRoot 'assets'
@@ -606,6 +613,9 @@ $heroBmp = Load-Bitmap $HeroPath
 if ($heroBmp) { (Find-El 'HeroImage').Source = $heroBmp }
 $avBmp = Load-Bitmap $AvatarPath
 if ($avBmp) { (Find-El 'AvatarImg').Source = $avBmp }
+$icoBmp = Load-Bitmap (Join-Path $Assets 'kafka_app.ico')
+if (-not $icoBmp) { $icoBmp = Load-Bitmap (Join-Path $Assets 'kafka_ring_green.png') }
+if ($icoBmp) { $window.Icon = $icoBmp }
 $logoBmp = Load-Bitmap $LogoPath
 $logoCyanBmp = Load-Bitmap (Join-Path $Assets 'tjx_logo_cyan.png')
 $logoMagBmp  = Load-Bitmap (Join-Path $Assets 'tjx_logo_mag.png')

@@ -13,6 +13,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+try {
+    Add-Type -Namespace KafkaDlShell -Name AppId -MemberDefinition @'
+[DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+public static extern int SetCurrentProcessExplicitAppUserModelID(string AppID);
+'@ -ErrorAction SilentlyContinue
+    [KafkaDlShell.AppId]::SetCurrentProcessExplicitAppUserModelID('TJX.TrueKafkaTTS.Downloader') | Out-Null
+} catch { }
 
 $ProjectGitHub = 'https://github.com/T-J-X/True-Kafka-TTS'
 $Here = $PSScriptRoot
@@ -308,6 +315,9 @@ if ($heroBmp) { (Find-El 'HeroImage').Source = $heroBmp }
 $avBmp = Load-Bitmap (Join-Path $Assets 'kafka_ring_green.png')
 if (-not $avBmp) { $avBmp = Load-Bitmap (Join-Path $Assets 'kafka_avatar.png') }
 if ($avBmp) { (Find-El 'AvatarImg').Source = $avBmp }
+$icoBmp = Load-Bitmap (Join-Path $Assets 'kafka_app.ico')
+if (-not $icoBmp) { $icoBmp = $avBmp }
+if ($icoBmp) { $window.Icon = $icoBmp }
 $logoBmp = Load-Bitmap (Join-Path $Assets 'tjx_logo.png')
 $logoCyanBmp = Load-Bitmap (Join-Path $Assets 'tjx_logo_cyan.png')
 $logoMagBmp  = Load-Bitmap (Join-Path $Assets 'tjx_logo_mag.png')

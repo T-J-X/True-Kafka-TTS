@@ -486,6 +486,7 @@ Set-ItemProperty $SettingsKey -Name 'Certificate' -Value $thumbprint
 
 # Desktop icons for everyone on the PC: "Test Kafka Voice" (she speaks, then says whatever is typed)
 # and "Kafka Doctor" (checks everything, starts the server, writes KafkaDoctor.txt).
+$appIco = Join-Path $InstallDir 'assets\kafka_app.ico'
 foreach ($icon in @(@('Test Kafka Voice', 'Hear the Kafka voice, and type lines for her to say'),
                     @('Kafka Doctor', 'Check the Kafka voice, start its server, and write KafkaDoctor.txt'))) {
     try {
@@ -493,6 +494,7 @@ foreach ($icon in @(@('Test Kafka Voice', 'Hear the Kafka voice, and type lines 
         $lnk.TargetPath = Join-Path $InstallDir "$($icon[0]).cmd"
         $lnk.WorkingDirectory = $InstallDir
         $lnk.Description = $icon[1]
+        if (Test-Path -LiteralPath $appIco) { $lnk.IconLocation = "$appIco,0" }
         $lnk.Save()
     } catch { Write-Warning "could not put '$($icon[0])' on the desktop ($($_.Exception.Message)): it is in $InstallDir" }
 }
@@ -507,13 +509,25 @@ try {
     $lnk.Arguments = "`"$trayScript`""
     $lnk.WorkingDirectory = $InstallDir
     $lnk.Description = 'The Kafka voice tray icon: is the voice working, test it, start its server'
+    if (Test-Path -LiteralPath $appIco) { $lnk.IconLocation = "$appIco,0" }
     $lnk.Save()
+    $studioPs1 = Join-Path $InstallDir 'helper-ui.ps1'
+    if (Test-Path -LiteralPath $studioPs1) {
+        $slnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $programs 'True Kafka Voice Studio.lnk'))
+        $slnk.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $slnk.Arguments = "-STA -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File `"$studioPs1`""
+        $slnk.WorkingDirectory = $InstallDir
+        $slnk.Description = 'True Kafka TTS Voice Studio: test sentences live, check WoW setup & SAPI health'
+        if (Test-Path -LiteralPath $appIco) { $slnk.IconLocation = "$appIco,0" }
+        $slnk.Save()
+    }
     $guide = Join-Path $InstallDir 'tutorial.html'
     if (Test-Path -LiteralPath $guide) {
         $glnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $programs 'Kafka voice guide.lnk'))
         $glnk.TargetPath = $guide
         $glnk.WorkingDirectory = $InstallDir
         $glnk.Description = 'How to use Kafka voice with Spoken Players - Chat TTS and how the Rust SAPI bridge works'
+        if (Test-Path -LiteralPath $appIco) { $glnk.IconLocation = "$appIco,0" }
         $glnk.Save()
     }
 } catch { Write-Warning "could not add 'Kafka voice tray' to the Start menu: $($_.Exception.Message)" }
