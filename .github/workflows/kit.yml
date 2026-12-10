@@ -9,8 +9,15 @@ on:
     inputs:
       version:
         description: "Kit version (the release is kit-<version>, the kit folder KafkaTTS_<version>)"
-        default: "v4"
+        default: "v8"
         required: true
+      channel:
+        description: "Release channel (alpha publishes as a GitHub pre-release; stable publishes as Latest)"
+        type: choice
+        default: "alpha"
+        options:
+          - alpha
+          - stable
       dry_run:
         description: "Dry run: build and check everything, but do not publish a release"
         type: boolean
@@ -69,7 +76,18 @@ jobs:
       - name: Cut it into parts
         run: |
           python tools/kit.py split "$WORK/KafkaTTS_${VERSION}.zip" --out "$WORK/release" --version "$VERSION" --remove-zip
-          ls -l "$WORK/release"
+          # Lightweight fast-update archive (~10 MB) for PCs that already have Python, PyTorch, Piper & Qwen 1.7B installed.
+          UPD="$WORK/upd/KafkaTTS_update"
+          mkdir -p "$UPD/bridge/dist"
+          cp -r install server refs "$UPD/"
+          cp bridge/dist/kafka_sapi.dll bridge/dist/kafka_sapi.dll.sha256 "$UPD/bridge/dist/"
+          rm -rf "$UPD/install/tests" "$UPD/server/tests"
+          find "$UPD" -type d -name "__pycache__" -exec rm -rf {} +
+          printf '%s\n' "kit-${VERSION} ($(git rev-parse --short HEAD))" > "$UPD/kit-version.txt"
+          (cd "$WORK/upd" && zip -q -r "$WORK/release/KafkaTTS_update.zip" KafkaTTS_update)
+          (cd "$WORK/release" && sha256sum KafkaTTS_update.zip > KafkaTTS_update.zip.sha256)
+          rm -rf "$WORK/upd"
+          ls -lh "$WORK/release"
           cat "$WORK/release/SHA256SUMS.txt"
           cat "$WORK/release/SHA256SUMS.txt" >> "$GITHUB_STEP_SUMMARY"
       - name: Publish the release
@@ -77,13 +95,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          CHANNEL: ${{ inputs.channel }}
         run: |
           tag="kit-${VERSION}"
           cd "$WORK/release"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release edit "$tag" --title "Kafka voice kit ${VERSION}" --notes-file release-notes.md
+          if [ "$CHANNEL" = "alpha" ]; then
+            title="Kafka voice kit ${VERSION} [Alpha]"
+            pre_flag="--prerelease"
           else
-            gh release create "$tag" --target "$GITHUB_SHA" --title "Kafka voice kit ${VERSION}" --notes-file release-notes.md
+            title="Kafka voice kit ${VERSION}"
+            pre_flag="--prerelease=false"
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --title "$title" $pre_flag --notes-file release-notes.md
+          else
+            if [ "$CHANNEL" = "alpha" ]; then
+              gh release create "$tag" --target "$GITHUB_SHA" --title "$title" --prerelease --notes-file release-notes.md
+            else
+              gh release create "$tag" --target "$GITHUB_SHA" --title "$title" --notes-file release-notes.md
+            fi
           fi
           # Parts of an earlier run of this version that this one does not have would confuse the joiner's user.
           for old in $(gh release view "$tag" --json assets --jq '.assets[].name'); do
@@ -96,7 +126,7 @@ jobs:
               sleep 30
             done
           done
-          gh release upload "$tag" "Join-Kafka-kit.cmd#Join Kafka kit.cmd" SHA256SUMS.txt kit.json --clobber
+          gh release upload "$tag" "Join-Kafka-kit.cmd#Join Kafka kit.cmd" SHA256SUMS.txt KafkaTTS_update.zip KafkaTTS_update.zip.sha256 kit.json --clobber
           url=$(gh release view "$tag" --json url --jq .url)
           echo "Release: $url"
           echo "Release: $url" >> "$GITHUB_STEP_SUMMARY"

@@ -258,12 +258,19 @@ Copy-Item (Join-Path $Kit 'server\kafka_server.py'), (Join-Path $Kit 'server\req
 Copy-Item (Join-Path $Kit 'server\kafkatts') (Join-Path $InstallDir 'server') -Recurse -Force
 Get-ChildItem (Join-Path $InstallDir 'server') -Recurse -Directory -Filter '__pycache__' | Remove-Item -Recurse -Force
 $lexicon = Join-Path $InstallDir 'server\lexicon.txt'
+$lexiconDefault = Join-Path $InstallDir 'server\lexicon.default.txt'
 if (Test-Path $lexicon) {
-    Write-Host "  keeping your edited lexicon.txt (the kit's is lexicon.default.txt)"
+    $uneditedLexicon = (Test-Path $lexiconDefault) -and ((Get-FileHash -LiteralPath $lexicon -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $lexiconDefault -Algorithm SHA256).Hash)
+    if ($uneditedLexicon) {
+        Copy-Item (Join-Path $Kit 'server\lexicon.txt') $lexicon -Force
+        Write-Host "  updated lexicon.txt with new pronunciations"
+    } else {
+        Write-Host "  keeping your edited lexicon.txt (the kit's is lexicon.default.txt)"
+    }
 } else {
     Copy-Item (Join-Path $Kit 'server\lexicon.txt') $lexicon
 }
-Copy-Item (Join-Path $Kit 'server\lexicon.txt') (Join-Path $InstallDir 'server\lexicon.default.txt') -Force
+Copy-Item (Join-Path $Kit 'server\lexicon.txt') $lexiconDefault -Force
 Copy-Item -Path @('common.ps1', 'uninstall.ps1', 'test-voice.ps1', 'simulate-wow.ps1', 'Test Kafka Voice.cmd', 'doctor.ps1',
                   'Kafka Doctor.cmd', 'Uninstall.cmd', 'kafka_tray.py', 'tray-helper.ps1', 'helper-ui.ps1', 'tutorial.html' | ForEach-Object { Join-Path $PSScriptRoot $_ }) `
           -Destination $InstallDir -Force
@@ -279,6 +286,8 @@ $kitPiper = Join-Path $Kit 'piper'
 if (Test-Path (Join-Path $kitPiper 'en_US-kafka-medium.onnx')) {
     New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir 'piper') | Out-Null
     Copy-Item -Path (Join-Path $kitPiper 'en_US-kafka-medium.onnx*') -Destination (Join-Path $InstallDir 'piper') -Force
+} elseif (Test-Path -LiteralPath $piperVoice) {
+    Write-Host "  keeping existing Piper voice ($piperVoice)"
 } else {
     Write-Warning "the kit has no Piper voice (piper\): while Kafka's model loads, lines go to the Windows backup voice"
     $piperVoice = $null
@@ -403,6 +412,8 @@ if ($isRepoId) {
             $why = Test-Checkpoint -Folder $modelDir -Speaker $Speaker
             if ($why) { throw "copying the model to $modelDir failed: $why" }
         }
+    } elseif (-not (Test-Checkpoint -Folder $modelDir -Speaker $Speaker)) {
+        Write-Step "The voice model is already installed"
     } else {
         Write-Step "Downloading $Checkpoint (about 4.5 GB the first time)"
         & $venvPython -c "import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1], local_dir=sys.argv[2])" $Checkpoint $modelDir

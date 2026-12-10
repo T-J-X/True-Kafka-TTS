@@ -76,14 +76,41 @@ def installed_kit_version(install_dir: Path = HERE, local_appdata: Optional[Path
     return ""
 
 
-def find_ready_release(releases: list, installed_tag: str) -> Optional[str]:
+def read_update_channel() -> str:
+    """Release channel ('alpha' or 'stable', default 'alpha' while in Alpha)."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"SOFTWARE\KafkaTTS", 0, winreg.KEY_READ) as k:
+            val = str(winreg.QueryValueEx(k, "UpdateChannel")[0] or "").strip().lower()
+            if val in ("alpha", "stable"):
+                return val
+    except (OSError, ImportError):
+        pass
+    return "alpha"
+
+
+def write_update_channel(channel: str) -> str:
+    norm = "stable" if str(channel or "").strip().lower() == "stable" else "alpha"
+    try:
+        import winreg
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"SOFTWARE\KafkaTTS") as k:
+            winreg.SetValueEx(k, "UpdateChannel", 0, winreg.REG_SZ, norm)
+    except (OSError, ImportError):
+        pass
+    return norm
+
+
+def find_ready_release(releases: list, installed_tag: str, channel: str = "alpha") -> Optional[str]:
     """Return the newest non-draft kit-* tag that has kit.json uploaded (full build green) and is newer
-    than `installed_tag`, or None when already up to date."""
+    than `installed_tag`, respecting `channel` ('alpha' includes pre-releases; 'stable' skips them)."""
     have_num = parse_kit_version(installed_tag)
+    ch = str(channel or "alpha").strip().lower()
     best_tag: Optional[str] = None
     best_num = have_num
     for rel in releases or ():
         if not isinstance(rel, dict) or rel.get("draft"):
+            continue
+        if ch == "stable" and rel.get("prerelease"):
             continue
         tag = str(rel.get("tag_name") or "")
         if not tag.startswith("kit-"):
@@ -99,7 +126,7 @@ def find_ready_release(releases: list, installed_tag: str) -> Optional[str]:
 
 
 def check_github_update(installed_tag: str, api_url: str = GITHUB_RELEASES_API,
-                        timeout: float = 4.0) -> Optional[str]:
+                        timeout: float = 4.0, channel: str = "alpha") -> Optional[str]:
     try:
         req = urllib.request.Request(
             api_url,
@@ -108,7 +135,7 @@ def check_github_update(installed_tag: str, api_url: str = GITHUB_RELEASES_API,
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
         if isinstance(data, list):
-            return find_ready_release(data, installed_tag)
+            return find_ready_release(data, installed_tag, channel=channel)
     except Exception:  # noqa: BLE001 - offline or GitHub rate limit
         pass
     return None
@@ -598,6 +625,7 @@ class Tray:
         self.notices = Notices()
         self.tip = "Kafka voice: checking"
         self.quiet_mode = True   # quiet by default: the avatar ring shows status without spamming Windows toasts
+        self.update_channel = read_update_channel()
         self.update_tag: Optional[str] = None
         self.notified_update_tag: Optional[str] = None
         self._update_checking = False
@@ -656,7 +684,8 @@ class Tray:
 
         def worker() -> None:
             try:
-                tag = check_github_update(installed_kit_version(HERE))
+                self.update_channel = read_update_channel()
+                tag = check_github_update(installed_kit_version(HERE), channel=self.update_channel)
                 if tag:
                     changed = False
                     should_notify = False
@@ -757,8 +786,37 @@ class Tray:
         webbrowser.open(PROJECT_GITHUB)
 
     def download_update(self, *_):
-        cmd = [powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ONE_LINE_INSTALLER]
+        ch = read_update_channel()
+        cmd_str = f"$env:KAFKA_UPDATE_CHANNEL='{ch}'; {ONE_LINE_INSTALLER}"
+        cmd = [powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd_str]
         subprocess.Popen(cmd, creationflags=CREATE_NEW_CONSOLE if sys.platform == "win32" else 0)
+
+    def toggle_update_channel(self, *_):
+        nxt = "stable" if read_update_channel() == "alpha" else "alpha"
+        self.update_channel = write_update_channel(nxt)
+        self.update_tag = None
+        if self.icon is not None:
+            self.icon.update_menu()
+        self.check_updates_now()
+
+    def check_updates_now(self, *_):
+        def _run():
+            ch = read_update_channel()
+            self.update_channel = ch
+            cur = installed_kit_version(HERE)
+            tag = check_github_update(cur, channel=ch)
+            if tag:
+                self.update_tag = tag
+                if self.icon is not None:
+                    self.icon.update_menu()
+                self.notify(f"{PROJECT_NAME} update ready ({ch})",
+                            f"{tag} is ready on GitHub. Click 'Download update ({tag})' in the tray menu for a fast update.")
+            else:
+                self.update_tag = None
+                if self.icon is not None:
+                    self.icon.update_menu()
+                self.notify(PROJECT_NAME, f"You are up to date on {ch} ({cur or 'latest'}).")
+        threading.Thread(target=_run, name="kafkatray-update-manual", daemon=True).start()
 
     def doctor(self, *_):
         self.open_console("Kafka Doctor.cmd")
@@ -827,6 +885,8 @@ class Tray:
             Item("Quiet mode (no popups)", self.toggle_quiet, checked=lambda _item: self.quiet_mode),
             Item("Run Kafka Doctor", self.doctor),
             Item("Open logs folder", self.open_logs),
+            Item("Check for updates", self.check_updates_now),
+            Item(lambda _item: f"Update channel: {self.update_channel.title()} (switch)", self.toggle_update_channel),
             Item("GitHub (T-J-X/True-Kafka-TTS)", self.open_github),
             Menu.SEPARATOR,
             Item("Quit", self.quit),

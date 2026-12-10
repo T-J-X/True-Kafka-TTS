@@ -171,3 +171,14 @@ def test_find_ready_release_requires_kit_json_and_newer_version(tmp_path):
     kit_dir.mkdir()
     (kit_dir / "installed.txt").write_text("kit-v7\n", encoding="utf-8")
     assert tray.installed_kit_version(tmp_path, local_appdata=tmp_path) == "kit-v7"
+
+
+def test_find_ready_release_respects_alpha_and_stable_channels():
+    releases = [
+        {"tag_name": "kit-v9", "draft": False, "prerelease": True, "assets": [{"name": "kit.json"}]},
+        {"tag_name": "kit-v8", "draft": False, "prerelease": False, "assets": [{"name": "kit.json"}]},
+    ]
+    assert tray.find_ready_release(releases, "kit-v7", channel="alpha") == "kit-v9"
+    assert tray.find_ready_release(releases, "kit-v7", channel="stable") == "kit-v8"
+    assert tray.find_ready_release(releases, "kit-v8", channel="stable") is None
+    assert tray.find_ready_release(releases, "kit-v8", channel="alpha") == "kit-v9"

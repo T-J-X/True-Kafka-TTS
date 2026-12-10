@@ -1,4 +1,4 @@
-# True Kafka TTS by TJX: downloads the newest kit, checks it, unpacks it and installs it.
+﻿# True Kafka TTS by TJX: downloads the newest kit, checks it, unpacks it and installs it.
 # In PowerShell (Start menu > type PowerShell > Enter), paste this line and press Enter:
 #
 #     irm https://raw.githubusercontent.com/T-J-X/True-Kafka-TTS/main/get-kafka.ps1 | iex
@@ -132,15 +132,23 @@ try {
     Start-DownloadHud
 
     # ---- 1. Which kit ----------------------------------------------------------------------------
-    Step 'Finding the newest Kafka kit'
+    $Channel = if ($env:KAFKA_UPDATE_CHANNEL) { $env:KAFKA_UPDATE_CHANNEL.Trim().ToLower() } else {
+        try {
+            $ch = (Get-ItemProperty -LiteralPath 'HKCU:\SOFTWARE\KafkaTTS' -Name 'UpdateChannel' -ErrorAction SilentlyContinue).UpdateChannel
+            if ($ch -and "$ch".Trim()) { "$ch".Trim().ToLower() } else { 'alpha' }
+        } catch { 'alpha' }
+    }
+    if ($Channel -notin @('alpha', 'stable')) { $Channel = 'alpha' }
+    Step "Finding the newest Kafka kit ($Channel channel)"
     $headers = @{ 'User-Agent' = 'kafka-kit-installer'; 'Accept' = 'application/vnd.github+json' }
     try {
         if ($env:KAFKA_KIT_VERSION) {
             $release = Invoke-RestMethod -Uri "$Api/repos/$Repo/releases/tags/kit-$($env:KAFKA_KIT_VERSION)" -Headers $headers -TimeoutSec 30
         } else {
             $all = @(Invoke-RestMethod -Uri "$Api/repos/$Repo/releases?per_page=50" -Headers $headers -TimeoutSec 30)
-            $release = @($all | ForEach-Object { $_ } | Where-Object { -not $_.draft -and $_.tag_name -like 'kit-*' } |
-                Sort-Object { [datetime]$_.published_at } -Descending)[0]
+            $release = @($all | ForEach-Object { $_ } | Where-Object {
+                (-not $_.draft) -and ($_.tag_name -like 'kit-*') -and (($Channel -eq 'alpha') -or (-not $_.prerelease))
+            } | Sort-Object { [datetime]$_.published_at } -Descending)[0]
         }
     } catch {
         $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }
@@ -201,7 +209,85 @@ try {
     $kitFolder = Join-Path $kitDir ($zipName -replace '\.zip$', '')
     $haveKit = (Test-Path -LiteralPath $unpackedMark) -and (Test-Path -LiteralPath (Join-Path $kitFolder 'install\install.ps1'))
 
-    if (-not $haveKit) {
+    # Fast update mode: when a healthy existing install already has the Qwen 1.7B model, Piper ONNX,
+    # and verified Python/PyTorch venv, download only the tiny ~10 MB code/UI/bridge update archive
+    # instead of re-downloading the 7.3 GB offline kit. Set $env:KAFKA_FULL_KIT = '1' to force full kit.
+    $existingInstallDir = $null
+    if ($hasVoice) {
+        try { $existingInstallDir = (Get-ItemProperty -LiteralPath $SettingsKey -Name 'InstallDir' -ErrorAction SilentlyContinue).InstallDir } catch { }
+    }
+    $canFastUpdate = $false
+    if ($existingInstallDir -and ($env:KAFKA_FULL_KIT -ne '1') -and (Test-Path -LiteralPath $existingInstallDir)) {
+        $hasVenvOk  = (Test-Path -LiteralPath (Join-Path $existingInstallDir 'venv\.kafka-ok')) -and (Test-Path -LiteralPath (Join-Path $existingInstallDir 'venv\Scripts\python.exe'))
+        $hasModelOk = Test-Path -LiteralPath (Join-Path $existingInstallDir 'models\Qwen--Qwen3-TTS-12Hz-1.7B-Base\model.safetensors')
+        $hasPiperOk = Test-Path -LiteralPath (Join-Path $existingInstallDir 'piper\en_US-kafka-medium.onnx')
+        $canFastUpdate = $hasVenvOk -and $hasModelOk -and $hasPiperOk
+    }
+    $updateAsset = $assets | Where-Object { $_.name -eq 'KafkaTTS_update.zip' } | Select-Object -First 1
+    $updateShaAsset = $assets | Where-Object { $_.name -eq 'KafkaTTS_update.zip.sha256' } | Select-Object -First 1
+    $fastZipUrl = if ($updateAsset) { "$($updateAsset.browser_download_url)" } elseif ($release.zipball_url) { "$($release.zipball_url)" } else { '' }
+    $fastUpdateMode = $canFastUpdate -and (-not $haveKit) -and [bool]$fastZipUrl
+
+    if ($fastUpdateMode) {
+        $updSizeMB = if ($updateAsset -and $updateAsset.size) { [Math]::Round(([double]$updateAsset.size) / 1MB, 1) } else { 0 }
+        $sizeNote = if ($updSizeMB -gt 0) { "$updSizeMB MB" } else { 'lightweight archive' }
+        Step "Fast update to $tag ($sizeNote - keeping your Qwen 1.7B model, Piper voice & Python runtime)"
+        New-Item -ItemType Directory -Force -Path $downloads | Out-Null
+        $updZip = Join-Path $downloads 'KafkaTTS_update.zip'
+        $updTotal = if ($updateAsset -and $updateAsset.size) { [int64]$updateAsset.size } else { [int64](15 * 1MB) }
+        Set-DownloadHud @{ stage = 2; doneBytes = 0; totalBytes = $updTotal; partialPath = $updZip; title = "FAST UPDATE  $dot  $($tag.ToUpper()) ($sizeNote)"; sub = 'Keeping existing Qwen 1.7B model, Piper voice and PyTorch venv'; detail = 'Downloading only the updated server, UI, bridge and guide files...' }
+        $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+        if (Test-Path -LiteralPath $curl) {
+            $curlArgs = @('-L', '--fail', '--retry', '5', '--retry-delay', '3', '--connect-timeout', '30', '-H', 'User-Agent: kafka-kit-installer', '-o', $updZip, $fastZipUrl)
+            if ($script:UiStateFile) { $curlArgs = @('-sS') + $curlArgs }
+            & $curl @curlArgs
+            if ($LASTEXITCODE -ne 0) { Fail "Fast update download failed (curl exit code $LASTEXITCODE)." "check the internet connection. $Again" }
+        } else {
+            Invoke-WebRequest -Uri $fastZipUrl -OutFile $updZip -UseBasicParsing -Headers @{ 'User-Agent' = 'kafka-kit-installer' } -TimeoutSec 120
+        }
+        if ($updateShaAsset) {
+            Set-DownloadHud @{ stage = 4; pct = 82; title = "VERIFYING FAST UPDATE  $dot  SHA-256"; detail = 'Checking SHA-256 integrity of KafkaTTS_update.zip...' }
+            $shaText = [Text.Encoding]::UTF8.GetString((Invoke-WebRequest -Uri $updateShaAsset.browser_download_url -UseBasicParsing -Headers @{ 'User-Agent' = 'kafka-kit-installer' } -TimeoutSec 60).Content)
+            if ($shaText -match '^([0-9a-fA-F]{64})\b') {
+                $wantUpdSha = $Matches[1].ToUpper()
+                if ((Get-FileHash -LiteralPath $updZip -Algorithm SHA256).Hash -ne $wantUpdSha) {
+                    Remove-Item -LiteralPath $updZip -Force -ErrorAction SilentlyContinue
+                    Fail 'The fast update archive came down damaged (SHA-256 mismatch).' $Again
+                }
+                Say '  fast update archive verified (SHA-256 OK)' 'Green'
+            }
+        }
+        Step 'Unpacking fast update'
+        Set-DownloadHud @{ stage = 5; pct = 92; title = 'UNPACKING FAST UPDATE'; sub = 'Ready in seconds...'; detail = 'Extracting updated server, Voice Studio, tray and bridge files...' }
+        $fresh = Join-Path $Root 'kit.new'
+        if (Test-Path -LiteralPath $fresh) { Remove-Item -LiteralPath $fresh -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $fresh | Out-Null
+        $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+        $unzipped = $false
+        if (Test-Path -LiteralPath $tar) {
+            & $tar -xf $updZip -C $fresh
+            $unzipped = $LASTEXITCODE -eq 0
+        }
+        if (-not $unzipped) {
+            Remove-Item -LiteralPath $fresh -Recurse -Force -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Force -Path $fresh | Out-Null
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [IO.Compression.ZipFile]::ExtractToDirectory($updZip, $fresh)
+        }
+        $topDir = Get-ChildItem -LiteralPath $fresh -Directory | Select-Object -First 1
+        if (-not $topDir -or -not (Test-Path -LiteralPath (Join-Path $topDir.FullName 'install\install.ps1'))) {
+            Remove-Item -LiteralPath $fresh -Recurse -Force -ErrorAction SilentlyContinue
+            Fail 'The fast update archive did not contain install\install.ps1.' $Again
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $topDir.FullName 'kit-version.txt'))) {
+            Set-Content -LiteralPath (Join-Path $topDir.FullName 'kit-version.txt') -Value $tag
+        }
+        if (Test-Path -LiteralPath $kitDir) { Remove-Item -LiteralPath $kitDir -Recurse -Force }
+        Move-Item -LiteralPath $fresh -Destination $kitDir
+        $kitFolder = Join-Path $kitDir $topDir.Name
+        Remove-Item -LiteralPath $downloads -Recurse -Force -ErrorAction SilentlyContinue
+        Say "  unpacked fast update to $kitFolder" 'Green'
+    } elseif (-not $haveKit) {
         # ---- 3. Room on the disk -----------------------------------------------------------------
         New-Item -ItemType Directory -Force -Path $downloads | Out-Null
         $have = [int64]0
@@ -379,17 +465,20 @@ try {
     Remove-Item -LiteralPath $instErrFile, $instStatusFile -Force -ErrorAction SilentlyContinue
     if (-not $Unattended -and (Test-Path -LiteralPath $uiScript)) {
         try {
+            $uiArgs = @('-STA', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$uiScript`"")
+            if ($fastUpdateMode) { $uiArgs += '-FastUpdate' }
             $run = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -Verb RunAs -WindowStyle Hidden -Wait -PassThru `
-                -ArgumentList '-STA', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$uiScript`""
+                -ArgumentList $uiArgs
         } catch {
             Fail 'The installer needs administrator rights, and Windows did not give them (No was clicked?).' "$Again Click Yes when Windows asks (on an account that is not an administrator, the PC's owner types their password there)."
         }
     } else {
         $script = (Join-Path $kitFolder 'install\install.ps1').Replace("'", "''")
+        $fastFlag = if ($fastUpdateMode) { ' -SkipPython -Yes' } else { '' }
         $pause = if ($Unattended) { '' } else { "Write-Host ''; Read-Host 'Press Enter to close this window' | Out-Null; " }
         # Encoded, so that no path (spaces, apostrophes) is broken on the way. A stop is shown, and kept.
         $command = "`$Host.UI.RawUI.WindowTitle = 'True Kafka TTS by TJX - Installer'; `$code = 0; " +
-                   "try { & '$script' } catch { Write-Host ''; Write-Host `$_ -ForegroundColor Red; `$code = 1 }; " +
+                   "try { & '$script'$fastFlag } catch { Write-Host ''; Write-Host `$_ -ForegroundColor Red; `$code = 1 }; " +
                    "$pause exit `$code"
         $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
         try {
@@ -418,7 +507,9 @@ try {
     Say "  True Kafka TTS ($tag) by TJX is installed. Start WoW, type /sp and pick 'Spoken Players Kafka'." 'Green'
     Say "  Kafka's avatar icon by the clock shows live status (Red = offline, Amber = Piper backup, Green/Blue/Purple = full Kafka); click it to open the Helper."
     Say '  GitHub: https://github.com/T-J-X/True-Kafka-TTS' 'Cyan'
-    Say "  The kit stays in $kitFolder (about $(GB $unpacked) GB); you can delete that folder if you need the room."
+    if (-not $fastUpdateMode) {
+        Say "  The kit stays in $kitFolder (about $(GB $unpacked) GB); you can delete that folder if you need the room."
+    }
 } catch {
     Set-DownloadHud @{ stage = 2; error = "$($_.Exception.Message)"; title = 'DOWNLOAD STOPPED'; detail = 'You can close this window and re-run the same PowerShell line to resume right where it stopped.' }
     Say ''

@@ -973,6 +973,13 @@ $xamlRaw = @'
 
             <!-- These sit over Kafka's art, not over the glass column -->
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+              <Button x:Name="UpdateCheckBtn" Style="{StaticResource KBtnIcon}" ToolTip="Check GitHub for updates" Margin="0,0,6,0">
+                <Grid Width="16" Height="16">
+                  <Path Width="12" Height="12" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                        Data="M11,2 L13,2 L13,9.5 L15.5,7 L17,8.5 L12,13.5 L7,8.5 L8.5,7 L11,9.5 Z M5,15 H19 V17 H5 Z"/>
+                  <Ellipse x:Name="UpdateBtnDot" Width="5" Height="5" Fill="{DynamicResource ThemeOk}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-1,-1,0" Visibility="Collapsed"/>
+                </Grid>
+              </Button>
               <Button x:Name="RefreshBtn" Style="{StaticResource KBtnIcon}" ToolTip="Refresh live status (F5)" Margin="0,0,6,0">
                 <Path Width="12" Height="12" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                       Data="M17.65,6.35A7.958,7.958 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z"/>
@@ -1146,8 +1153,10 @@ $xamlRaw = @'
                 <TextBlock x:Name="UpdateBannerDesc" Text="A new True Kafka TTS release is ready on GitHub." Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInk}"/>
               </StackPanel>
               <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="UpdateChannelBtn" Content="ALPHA" Style="{StaticResource KBtnGhost}" Padding="8,0" Margin="0,0,4,0"
+                        ToolTip="Current update channel (click to switch between Alpha and Stable)"/>
                 <Button x:Name="UpdateNowBtn" Content="DOWNLOAD UPDATE" Style="{StaticResource KBtnGlass}" Height="28" Padding="12,0" Margin="0,0,4,0"
-                        ToolTip="Download and install the newest True Kafka TTS kit from GitHub"/>
+                        ToolTip="Download and install the newest True Kafka TTS update from GitHub"/>
                 <Button x:Name="DismissUpdateBtn" Content="x" Style="{StaticResource KBtnGhost}" Padding="8,0" ToolTip="Dismiss"/>
               </StackPanel>
             </Grid>
@@ -2634,9 +2643,43 @@ function Get-InstalledKitTag {
     return ''
 }
 
-function Start-UpdateCheck {
-    if ($PreviewState -or $env:KAFKA_UI_SHOT) { return }
+function Get-UpdateChannel {
+    $ch = Get-RegValue 'HKCU:\SOFTWARE\KafkaTTS' 'UpdateChannel'
+    if ($ch -and "$ch".Trim().ToLower() -in @('alpha', 'stable')) { return "$ch".Trim().ToLower() }
+    return 'alpha'
+}
+
+function Set-UpdateChannel([string]$ch) {
+    $norm = if ($ch -and $ch.Trim().ToLower() -eq 'stable') { 'stable' } else { 'alpha' }
+    try {
+        if (-not (Test-Path 'HKCU:\SOFTWARE\KafkaTTS')) { New-Item -Path 'HKCU:\SOFTWARE\KafkaTTS' -Force | Out-Null }
+        Set-ItemProperty -Path 'HKCU:\SOFTWARE\KafkaTTS' -Name 'UpdateChannel' -Value $norm
+    } catch { }
+    (Find-El 'UpdateChannelBtn').Content = $norm.ToUpper()
+    return $norm
+}
+
+$script:updateChannel = Get-UpdateChannel
+(Find-El 'UpdateChannelBtn').Content = $script:updateChannel.ToUpper()
+(Find-El 'UpdateCheckBtn').ToolTip   = "Check for updates ($($script:updateChannel.ToUpper()) channel)"
+
+function Start-UpdateCheck([switch]$Manual) {
+    if (($PreviewState -or $env:KAFKA_UI_SHOT) -and -not $Manual) { return }
     if ($null -ne $script:updateClient) { return }
+    $script:updateChannel = Get-UpdateChannel
+    $chUpper = $script:updateChannel.ToUpper()
+    (Find-El 'UpdateChannelBtn').Content = $chUpper
+    $script:manualUpdateCheck = [bool]$Manual
+    if ($Manual) {
+        $script:dismissedUpdateTag = ''
+        $dot = [char]0x00B7
+        (Find-El 'UpdateBannerTitle').Text = "$chUpper  $dot  CHECKING FOR UPDATES..."
+        (Find-El 'UpdateBannerTitle').Foreground = $window.Resources['ThemeAccent']
+        (Find-El 'UpdateBanner').BorderBrush = $window.Resources['ThemeEdge']
+        (Find-El 'UpdateBannerDesc').Text  = "Checking GitHub Releases ($($script:updateChannel) channel)..."
+        (Find-El 'UpdateNowBtn').Visibility = 'Collapsed'
+        (Find-El 'UpdateBanner').Visibility = 'Visible'
+    }
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         $wc = New-Object Net.WebClient
@@ -2645,39 +2688,83 @@ function Start-UpdateCheck {
         $wc.Add_DownloadStringCompleted({
             param($sender, $ev)
             $script:updateClient = $null
+            $wasManual = $script:manualUpdateCheck
+            $script:manualUpdateCheck = $false
+            $ch = $script:updateChannel
+            $chU = $ch.ToUpper()
             try { $sender.Dispose() } catch { }
-            if ($ev.Error -or $ev.Cancelled -or -not $ev.Result) { return }
+            if ($ev.Error -or $ev.Cancelled -or -not $ev.Result) {
+                if ($wasManual) {
+                    $window.Dispatcher.Invoke([action]{
+                        (Find-El 'UpdateBannerTitle').Text = "$chU  UPDATE CHECK FAILED"
+                        (Find-El 'UpdateBannerTitle').Foreground = $window.Resources['ThemeWarn']
+                        (Find-El 'UpdateBanner').BorderBrush = $window.Resources['ThemeWarn']
+                        (Find-El 'UpdateBannerDesc').Text  = 'Could not reach GitHub right now. Try again in a moment.'
+                        (Find-El 'UpdateNowBtn').Visibility = 'Collapsed'
+                        (Find-El 'UpdateBanner').Visibility = 'Visible'
+                    })
+                }
+                return
+            }
             try {
                 $rels = @($ev.Result | ConvertFrom-Json)
-                $installedNum = Get-KitTagNumber (Get-InstalledKitTag)
+                $installedTag = Get-InstalledKitTag
+                $installedNum = Get-KitTagNumber $installedTag
                 $best = $null; $bestNum = $installedNum
+                $latestReady = $null; $latestReadyNum = 0
                 foreach ($r in $rels) {
                     if ($r.draft -or -not $r.tag_name -or ($r.tag_name -notlike 'kit-*')) { continue }
+                    if ($ch -eq 'stable' -and $r.prerelease) { continue }
                     $assets = @($r.assets)
                     $hasKitJson = (@($assets | Where-Object { $_.name -eq 'kit.json' }).Count -gt 0)
                     if (-not $hasKitJson) { continue }
                     $num = Get-KitTagNumber "$($r.tag_name)"
+                    if ($num -gt $latestReadyNum) { $latestReadyNum = $num; $latestReady = $r }
                     if ($num -gt $bestNum) { $bestNum = $num; $best = $r }
                 }
-                if ($best -and "$($best.tag_name)" -ne $script:dismissedUpdateTag) {
+                $dot = [char]0x00B7
+                if ($best -and ($wasManual -or "$($best.tag_name)" -ne $script:dismissedUpdateTag)) {
                     $tag = "$($best.tag_name)"
                     $script:availableUpdateTag = $tag
-                    $dot = [char]0x00B7
                     $window.Dispatcher.Invoke([action]{
-                        (Find-El 'UpdateBannerTitle').Text = "UPDATE READY  $dot  $($tag.ToUpper())"
-                        (Find-El 'UpdateBannerDesc').Text  = 'New True Kafka TTS release is built and ready on GitHub.'
+                        (Find-El 'UpdateBtnDot').Visibility = 'Visible'
+                        (Find-El 'UpdateCheckBtn').ToolTip  = "Update ready ($chU): $tag (click to view)"
+                        (Find-El 'UpdateBannerTitle').Text = "$chU  $dot  UPDATE READY  $dot  $($tag.ToUpper())"
+                        (Find-El 'UpdateBannerTitle').Foreground = $window.Resources['ThemeOk']
+                        (Find-El 'UpdateBanner').BorderBrush = $window.Resources['ThemeOk']
+                        (Find-El 'UpdateBannerDesc').Text  = 'Fast update ready on GitHub (keeps your model and settings).'
+                        (Find-El 'UpdateNowBtn').Visibility = 'Visible'
+                        (Find-El 'UpdateBanner').Visibility = 'Visible'
+                    })
+                } elseif ($wasManual) {
+                    $verLabel = if ($installedTag) { $installedTag.ToUpper() } elseif ($latestReady) { "$($latestReady.tag_name)".ToUpper() } else { 'LATEST' }
+                    $window.Dispatcher.Invoke([action]{
+                        (Find-El 'UpdateBtnDot').Visibility = 'Collapsed'
+                        (Find-El 'UpdateCheckBtn').ToolTip  = "Check for updates ($chU channel)"
+                        (Find-El 'UpdateBannerTitle').Text = "$chU  $dot  UP TO DATE  $dot  $verLabel"
+                        (Find-El 'UpdateBannerTitle').Foreground = $window.Resources['ThemeAccent']
+                        (Find-El 'UpdateBanner').BorderBrush = $window.Resources['ThemeEdge']
+                        (Find-El 'UpdateBannerDesc').Text  = "You are running the newest ready release on the $ch channel."
+                        (Find-El 'UpdateNowBtn').Visibility = 'Collapsed'
                         (Find-El 'UpdateBanner').Visibility = 'Visible'
                     })
                 }
             } catch { }
         })
         $script:updateClient = $wc
-        $wc.DownloadStringAsync((New-Object Uri('https://api.github.com/repos/T-J-X/True-Kafka-TTS/releases?per_page=15')))
+        $wc.DownloadStringAsync((New-Object Uri('https://api.github.com/repos/T-J-X/True-Kafka-TTS/releases?per_page=20')))
     } catch { $script:updateClient = $null }
 }
 
+(Find-El 'UpdateCheckBtn').Add_Click({ Start-UpdateCheck -Manual })
+(Find-El 'UpdateChannelBtn').Add_Click({
+    $next = if ((Get-UpdateChannel) -eq 'alpha') { 'stable' } else { 'alpha' }
+    $script:updateChannel = Set-UpdateChannel $next
+    Start-UpdateCheck -Manual
+})
 (Find-El 'UpdateNowBtn').Add_Click({
-    $cmd = "irm https://raw.githubusercontent.com/T-J-X/True-Kafka-TTS/main/get-kafka.ps1 | iex"
+    $ch = Get-UpdateChannel
+    $cmd = "`$env:KAFKA_UPDATE_CHANNEL='$ch'; irm https://raw.githubusercontent.com/T-J-X/True-Kafka-TTS/main/get-kafka.ps1 | iex"
     Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $cmd
 })
 (Find-El 'DismissUpdateBtn').Add_Click({

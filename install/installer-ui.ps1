@@ -11,6 +11,7 @@ param(
     [string]$InstallDir = (Join-Path $env:ProgramFiles 'KafkaTTS'),
     [string]$PlayerName = 'Louie',
     [string]$VoiceName = 'Spoken Players Kafka',
+    [switch]$FastUpdate,
     [switch]$PreviewOnly
 )
 
@@ -75,8 +76,8 @@ $hasOfflineKit = Test-Path (Join-Path $Kit 'wheels\torch-*.whl')
 $savedPlayer = Get-RegValue 'HKCU:\SOFTWARE\KafkaTTS' 'PlayerName'
 if (-not $savedPlayer) { $savedPlayer = Get-RegValue $SettingsKey 'PlayerName' }
 if ($savedPlayer -and -not $PSBoundParameters.ContainsKey('PlayerName')) { $PlayerName = "$savedPlayer" }
-$modeText = if ($existingInstall) { 'UPGRADE READY' } else { 'FRESH INSTALL' }
-$sourceText = if ($hasOfflineKit) { 'All-in-one kit' } else { 'Online setup' }
+$modeText = if ($FastUpdate -and $existingInstall) { 'FAST UPDATE' } elseif ($existingInstall) { 'UPGRADE READY' } else { 'FRESH INSTALL' }
+$sourceText = if ($FastUpdate -and $existingInstall) { 'Fast update (keeps model & Python)' } elseif ($hasOfflineKit) { 'All-in-one kit' } else { 'Online setup' }
 
 function Find-WowAddonStatus {
     $wowRoots = New-Object System.Collections.Generic.List[string]
@@ -1696,11 +1697,12 @@ $pollTimer.Add_Tick({
 
     $instScript = Join-Path $PSScriptRoot 'install.ps1'
     $noTaskFlag = if (-not (Find-El 'ChkTasks').IsChecked) { ' -NoTask' } else { '' }
+    $skipPyFlag = if ($FastUpdate -and (Test-Path -LiteralPath (Join-Path $script:finalDir 'venv\.kafka-ok')) -and (Test-Path -LiteralPath (Join-Path $script:finalDir 'venv\Scripts\python.exe'))) { ' -SkipPython' } else { '' }
     $psExe = Join-Path $PSHOME 'powershell.exe'
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
-    $psi.Arguments = "/d /c `"`"$psExe`" -NoProfile -ExecutionPolicy Bypass -File `"$instScript`" -InstallDir `"$($script:finalDir)`" -VoiceName `"$($script:finalVoice)`" -PlayerName `"$chosenName`" -Yes$noTaskFlag > `"$($script:logFile)`" 2>&1`""
+    $psi.Arguments = "/d /c `"`"$psExe`" -NoProfile -ExecutionPolicy Bypass -File `"$instScript`" -InstallDir `"$($script:finalDir)`" -VoiceName `"$($script:finalVoice)`" -PlayerName `"$chosenName`" -Yes$noTaskFlag$skipPyFlag > `"$($script:logFile)`" 2>&1`""
     $psi.WorkingDirectory = $PSScriptRoot
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
