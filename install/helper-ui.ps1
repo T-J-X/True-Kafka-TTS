@@ -711,9 +711,8 @@ $xamlRaw = @'
     </Style>
     <!-- KIT:END -->
 
-    <!-- Theme brushes. This window has a dark and a light glass. Every colour that differs between the two is read
-         from one of these with DynamicResource, and Apply-GlassTheme swaps the values, so a hidden tab follows too.
-         They start as the kit's dark values: the window is right even before the script has picked a theme. -->
+    <!-- Theme brushes: the kit's dark glass values under the names the column's text, cards and controls read
+         (with DynamicResource), so code can point an element at a state colour by name. -->
     <SolidColorBrush x:Key="ThemeInkHi" Color="#F5F7FC"/>
     <SolidColorBrush x:Key="ThemeInk" Color="#D5DCEB"/>
     <SolidColorBrush x:Key="ThemeInkMuted" Color="#93A0BC"/>
@@ -969,12 +968,8 @@ $xamlRaw = @'
           <Grid>
             <TextBlock Text="VOICE STUDIO" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeInkMuted}" VerticalAlignment="Center"/>
 
-            <!-- These sit over Kafka's art, not over the glass column, so they keep the kit's dark glass in both themes -->
+            <!-- These sit over Kafka's art, not over the glass column -->
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-              <Button x:Name="ThemeBtn" Style="{StaticResource KBtnIcon}" ToolTip="Switch between dark and light glass" Margin="0,0,6,0">
-                <Path x:Name="ThemeIcon" Width="12" Height="12" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                      Data="M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A9,9 0 0,0 21,12C21,11.5 20.96,11 20.87,10.5C20.22,11.4 19.18,12 18,12A6,6 0 0,1 12,6C12,4.82 12.6,3.78 13.5,3.13C13,3.04 12.5,3 12,3Z"/>
-              </Button>
               <Button x:Name="RefreshBtn" Style="{StaticResource KBtnIcon}" ToolTip="Refresh live status (F5)" Margin="0,0,6,0">
                 <Path Width="12" Height="12" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                       Data="M17.65,6.35A7.958,7.958 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z"/>
@@ -1054,7 +1049,7 @@ $xamlRaw = @'
             </Grid>
 
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-              <!-- The dark shade lifts the white title off the lens; Apply-GlassTheme turns it off on the light glass -->
+              <!-- The dark shade lifts the white title off the lens -->
               <TextBlock x:Name="HeroTitleText" Text="TRUE KAFKA TTS" Style="{StaticResource KTextTitle}" Foreground="{DynamicResource ThemeInkHi}">
                 <TextBlock.Effect>
                   <DropShadowEffect x:Name="HeroTitleShade" Color="#060912" BlurRadius="18" ShadowDepth="2" Direction="270" Opacity="0.96"/>
@@ -1746,9 +1741,8 @@ function Make-GradBrush([string]$c0, [string]$c1, [string]$c2, [double]$x0 = 0, 
 }
 
 # ---- Theme brushes ----
-# Every colour that differs between the dark and the light glass is one of the window's Theme* brushes (see the
-# XAML). Set-ThemeBrush points one colour of an element at one of them by name, which is what DynamicResource does
-# in the XAML: the element then follows the theme switch by itself, also while its tab is hidden.
+# The column's colours are the window's Theme* brushes (see the XAML). Set-ThemeBrush points one colour of an
+# element at one of them by name, which is what DynamicResource does in the XAML.
 #   $what: Ink = text colour, Fill = background, Edge = border, Stroke / Dot = outline / fill of a shape.
 function Set-ThemeBrush($el, [string]$what, [string]$key) {
     try {
@@ -1955,88 +1949,21 @@ function Read-BridgeSummary {
     return $out
 }
 
-# ---- Match Windows Dark / Light System Theme Automatically (with one-click toggle) ----
-function Test-WindowsLightMode {
+# ---- The glass: dark only ----
+# The lens behind the left column fades from dense smoked glass into Kafka's art.
+function Apply-GlassTheme {
     try {
-        $v = Get-ItemPropertyValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name 'AppsUseLightTheme' -ErrorAction Stop
-        return ([int]$v -eq 1)
-    } catch { return $false }
-}
-$script:isLightGlass = Test-WindowsLightMode
-
-# The theme is three things: the lens behind the left column (LeftScrim), the Theme* brushes that every text, card
-# and glass control on that column reads, and the icon on the theme button. Nothing is coloured element by element,
-# so all three tabs change together, the hidden ones included.
-#   Dark:  the kit as it is (light ink on smoked glass).
-#   Light: an ice lens; cards, wells and glass buttons turn to white frosted glass with an ink hairline, text
-#          turns to dark ink, and the state colours deepen so they still read at 4.5:1 on the pale glass.
-# The window buttons and the TJX mark sit over Kafka's art, not over the lens: they stay dark in both themes.
-function Apply-GlassTheme([bool]$lightMode) {
-    $script:isLightGlass = $lightMode
-    # A theme that fails half way must not stop the window: what is already set stays, the rest keeps its last value.
-    try {
-        $res = $window.Resources
         $scrim = New-Object Windows.Media.LinearGradientBrush
         $scrim.StartPoint = New-Object Windows.Point(0, 0.5); $scrim.EndPoint = New-Object Windows.Point(1, 0.5)
-        if ($lightMode) {
-            # The ice stays dense to the right edge of the 648px column (0.56 of the width), then clears over Kafka.
-            [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#E6ECF4FF'), 0.00)))
-            [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#D1E0ECFF'), 0.53)))
-            [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#4DD6E4FF'), 0.60)))
-            [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#00ECF4FF'), 0.70)))
-            (Find-El 'LeftScrim').Fill = $scrim
-            # The dark top and bottom shade would turn the ice grey under the caption and the footer: keep it off the
-            # column and leave it on the art.
-            $shadeMask = New-Object Windows.Media.LinearGradientBrush
-            $shadeMask.StartPoint = New-Object Windows.Point(0, 0.5); $shadeMask.EndPoint = New-Object Windows.Point(1, 0.5)
-            [void]$shadeMask.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#00000000'), 0.00)))
-            [void]$shadeMask.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#00000000'), 0.56)))
-            [void]$shadeMask.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#FF000000'), 0.70)))
-            (Find-El 'EdgeShade').OpacityMask = $shadeMask
-
-            $res['ThemeInkHi']       = Brush '#10182B'
-            $res['ThemeInk']         = Brush '#33405C'
-            $res['ThemeInkMuted']    = Brush '#5A6785'
-            $res['ThemeInkFaint']    = Brush '#7481A0'
-            $res['ThemeBrand']       = Brush '#B3246F'
-            $res['ThemeAccent']      = Brush '#086A8E'
-            $res['ThemeOk']          = Brush '#0A7350'
-            $res['ThemeWarn']        = Brush '#855800'
-            $res['ThemeBad']         = Brush '#BA2540'
-            $res['ThemeGlass']       = Make-GradBrush '#A8FFFFFF' '#A0FAFCFF' '#99F4F8FF' 0 0 0 1
-            $res['ThemeGlassRaised'] = Brush '#F2FFFFFF'
-            $res['ThemeWell']        = Brush '#EBFFFFFF'
-            $res['ThemeChip']        = Brush '#66FFFFFF'
-            $res['ThemeHairline']    = Brush '#2910182B'
-            $res['ThemeEdge']        = Make-GradBrush '#1F10182B' '#2910182B' '#3310182B' 0 0 0 1
-            (Find-El 'ThemeIcon').Data = [Windows.Media.Geometry]::Parse('M12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7M12,1L14.39,5.42L19.53,4.47L18.58,9.61L23,12L18.58,14.39L19.53,19.53L14.39,18.58L12,23L9.61,18.58L4.47,19.53L5.42,14.39L1,12L5.42,9.61L4.47,4.47L9.61,5.42L12,1Z')
-        } else {
-            [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#C40A1022'), 0.00)))
-            [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#AC0E162E'), 0.46)))
-            [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#58121B36'), 0.56)))
-            [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#000C111D'), 0.65)))
-            (Find-El 'LeftScrim').Fill = $scrim
-            (Find-El 'EdgeShade').OpacityMask = $null
-
-            # Each Theme* brush goes back to the kit brush it stands for.
-            $res['ThemeInkHi']       = $res['KInkHi']
-            $res['ThemeInk']         = $res['KInk']
-            $res['ThemeInkMuted']    = $res['KInkMuted']
-            $res['ThemeInkFaint']    = $res['KInkFaint']
-            $res['ThemeBrand']       = $res['KBrand']
-            $res['ThemeAccent']      = $res['KAccent']
-            $res['ThemeOk']          = $res['KOk']
-            $res['ThemeWarn']        = $res['KWarn']
-            $res['ThemeBad']         = $res['KBad']
-            $res['ThemeGlass']       = $res['KGlass']
-            $res['ThemeGlassRaised'] = $res['KGlassRaised']
-            $res['ThemeWell']        = $res['KWell']
-            $res['ThemeChip']        = Brush '#70101729'
-            $res['ThemeHairline']    = $res['KHairline']
-            $res['ThemeEdge']        = $res['KEdge']
-            (Find-El 'ThemeIcon').Data = [Windows.Media.Geometry]::Parse('M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A9,9 0 0,0 21,12C21,11.5 20.96,11 20.87,10.5C20.22,11.4 19.18,12 18,12A6,6 0 0,1 12,6C12,4.82 12.6,3.78 13.5,3.13C13,3.04 12.5,3 12,3Z')
-        }
-    } catch { }
+        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#C40A1022'), 0.00)))
+        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#AC0E162E'), 0.46)))
+        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#58121B36'), 0.56)))
+        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#000C111D'), 0.65)))
+        (Find-El 'LeftScrim').Fill = $scrim
+    } catch {
+        # Cosmetic only: the window still opens. Screenshot runs report it so a broken lens cannot pass unseen.
+        if ($env:KAFKA_UI_SHOT) { [Console]::Out.WriteLine("ui-warn: glass: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))") }
+    }
 }
 
 # ---- Apply State Palette to the Glowing Blue/Purple (or Amber / Red) Rings ----
@@ -2419,7 +2346,6 @@ if (`$v) { `$sp.Voice = `$v }
 (Find-El 'CloseBtn').Add_Click({ Stop-ActiveSpeech; $window.Close() })
 (Find-El 'TjxBadge').Add_MouseLeftButtonUp({ Start-Process $ProjectGitHub })
 (Find-El 'FooterGh').Add_MouseLeftButtonUp({ Start-Process $ProjectGitHub })
-(Find-El 'ThemeBtn').Add_Click({ Apply-GlassTheme (-not $script:isLightGlass) })
 (Find-El 'RefreshBtn').Add_Click({ Update-LiveStatus; Update-PcHealthChecks; Update-WowAddonDetection })
 
 $window.Add_PreviewKeyDown({
@@ -2667,8 +2593,7 @@ $window.Add_Closed({
     try { $mutex.ReleaseMutex(); $mutex.Dispose() } catch { }
 })
 
-if ($env:KAFKA_UI_THEME) { $script:isLightGlass = ($env:KAFKA_UI_THEME -eq 'light') }
-Apply-GlassTheme $script:isLightGlass
+Apply-GlassTheme
 Select-HelperTab 0
 if ($env:KAFKA_UI_TAB) { $shotTab = 0; if ([int]::TryParse($env:KAFKA_UI_TAB, [ref]$shotTab)) { Select-HelperTab $shotTab } }
 Update-LiveStatus

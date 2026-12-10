@@ -117,9 +117,6 @@ if (-not $NoShots) {
         @{ Name = 'helper-health-green'; Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '2'; Theme = 'dark';  Panel = '' },
         @{ Name = 'helper-voice-amber';  Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'amber'); Tab = '0'; Theme = 'dark';  Panel = '' },
         @{ Name = 'helper-voice-red';    Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'red');   Tab = '0'; Theme = 'dark';  Panel = '' },
-        @{ Name = 'helper-voice-light';  Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '0'; Theme = 'light'; Panel = '' },
-        @{ Name = 'helper-wow-light';    Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '1'; Theme = 'light'; Panel = '' },
-        @{ Name = 'helper-health-light'; Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '2'; Theme = 'light'; Panel = '' },
         @{ Name = 'installer';           Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = '' },
         @{ Name = 'installer-progress';  Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = 'progress' },
         @{ Name = 'installer-done';      Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = 'done' },
@@ -147,6 +144,11 @@ if (-not $NoShots) {
         $ok = $exited -and (Test-Path -LiteralPath $png) -and ((Get-Item -LiteralPath $png).Length -gt 30000)
         Check "$($shot.Name): the window opens and renders" $ok "(exited: $exited) $detail"
         if (-not $ok) { continue }
+        # A screen prints "ui-warn:" when a cosmetic step (like the theme) failed inside its try/catch
+        $outFile = Join-Path $OutDir "$($shot.Name).stdout.txt"
+        $warns = @()
+        if (Test-Path -LiteralPath $outFile) { $warns = @(Get-Content -LiteralPath $outFile | Where-Object { $_ -like 'ui-warn:*' }) }
+        Check "$($shot.Name): no cosmetic step failed" ($warns.Count -eq 0) ($warns -join ' | ')
 
         $img = [Drawing.Image]::FromFile($png)
         try {
