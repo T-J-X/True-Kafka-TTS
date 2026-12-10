@@ -514,6 +514,7 @@ class Tray:
         self.lines = {"server": "Server: checking...", "last": "", "wow": "", "checks": [], "test": ""}
         self.notices = Notices()
         self.tip = "Kafka voice: checking"
+        self.quiet_mode = True   # quiet by default: the avatar ring shows status without spamming Windows toasts
         self.icon = None
         self.icon_shown = False
         self.stop = threading.Event()
@@ -588,7 +589,8 @@ class Tray:
         icon.update_menu()
         for title, message in notes:
             log.info("notice: %s: %s", title, message.replace("\n", " "))
-            self.notify(title, message)
+            if not self.quiet_mode:
+                self.notify(title, message)
 
     # -- menu actions --
     def open_console(self, name: str) -> None:
@@ -635,8 +637,15 @@ class Tray:
     def start_server(self, *_):
         running = self.health is not None
         run_helper("Restart" if running else "Start", self.token_key, wait=False)
-        self.notify("Kafka voice", ("Restarting" if running else "Starting") + " the server: Kafka's model takes 1 to 8 minutes to load.")
+        if not self.quiet_mode:
+            self.notify("Kafka voice", ("Restarting" if running else "Starting") + " the server: Kafka's model takes under a minute to load.")
         self.check_now.set()
+
+    def toggle_quiet(self, *_):
+        self.quiet_mode = not self.quiet_mode
+        log.info("quiet_mode set to %s", self.quiet_mode)
+        if self.icon is not None:
+            self.icon.update_menu()
 
     def open_logs(self, *_):
         self.logs.mkdir(parents=True, exist_ok=True)
@@ -684,6 +693,7 @@ class Tray:
             Item("Test voice", self.test_voice),
             Item("Open Setup Guide", self.open_full_guide),
             Item(lambda _item: "Restart server" if self.health is not None else "Start server", self.start_server),
+            Item("Quiet mode (no popups)", self.toggle_quiet, checked=lambda _item: self.quiet_mode),
             Item("Run Kafka Doctor", self.doctor),
             Item("Open logs folder", self.open_logs),
             Item("GitHub (T-J-X/True-Kafka-TTS)", self.open_github),
