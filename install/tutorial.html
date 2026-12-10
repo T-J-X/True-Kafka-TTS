@@ -987,7 +987,7 @@
         <span class="status-pill green">GREEN · BLUE · PURPLE</span>
         <div>
           <strong>Full Qwen3-TTS 1.7B warm &amp; online on GPU</strong>
-          <div class="tier-quote">"Hi Louie, I was waiting for you to hit that button. The TTS server is online and ready for World of Warcraft."</div>
+          <div class="tier-quote">"Hi Louie, I've been waiting for you. This is the real Kafka using a bridge and not Piper, ready to use with World of Warcraft."</div>
         </div>
       </div>
       <div class="tier-row">
@@ -1107,7 +1107,7 @@ function updateLiveStatus() {
         pill.textContent = 'ONLINE // GPU';
         eq.className = 'eq live';
         title.textContent = 'Qwen3-TTS 1.7B warm & ready (' + (h.backend || 'qwen3-tts') + ')';
-        quote.textContent = '"Hi Louie, I was waiting for you to hit that button. The TTS server is online and ready for World of Warcraft."';
+        quote.textContent = '"Hi Louie, I\'ve been waiting for you. This is the real Kafka using a bridge and not Piper, ready to use with World of Warcraft."';
         etaTrack.style.display = 'none';
       } else if (h.state === 'loading') {
         ring.className = 'avatar-ring amber';

@@ -478,6 +478,10 @@ Set-ItemProperty $SettingsKey -Name 'Voice' -Value $(if ($clone) { "clone of $Re
 Set-ItemProperty $SettingsKey -Name 'TokenKey' -Value $tokenKey
 Set-ItemProperty $SettingsKey -Name 'User' -Value $User
 Set-ItemProperty $SettingsKey -Name 'PlayerName' -Value $PlayerName
+try {
+    Confirm-Key 'HKCU:\SOFTWARE\KafkaTTS'
+    Set-ItemProperty 'HKCU:\SOFTWARE\KafkaTTS' -Name 'PlayerName' -Value $PlayerName
+} catch { }
 Set-ItemProperty $SettingsKey -Name 'Certificate' -Value $thumbprint
 
 # Desktop icons for everyone on the PC: "Test Kafka Voice" (she speaks, then says whatever is typed)

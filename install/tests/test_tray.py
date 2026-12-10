@@ -72,9 +72,9 @@ def test_louie_status_messages_and_eta():
     backoff = tray.louie_status_message({"state": "error", "error": "2 earlier tries; trying again at 21:15"})
     assert "Hi Louie, the TTS server is not running yet" in backoff and "21:15" in backoff
     ready = tray.louie_status_message({"state": "ready"})
-    assert "Hi Louie" in ready and "ready" in ready
+    assert "Hi Louie, I've been waiting for you." in ready and "real Kafka using a bridge and not Piper" in ready
     custom = tray.louie_status_message({"state": "ready"}, name="Alex")
-    assert custom.startswith("Hi Alex,") and "ready" in custom
+    assert custom.startswith("Hi Alex, I've been waiting for you.") and "World of Warcraft" in custom
     assert tray.read_player_name() == "Louie" or isinstance(tray.read_player_name(), str)
 
 

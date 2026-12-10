@@ -8,7 +8,7 @@
   When -Text is not given, the spoken line matches the server's live state:
     - server down:      "Hi Louie, the TTS server is not running yet. It needs ..."
     - model loading:    "Hi Louie, take your time, relax, and the TTS server will be on in ..."
-    - server ready:     "Hi Louie, I was waiting for you to hit that button. The TTS server is online and ready for World of Warcraft."
+    - server ready:     "Hi Louie, I've been waiting for you. This is the real Kafka using a bridge and not Piper, ready to use with World of Warcraft."
 
   -StartServer starts the server if it is down (or failed). If Kafka's real voice is still loading,
   the loading message is said at once by her Piper voice, and the ready message is said in her real
@@ -46,7 +46,8 @@ $logDir = Get-LogDir
 # folder gets the result too (the tray shows it), and the player's record of failed loads is cleared.
 $player = Get-RegValue $SettingsKey 'User'
 if (-not $PlayerName) {
-    $savedName = Get-RegValue $SettingsKey 'PlayerName'
+    $savedName = Get-RegValue 'HKCU:\SOFTWARE\KafkaTTS' 'PlayerName'
+    if (-not $savedName) { $savedName = Get-RegValue $SettingsKey 'PlayerName' }
     $PlayerName = if ($savedName) { "$savedName" } else { 'Louie' }
 }
 $playerDir = if ($player -and -not $env:KAFKA_TTS_LOG_DIR) { Get-UserProfileDir $player } else { $null }
@@ -169,7 +170,7 @@ function Get-LouieTestLine($h, [bool]$TriedStart = $false, [string]$Name = 'Loui
         }
         return "Hi $Name, the TTS server is not running yet. It needs a check with Kafka Doctor because the voice model could not load on the graphics card."
     }
-    return "Hi $Name, I was waiting for you to hit that button. The TTS server is online and ready for World of Warcraft."
+    return "Hi $Name, I've been waiting for you. This is the real Kafka using a bridge and not Piper, ready to use with World of Warcraft."
 }
 
 # True once a voice of the server can answer (Kafka, or her Piper voice), or there is no point waiting.

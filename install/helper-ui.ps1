@@ -63,8 +63,11 @@ $savedPort = Get-RegValue $SettingsKey 'Port'
 if ($savedPort -and -not $PSBoundParameters.ContainsKey('Port')) {
     $pVal = 0; if ([int]::TryParse("$savedPort", [ref]$pVal) -and $pVal -gt 0) { $Port = $pVal }
 }
-$savedName = Get-RegValue $SettingsKey 'PlayerName'
+$UserSettingsKey = 'HKCU:\SOFTWARE\KafkaTTS'
+$savedName = Get-RegValue $UserSettingsKey 'PlayerName'
+if (-not $savedName -or -not "$savedName".Trim()) { $savedName = Get-RegValue $SettingsKey 'PlayerName' }
 if (-not $PlayerName) { $PlayerName = if ($savedName -and "$savedName".Trim()) { "$savedName".Trim() } else { 'Louie' } }
+$script:playerName = $PlayerName
 $savedToken = Get-RegValue $SettingsKey 'TokenKey'
 $TokenKey = if ($savedToken) { "$savedToken" } else { 'SpokenPlayers_kafka' }
 if (-not $VoiceName) {
@@ -529,10 +532,14 @@ $xamlRaw = @'
                 <TextBlock x:Name="GreetingText" Text="Checking Kafka TTS status..." Foreground="#F2F5F9" FontSize="11.5" TextWrapping="Wrap"/>
               </Border>
 
-              <StackPanel Orientation="Horizontal">
-                <TextBlock x:Name="MetaLast" Text="Last spoken: none yet" Foreground="#9BA8C2" FontSize="9.5" Margin="0,0,16,0"/>
-                <TextBlock x:Name="MetaWow" Text="WoW: waiting for game" Foreground="#9BA8C2" FontSize="9.5" Margin="0,0,16,0"/>
-                <TextBlock x:Name="MetaPlayer" Text="Player: Louie" Foreground="#3EE6FF" FontSize="9.5" FontWeight="Bold"/>
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock x:Name="MetaLast" Text="Last spoken: none yet" Foreground="#9BA8C2" FontSize="9.5" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                <TextBlock x:Name="MetaWow" Text="WoW: waiting for game" Foreground="#9BA8C2" FontSize="9.5" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                <TextBlock Text="NAME:" Foreground="#3EE6FF" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                <TextBox x:Name="PlayerEditBox" Width="96" Background="#121826" Foreground="#F2F5F9" CaretBrush="#3EE6FF"
+                         BorderBrush="#3A4A6B" BorderThickness="1" Padding="6,2" FontSize="9.5" VerticalAlignment="Center" Margin="0,0,5,0"
+                         ToolTip="Edit your name and press Enter (e.g. Louis is spoken as Louie)"/>
+                <Button x:Name="SaveNameBtn" Content="SAVE" Style="{StaticResource ChipBtn}" Padding="7,2" FontSize="9"/>
               </StackPanel>
             </StackPanel>
 
@@ -824,7 +831,7 @@ $ringBitmaps = @{
 }
 $fallbackAv = Load-Bitmap (Join-Path $Assets 'kafka_avatar.png')
 
-(Find-El 'MetaPlayer').Text = "Player: $PlayerName"
+(Find-El 'PlayerEditBox').Text = $script:playerName
 (Find-El 'WowPickStepText').Text = "Type /sp in WoW chat and select '$VoiceName'. Also available in Esc -> Options -> Accessibility -> Text to Speech."
 (Find-El 'SpeakFeedback').Text = "Ready to speak through '$VoiceName'"
 
@@ -875,24 +882,25 @@ function Format-EtaText($health) {
 }
 
 function Format-GreetingLine($health) {
+    $who = if ($script:playerName) { $script:playerName } else { 'Louie' }
     if ($null -eq $health) {
-        return "Hi $PlayerName, the TTS server is not running yet. Click Start / Restart Server or wait a moment for it to warm up."
+        return "Hi $who, the TTS server is not running yet. Click Start / Restart Server or wait a moment for it to warm up."
     }
     $st = "$($health.state)"
     if ($st -eq 'ready') {
-        return "Hi $PlayerName, I was waiting for you to hit that button. The TTS server is online and ready for World of Warcraft."
+        return "Hi $who, I've been waiting for you. This is the real Kafka using a bridge and not Piper, ready to use with World of Warcraft."
     }
     if ($st -eq 'loading') {
         $eta = Format-EtaText $health
-        return "Hi $PlayerName, take your time, relax, and the TTS server will be on in $eta."
+        return "Hi $who, take your time, relax, and the TTS server will be on in $eta."
     }
     $err = if ($health.PSObject.Properties['error'] -and $health.error) { "$($health.error)" } else { 'warming up' }
     if ($err -match 'starting it again in (\d+)\s*s') {
         $mins = [Math]::Max(1, [int][Math]::Ceiling([int]$Matches[1] / 60.0))
         $unit = if ($mins -eq 1) { 'minute' } else { 'minutes' }
-        return "Hi $PlayerName, take your time, relax, and the TTS server will be on in about $mins $unit."
+        return "Hi $who, take your time, relax, and the TTS server will be on in about $mins $unit."
     }
-    return "Hi $PlayerName, the TTS server is not running yet. It needs attention ($err)."
+    return "Hi $who, the TTS server is not running yet. It needs attention ($err)."
 }
 
 function Read-BridgeSummary {
@@ -1049,7 +1057,7 @@ function Invoke-SpeakLine([string]$line) {
     }
     $script:activeVoiceLabel = $engineTag
 
-    [void](Add-ChatBubble $PlayerName.ToUpper() $cleanLine $true '#C82E86')
+    [void](Add-ChatBubble $script:playerName.ToUpper() $cleanLine $true '#C82E86')
     $script:activeReplyTag = Add-ChatBubble "$engineTag  //  SPEAKING..." $cleanLine $false $accent
     $script:speakStartedAt = Get-Date
     (Find-El 'SpeakFeedback').Text = "Speaking via $engineTag..."
@@ -1095,8 +1103,27 @@ function Send-ChatInput {
         Send-ChatInput
     }
 })
+function Save-PlayerName {
+    $val = (Find-El 'PlayerEditBox').Text.Trim()
+    if (-not $val) { $val = 'Louie'; (Find-El 'PlayerEditBox').Text = $val }
+    $script:playerName = $val
+    try {
+        if (-not (Test-Path $UserSettingsKey)) { New-Item -Path $UserSettingsKey -Force | Out-Null }
+        Set-ItemProperty -Path $UserSettingsKey -Name 'PlayerName' -Value $val
+    } catch { }
+    (Find-El 'GreetingText').Text = Format-GreetingLine $script:lastHealth
+    (Find-El 'SpeakFeedback').Text = "Greeting name saved as '$val'"
+    (Find-El 'SpeakFeedback').Foreground = '#32E67C'
+}
+(Find-El 'SaveNameBtn').Add_Click({ Save-PlayerName })
+(Find-El 'PlayerEditBox').Add_KeyDown({
+    param($s, $e)
+    if ($e.Key -eq [Windows.Input.Key]::Return) { $e.Handled = $true; Save-PlayerName }
+})
+(Find-El 'PlayerEditBox').Add_LostFocus({ Save-PlayerName })
+
 (Find-El 'PresetStatusBtn').Add_Click({ Invoke-SpeakLine (Format-GreetingLine $script:lastHealth) })
-(Find-El 'PresetRaidBtn').Add_Click({ Invoke-SpeakLine "Kill {skull} first, then {cross}. $PlayerName, you tank the adds." })
+(Find-El 'PresetRaidBtn').Add_Click({ Invoke-SpeakLine "Kill {skull} first, then {cross}. $($script:playerName), you tank the adds." })
 (Find-El 'PresetItemBtn').Add_Click({ Invoke-SpeakLine 'Did someone say [Thunderfury, Blessed Blade of the Windseeker]?' })
 (Find-El 'PresetPullBtn').Add_Click({ Invoke-SpeakLine 'Pulling in three, two, one. Pop lust on pull!' })
 

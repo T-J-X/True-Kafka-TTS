@@ -138,7 +138,7 @@ def louie_status_message(health: Optional[dict], name: str = "Louie") -> str:
         return f"Hi {who}, the TTS server is not running yet. It needs a quick start from the Kafka tray icon or a check with Kafka Doctor."
     state = health.get("state")
     if state in ("ready", "idle"):
-        return f"Hi {who}, I was waiting for you to hit that button. The TTS server is online and ready for World of Warcraft."
+        return f"Hi {who}, I've been waiting for you. This is the real Kafka using a bridge and not Piper, ready to use with World of Warcraft."
     if state == "loading":
         return f"Hi {who}, take your time, relax, and the TTS server will be on in {eta_minutes_text(health)}."
     error = str(health.get("error") or "")
@@ -251,15 +251,19 @@ class Notices:
 # ---- Windows: settings, the server, the checks ------------------------------------------------------
 
 def read_player_name() -> str:
-    """The player's greeting name chosen during install (default Louie)."""
+    """The player's greeting name (user-editable in HKCU, or installer default in HKLM, fallback Louie)."""
     try:
         import winreg
-        view = winreg.KEY_READ | winreg.KEY_WOW64_64KEY
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\KafkaTTS", 0, view) as k:
-            val = winreg.QueryValueEx(k, "PlayerName")[0]
-            if val and str(val).strip():
-                return str(val).strip()
-    except (OSError, ImportError):
+        for hive, flags in ((winreg.HKEY_CURRENT_USER, winreg.KEY_READ),
+                            (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_READ | winreg.KEY_WOW64_64KEY)):
+            try:
+                with winreg.OpenKey(hive, r"SOFTWARE\KafkaTTS", 0, flags) as k:
+                    val = winreg.QueryValueEx(k, "PlayerName")[0]
+                    if val and str(val).strip():
+                        return str(val).strip()
+            except OSError:
+                continue
+    except ImportError:
         pass
     return "Louie"
 
