@@ -1037,5 +1037,31 @@ $window.Add_Closed({
     $pollTimer.Stop()
 })
 
+# ---- Dev / CI screenshot hook (install/tests/ui_checks.ps1): KAFKA_UI_SHOT=<file.png> renders this window once, then closes ----
+if ($env:KAFKA_UI_SHOT) {
+    $window.Add_ContentRendered({
+        $shotTimer = New-Object Windows.Threading.DispatcherTimer
+        $shotTimer.Interval = [TimeSpan]::FromMilliseconds(1600)
+        $shotTimer.Add_Tick({
+            param($sender, $tickArgs)
+            $sender.Stop()
+            try {
+                $shotW = [int][Math]::Ceiling($window.ActualWidth)
+                $shotH = [int][Math]::Ceiling($window.ActualHeight)
+                $rtb = New-Object Windows.Media.Imaging.RenderTargetBitmap($shotW, $shotH, 96, 96, [Windows.Media.PixelFormats]::Pbgra32)
+                $rtb.Render($window)
+                $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder
+                $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($rtb))
+                $shotStream = [IO.File]::Create($env:KAFKA_UI_SHOT)
+                try { $enc.Save($shotStream) } finally { $shotStream.Dispose() }
+            } catch {
+                [IO.File]::WriteAllText("$($env:KAFKA_UI_SHOT).err", "$_")
+            }
+            $window.Close()
+        })
+        $shotTimer.Start()
+    })
+}
+
 [void]$window.ShowDialog()
 if (-not $PreviewOnly -and -not $script:installSucceeded) { exit 1 }

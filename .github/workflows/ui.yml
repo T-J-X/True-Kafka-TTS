@@ -1,0 +1,28 @@
+name: ui screens
+
+# Opens the three WPF screens (Voice Studio Helper, Installer, Downloader) on Windows PowerShell 5.1,
+# checks their XAML and art, renders each to an image and prints the images into the log
+# (tools/ui_shots.py reads them back from the job log).
+
+on:
+  push:
+    paths: ["install/**", ".github/workflows/ui.yml"]
+  pull_request:
+    paths: ["install/**", ".github/workflows/ui.yml"]
+  workflow_dispatch:
+
+jobs:
+  screens:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Screen checks and renders (Windows PowerShell 5.1)
+        shell: powershell
+        run: ./install/tests/ui_checks.ps1 -EmitShots -OutDir "$env:RUNNER_TEMP\kafka_ui_shots"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ui-shots
+          path: ${{ runner.temp }}/kafka_ui_shots/*.png
+          if-no-files-found: ignore

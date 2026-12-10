@@ -571,14 +571,23 @@ $xamlRaw = @'
         <!-- LAYER 0: FULL-BLEED BESPOKE KAFKA STUDIO HERO + LEFT FROSTED BLUR LENS -->
         <!-- ====================================================================== -->
         <Image x:Name="HeroImage" Stretch="UniformToFill" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+        <!-- Each tab has its own Kafka art: the next one fades in on this layer, then becomes the base -->
+        <Image x:Name="HeroImageNext" Stretch="UniformToFill" HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0"/>
 
         <!-- Real GPU Backdrop Blur Lens behind the left UI studio (Kafka on right stays 100% razor-sharp!) -->
         <Border HorizontalAlignment="Left" Width="676" Margin="12,12,0,12" CornerRadius="18" ClipToBounds="True" Opacity="0.78" IsHitTestVisible="False">
-          <Image x:Name="HeroBlurImage" Width="1200" Height="676" HorizontalAlignment="Left" VerticalAlignment="Center" Stretch="UniformToFill" Margin="-12,-12,0,0">
-            <Image.Effect>
-              <BlurEffect Radius="26" RenderingBias="Performance"/>
-            </Image.Effect>
-          </Image>
+          <Grid>
+            <Image x:Name="HeroBlurImage" Width="1200" Height="676" HorizontalAlignment="Left" VerticalAlignment="Center" Stretch="UniformToFill" Margin="-12,-12,0,0">
+              <Image.Effect>
+                <BlurEffect Radius="26" RenderingBias="Performance"/>
+              </Image.Effect>
+            </Image>
+            <Image x:Name="HeroBlurImageNext" Width="1200" Height="676" HorizontalAlignment="Left" VerticalAlignment="Center" Stretch="UniformToFill" Margin="-12,-12,0,0" Opacity="0">
+              <Image.Effect>
+                <BlurEffect Radius="26" RenderingBias="Performance"/>
+              </Image.Effect>
+            </Image>
+          </Grid>
         </Border>
 
         <!-- Tinted Indigo-Violet Liquid Glass Scrim on left, 100% transparent over Kafka on right -->
@@ -1303,6 +1312,14 @@ if ($heroBmp) {
     (Find-El 'HeroImage').Source = $heroBmp
     (Find-El 'HeroBlurImage').Source = $heroBmp
 }
+# One Kafka backdrop per tab (Voice Studio, WoW Setup, Bridge & Health). A missing file falls back to the studio art.
+$script:tabArt = @(
+    $heroBmp,
+    (Load-Bitmap (Join-Path $Assets 'kafka_studio_hero_wow.jpg')),
+    (Load-Bitmap (Join-Path $Assets 'kafka_studio_hero_health.jpg'))
+)
+for ($artIdx = 0; $artIdx -lt $script:tabArt.Count; $artIdx++) { if (-not $script:tabArt[$artIdx]) { $script:tabArt[$artIdx] = $heroBmp } }
+$script:shownArt = $heroBmp
 $avBmp = Load-Bitmap (Join-Path $Assets 'kafka_avatar.png')
 if ($avBmp) { (Find-El 'AvatarImg').Source = $avBmp }
 
@@ -1370,6 +1387,36 @@ Start-RingSpin 'StageHaloRot'  0   360  54
     (Find-El 'ComposerGlow').Opacity = 0.24
 })
 
+# ---- Per-Tab Kafka Backdrop Crossfade (sharp stage art + the blurred copy behind the glass) ----
+function Set-TabBackdrop([int]$idx) {
+    try {
+        if ($idx -lt 0 -or $idx -ge $script:tabArt.Count) { return }
+        $art = $script:tabArt[$idx]
+        if (-not $art -or [object]::ReferenceEquals($art, $script:shownArt)) { return }
+        $script:shownArt = $art
+        $next = Find-El 'HeroImageNext'
+        $nextBlur = Find-El 'HeroBlurImageNext'
+        $next.Source = $art
+        $nextBlur.Source = $art
+        $ease = New-Object Windows.Media.Animation.CubicEase
+        $ease.EasingMode = [Windows.Media.Animation.EasingMode]::EaseInOut
+        $fade = New-Object Windows.Media.Animation.DoubleAnimation(0.0, 1.0, [TimeSpan]::FromMilliseconds(420))
+        $fade.EasingFunction = $ease
+        $fade.Add_Completed({
+            # The newest art becomes the base layer; the fading layer goes back to invisible for the next change.
+            (Find-El 'HeroImage').Source = $script:shownArt
+            (Find-El 'HeroBlurImage').Source = $script:shownArt
+            $n = Find-El 'HeroImageNext'; $nb = Find-El 'HeroBlurImageNext'
+            if ([object]::ReferenceEquals($n.Source, $script:shownArt)) {
+                $n.BeginAnimation([Windows.UIElement]::OpacityProperty, $null); $n.Opacity = 0
+                $nb.BeginAnimation([Windows.UIElement]::OpacityProperty, $null); $nb.Opacity = 0
+            }
+        })
+        $next.BeginAnimation([Windows.UIElement]::OpacityProperty, $fade)
+        $nextBlur.BeginAnimation([Windows.UIElement]::OpacityProperty, $fade)
+    } catch { }
+}
+
 # ---- Smooth Ease-Out Segmented Navigation ----
 $script:tabs = @(
     @{ Btn = (Find-El 'TabVoiceBtn'); Panel = (Find-El 'PanelVoice') },
@@ -1409,6 +1456,7 @@ function Select-HelperTab([int]$idx) {
         }
     }
     Start-ViewEntrance $script:tabs[$idx].Panel
+    Set-TabBackdrop $idx
     if ($idx -eq 0) { (Find-El 'SpeakInput').Focus() | Out-Null }
 }
 (Find-El 'TabVoiceBtn').Add_Click({ Select-HelperTab 0 })
@@ -2163,11 +2211,39 @@ $window.Add_Closed({
     try { $mutex.ReleaseMutex(); $mutex.Dispose() } catch { }
 })
 
+if ($env:KAFKA_UI_THEME) { $script:isLightGlass = ($env:KAFKA_UI_THEME -eq 'light') }
 Apply-GlassTheme $script:isLightGlass
 Select-HelperTab 0
+if ($env:KAFKA_UI_TAB) { $shotTab = 0; if ([int]::TryParse($env:KAFKA_UI_TAB, [ref]$shotTab)) { Select-HelperTab $shotTab } }
 Update-LiveStatus
 Update-PcHealthChecks
 Update-WowAddonDetection
 [void](Add-ChatBubble 'KAFKA // VOICE STUDIO' "Type any sentence below and press Enter to test my voice live through Spoken Players, or click Play Greeting above." $false '#7CEBFF')
 (Find-El 'SpeakInput').Focus() | Out-Null
+# ---- Dev / CI screenshot hook (install/tests/ui_checks.ps1): KAFKA_UI_SHOT=<file.png> renders this window once, then closes ----
+if ($env:KAFKA_UI_SHOT) {
+    $window.Add_ContentRendered({
+        $shotTimer = New-Object Windows.Threading.DispatcherTimer
+        $shotTimer.Interval = [TimeSpan]::FromMilliseconds(1600)
+        $shotTimer.Add_Tick({
+            param($sender, $tickArgs)
+            $sender.Stop()
+            try {
+                $shotW = [int][Math]::Ceiling($window.ActualWidth)
+                $shotH = [int][Math]::Ceiling($window.ActualHeight)
+                $rtb = New-Object Windows.Media.Imaging.RenderTargetBitmap($shotW, $shotH, 96, 96, [Windows.Media.PixelFormats]::Pbgra32)
+                $rtb.Render($window)
+                $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder
+                $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($rtb))
+                $shotStream = [IO.File]::Create($env:KAFKA_UI_SHOT)
+                try { $enc.Save($shotStream) } finally { $shotStream.Dispose() }
+            } catch {
+                [IO.File]::WriteAllText("$($env:KAFKA_UI_SHOT).err", "$_")
+            }
+            $window.Close()
+        })
+        $shotTimer.Start()
+    })
+}
+
 [void]$window.ShowDialog()

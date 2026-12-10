@@ -16,3 +16,6 @@ KafkaTTS_kit.zip
 
 # Kafka TTS bridge build output (the prebuilt DLL in bridge/dist/ is committed)
 bridge/target/
+
+# Local UI screenshots (tools/ui_shots.py, tools/shot_tutorial.js)
+.ui-shots/
