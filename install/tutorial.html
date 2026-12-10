@@ -32,6 +32,12 @@
   }
 
   * { box-sizing: border-box; }
+  html { scrollbar-color: #3A4A6B #0D121D; scrollbar-width: thin; }
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-track { background: #0D121D; }
+  ::-webkit-scrollbar-thumb { background: #334366; border-radius: 6px; border: 2px solid #0D121D; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(62, 230, 255, 0.65); }
+  :focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; border-radius: 6px; }
   html, body {
     margin: 0;
     padding: 0;
@@ -500,6 +506,32 @@
     border-left: 2px solid var(--magenta);
     padding-left: 10px;
   }
+  .name-row {
+    margin-top: 10px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+  .name-input {
+    width: 118px;
+    padding: 4px 9px;
+    border-radius: 7px;
+    border: 1px solid rgba(62, 230, 255, 0.30);
+    background: rgba(11, 16, 26, 0.92);
+    color: var(--white);
+    font-family: var(--mono);
+    font-size: 0.76rem;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .name-input:focus {
+    outline: none;
+    border-color: var(--cyan);
+    box-shadow: 0 0 0 2px rgba(62, 230, 255, 0.24);
+  }
+  .name-hint { font-size: 0.7rem; color: #7A8AA8; }
   .eta-track {
     margin-top: 8px;
     height: 6px;
@@ -821,6 +853,11 @@
         <span class="tele-title" id="statusTitle">Probing local server (127.0.0.1:41729)...</span>
       </div>
       <div class="tele-quote" id="statusQuote">"Hi Louie, checking True Kafka TTS server status..."</div>
+      <div class="name-row">
+        <label for="guideNameInput" style="letter-spacing:0.08em;color:var(--cyan);font-weight:700;">YOUR NAME:</label>
+        <input id="guideNameInput" class="name-input" type="text" value="Louie" aria-label="Your greeting name" oninput="setGuideName(this.value)">
+        <span class="name-hint">(updates preview &mdash; edit permanently inside Voice Studio Helper)</span>
+      </div>
       <div class="eta-track" id="etaTrack"><div class="eta-fill" id="etaFill"></div></div>
     </div>
     <div class="tele-stats">
@@ -978,8 +1015,13 @@
       </div>
       <div class="card">
         <h3>Automatic Boot &amp; Custom Avatar Tray</h3>
-        <p>Two Windows logon tasks start automatically when your PC turns on: <strong>KafkaTTS Server</strong> (loads Piper in &lt;1 s while warming Qwen on GPU) and <strong>KafkaTTS Tray</strong> (puts Kafka's custom avatar icon by your clock — <strong>Red</strong> when offline, <strong>Amber</strong> for Piper fallback, and <strong>Green-Blue-Purple</strong> when full Qwen is live).</p>
+        <p>Two Windows logon tasks start automatically when your PC turns on: <strong>KafkaTTS Server</strong> (loads Piper in &lt;1 s while warming Qwen on GPU) and <strong>KafkaTTS Tray</strong> (puts Kafka's custom avatar icon by your clock — <strong>Red</strong> when offline, <strong>Amber</strong> for Piper fallback, and <strong>Green-Blue-Purple</strong> when full Qwen is live). <strong>Quiet mode</strong> is on by default so Windows never spams popups (toggle anytime from the right-click menu).</p>
       </div>
+    </div>
+
+    <div class="card" style="margin-top:14px;">
+      <h3>Live Voice Studio Helper (Click or Double-Click Tray Icon)</h3>
+      <p>Left-click or double-click Kafka's tray icon anytime to open <strong>Voice Studio</strong>: test any sentence live through the real Rust SAPI bridge (<code>Enter</code> to speak, <code>Up</code> arrow to recall your last line, <code>Esc</code> to stop), change your greeting name without admin prompts, copy <code>/sp</code> in one click, and inspect all 6 live Windows SAPI &amp; certificate trust checks.</p>
     </div>
 
     <div class="tier-list">
@@ -987,21 +1029,21 @@
         <span class="status-pill green">GREEN · BLUE · PURPLE</span>
         <div>
           <strong>Full Qwen3-TTS 1.7B warm &amp; online on GPU</strong>
-          <div class="tier-quote">"Hi Louie, I've been waiting for you. This is the real Kafka using a bridge and not Piper, ready to use with World of Warcraft."</div>
+          <div class="tier-quote" id="tierQuoteGreen">"Hi Louie, I've been waiting for you. This is the real Kafka using a bridge and not Piper, ready to use with World of Warcraft."</div>
         </div>
       </div>
       <div class="tier-row">
         <span class="status-pill amber">AMBER</span>
         <div>
-          <strong>Kafka Piper CPU fallback active (warming GPU 1 to 8 min after boot)</strong>
-          <div class="tier-quote">"Hi Louie, take your time, relax, and the TTS server will be on in about X minutes."</div>
+          <strong>Kafka Piper CPU fallback active (warming GPU ~30 s to 2 min after boot)</strong>
+          <div class="tier-quote" id="tierQuoteAmber">"Hi Louie, take your time, relax, and the TTS server will be on in about X minutes."</div>
         </div>
       </div>
       <div class="tier-row">
         <span class="status-pill red">RED</span>
         <div>
           <strong>Not working / server offline, or a WoW voice check failed</strong>
-          <div class="tier-quote">"Hi Louie, the TTS server is not running yet. It needs ..."</div>
+          <div class="tier-quote" id="tierQuoteRed">"Hi Louie, the TTS server is not running yet. It needs ..."</div>
         </div>
       </div>
     </div>
@@ -1083,7 +1125,32 @@ function copyText(text, btn) {
   }
 }
 
+var guidePlayerName = (function() {
+  try { return (localStorage.getItem('kafka_player_name') || 'Louie').trim() || 'Louie'; } catch (e) { return 'Louie'; }
+})();
+(function initGuideName() {
+  var inp = document.getElementById('guideNameInput');
+  if (inp) inp.value = guidePlayerName;
+  syncTierQuotes();
+})();
+function syncTierQuotes() {
+  var who = guidePlayerName || 'Louie';
+  var g = document.getElementById('tierQuoteGreen');
+  var a = document.getElementById('tierQuoteAmber');
+  var r = document.getElementById('tierQuoteRed');
+  if (g) g.textContent = '"Hi ' + who + ', I\'ve been waiting for you. This is the real Kafka using a bridge and not Piper, ready to use with World of Warcraft."';
+  if (a) a.textContent = '"Hi ' + who + ', take your time, relax, and the TTS server will be on in about X minutes."';
+  if (r) r.textContent = '"Hi ' + who + ', the TTS server is not running yet. It needs ..."';
+}
+function setGuideName(val) {
+  guidePlayerName = (val || '').trim() || 'Louie';
+  try { localStorage.setItem('kafka_player_name', guidePlayerName); } catch (e) {}
+  syncTierQuotes();
+  updateLiveStatus();
+}
+
 function updateLiveStatus() {
+  var who = guidePlayerName || 'Louie';
   var ring = document.getElementById('avatarRing');
   var pill = document.getElementById('statusPill');
   var title = document.getElementById('statusTitle');
@@ -1107,7 +1174,7 @@ function updateLiveStatus() {
         pill.textContent = 'ONLINE // GPU';
         eq.className = 'eq live';
         title.textContent = 'Qwen3-TTS 1.7B warm & ready (' + (h.backend || 'qwen3-tts') + ')';
-        quote.textContent = '"Hi Louie, I\'ve been waiting for you. This is the real Kafka using a bridge and not Piper, ready to use with World of Warcraft."';
+        quote.textContent = '"Hi ' + who + ', I\'ve been waiting for you. This is the real Kafka using a bridge and not Piper, ready to use with World of Warcraft."';
         etaTrack.style.display = 'none';
       } else if (h.state === 'loading') {
         ring.className = 'avatar-ring amber';
@@ -1129,7 +1196,7 @@ function updateLiveStatus() {
           etaTrack.style.display = 'none';
         }
         title.textContent = 'Loading GPU model — ready in ' + eta + (h.voice === 'piper' ? ' (Piper covering)' : '');
-        quote.textContent = '"Hi Louie, take your time, relax, and the TTS server will be on in ' + eta + '."';
+        quote.textContent = '"Hi ' + who + ', take your time, relax, and the TTS server will be on in ' + eta + '."';
       } else {
         var piperUp = h.voice === 'piper';
         ring.className = 'avatar-ring ' + (piperUp ? 'amber' : 'red');
@@ -1137,7 +1204,7 @@ function updateLiveStatus() {
         pill.textContent = piperUp ? 'PIPER BACKUP' : 'ERROR';
         eq.className = piperUp ? 'eq live' : 'eq';
         title.textContent = String(h.error || 'Voice model could not load');
-        quote.textContent = '"Hi Louie, the TTS server is not running yet. It needs a check with Kafka Doctor because the voice model could not load on the graphics card."';
+        quote.textContent = '"Hi ' + who + ', the TTS server is not running yet. It needs a check with Kafka Doctor because the voice model could not load on the graphics card."';
         etaTrack.style.display = 'none';
       }
     })
@@ -1147,7 +1214,7 @@ function updateLiveStatus() {
       pill.textContent = 'OFFLINE';
       eq.className = 'eq';
       title.textContent = 'TTS server not running yet (right-click tray icon -> Start server)';
-      quote.textContent = '"Hi Louie, the TTS server is not running yet. It needs a quick start from the Kafka tray icon or a check with Kafka Doctor."';
+      quote.textContent = '"Hi ' + who + ', the TTS server is not running yet. It needs a quick start from the Kafka tray icon or a check with Kafka Doctor."';
       etaTrack.style.display = 'none';
       document.getElementById('mVoice').textContent = 'BACKUP';
       document.getElementById('mSpeed').textContent = '--';
