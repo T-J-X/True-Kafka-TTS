@@ -713,14 +713,54 @@ $timer.Add_Tick({
 })
 $timer.Start()
 
-# ---- Background install runner (streams stdout/stderr live into WPF) ----
+# ---- Background install runner (streams stdout/stderr via shared log file; thread-safe in PS 5.1) ----
 $script:proc = $null
-$script:logLines = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
+$script:logFile = $null
+$script:logOffset = [int64]0
+$script:logTail = ''
 $script:currentStep = 0
 $script:finalDir = $InstallDir
 $script:finalVoice = $VoiceName
 $script:installSucceeded = $false
 $script:ansiRx = [regex]'(\x1B\[[0-9;]*[A-Za-z])'
+
+function Read-InstallLog {
+    if (-not $script:logFile -or -not (Test-Path -LiteralPath $script:logFile)) { return }
+    $fs = $null
+    try {
+        $fs = New-Object IO.FileStream($script:logFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        if ($fs.Length -le $script:logOffset) { return }
+        [void]$fs.Seek($script:logOffset, [IO.SeekOrigin]::Begin)
+        $len = [int]($fs.Length - $script:logOffset)
+        $buf = New-Object byte[] $len
+        $got = $fs.Read($buf, 0, $len)
+        $script:logOffset += $got
+        if ($got -le 0) { return }
+        $chunk = $script:logTail + [Text.Encoding]::UTF8.GetString($buf, 0, $got)
+        $parts = $chunk -split "`r?`n"
+        if ($chunk -match "`n$") {
+            $script:logTail = ''
+        } else {
+            $script:logTail = $parts[$parts.Length - 1]
+            if ($parts.Length -gt 1) { $parts = $parts[0..($parts.Length - 2)] } else { $parts = @() }
+        }
+        $box = Find-El 'LogBox'
+        $added = $false
+        foreach ($line in $parts) {
+            $clean = $script:ansiRx.Replace($line, '')
+            if ($clean -match 'PLAY\s+0?(\d)/0?7') {
+                $n = [int]$Matches[1]
+                $names = @('', 'PRE-FLIGHT CHECK', 'RUST BRIDGE & SIGNING', 'PYTHON & PYTORCH', 'LOGON SERVER TASK', '64-BIT SAPI VOICE', 'WOW VERIFY & TRAY', 'LIVE VOICE TEST')
+                Set-StepUi $n $names[$n]
+            }
+            $box.AppendText($clean + "`r`n")
+            $added = $true
+        }
+        if ($added) { $box.ScrollToEnd() }
+    } catch { } finally {
+        if ($fs) { $fs.Dispose() }
+    }
+}
 
 function Set-StepUi([int]$step, [string]$title) {
     $script:currentStep = $step
@@ -740,24 +780,18 @@ function Set-StepUi([int]$step, [string]$title) {
 }
 
 $pollTimer = New-Object Windows.Threading.DispatcherTimer
-$pollTimer.Interval = [TimeSpan]::FromMilliseconds(120)
+$pollTimer.Interval = [TimeSpan]::FromMilliseconds(150)
 $pollTimer.Add_Tick({
-    $box = Find-El 'LogBox'
-    $added = $false
-    $line = $null
-    while ($script:logLines.TryDequeue([ref]$line)) {
-        $clean = $script:ansiRx.Replace($line, '')
-        if ($clean -match 'PLAY\s+0?(\d)/0?7') {
-            $n = [int]$Matches[1]
-            $names = @('', 'PRE-FLIGHT CHECK', 'RUST BRIDGE & SIGNING', 'PYTHON & PYTORCH', 'LOGON SERVER TASK', '64-BIT SAPI VOICE', 'WOW VERIFY & TRAY', 'LIVE VOICE TEST')
-            Set-StepUi $n $names[$n]
-        }
-        $box.AppendText($clean + "`r`n")
-        $added = $true
-    }
-    if ($added) { $box.ScrollToEnd() }
+    Read-InstallLog
     if ($script:proc -and $script:proc.HasExited) {
         $pollTimer.Stop()
+        Read-InstallLog
+        if ($script:logTail) {
+            $box = Find-El 'LogBox'
+            $box.AppendText($script:ansiRx.Replace($script:logTail, '') + "`r`n")
+            $box.ScrollToEnd()
+            $script:logTail = ''
+        }
         $code = $script:proc.ExitCode
         if ($code -eq 0) {
             $script:installSucceeded = $true
@@ -790,37 +824,34 @@ $pollTimer.Add_Tick({
 
     (Find-El 'SetupPanel').Visibility = 'Collapsed'
     (Find-El 'ProgressPanel').Visibility = 'Visible'
-    Set-StepUi 1 'PRE-FLIGHT TELEMETRY'
+    Set-StepUi 1 'PRE-FLIGHT CHECK'
 
-    $argList = @(
-        '-NoProfile', '-ExecutionPolicy', 'Bypass',
-        '-File', "`"$(Join-Path $PSScriptRoot 'install.ps1')`"",
-        '-InstallDir', "`"$($script:finalDir)`"",
-        '-VoiceName', "`"$($script:finalVoice)`"",
-        '-PlayerName', "`"$chosenName`"",
-        '-Yes'
-    )
-    if (-not (Find-El 'ChkTasks').IsChecked) { $argList += '-NoTask' }
+    $logRoot = Join-Path $env:LOCALAPPDATA 'KafkaTTS'
+    New-Item -ItemType Directory -Force -Path $logRoot | Out-Null
+    $script:logFile = Join-Path $logRoot 'install-live.log'
+    $script:logOffset = [int64]0
+    $script:logTail = ''
+    [IO.File]::WriteAllText($script:logFile, '')
+
+    $instScript = (Join-Path $PSScriptRoot 'install.ps1').Replace("'", "''")
+    $dirEsc     = $script:finalDir.Replace("'", "''")
+    $voiceEsc   = $script:finalVoice.Replace("'", "''")
+    $nameEsc    = $chosenName.Replace("'", "''")
+    $noTaskFlag = if (-not (Find-El 'ChkTasks').IsChecked) { ' -NoTask' } else { '' }
+    $psCmd = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; `$code = 0; try { & '$instScript' -InstallDir '$dirEsc' -VoiceName '$voiceEsc' -PlayerName '$nameEsc' -Yes$noTaskFlag } catch { Write-Host ''; Write-Host (`$_ | Out-String); `$code = 1 }; exit `$code"
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($psCmd))
+    $psExe = Join-Path $PSHOME 'powershell.exe'
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = Join-Path $PSHOME 'powershell.exe'
-    $psi.Arguments = $argList -join ' '
+    $psi.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
+    $psi.Arguments = "/d /c `"`"$psExe`" -NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded > `"$($script:logFile)`" 2>&1`""
     $psi.WorkingDirectory = $PSScriptRoot
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
 
     $p = New-Object System.Diagnostics.Process
     $p.StartInfo = $psi
-    $p.EnableRaisingEvents = $true
-    $q = $script:logLines
-    $outHandler = [System.Diagnostics.DataReceivedEventHandler]{ param($s, $e) if ($null -ne $e.Data) { $q.Enqueue($e.Data) } }
-    $p.add_OutputDataReceived($outHandler)
-    $p.add_ErrorDataReceived($outHandler)
     [void]$p.Start()
-    $p.BeginOutputReadLine()
-    $p.BeginErrorReadLine()
     $script:proc = $p
     $pollTimer.Start()
 })
