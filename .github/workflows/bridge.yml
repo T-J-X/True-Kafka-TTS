@@ -49,7 +49,10 @@ jobs:
       - name: Cross-compile the DLL (MinGW)
         working-directory: bridge
         run: |
-          sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+          # Some runner images ship without Ubuntu's universe source, where the cross compiler lives: add it and retry
+          sudo add-apt-repository -y universe
+          for i in 1 2 3; do sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 && break; sleep 15; done
+          command -v x86_64-w64-mingw32-gcc
           rustup target add x86_64-pc-windows-gnu
           cargo clippy --release --target x86_64-pc-windows-gnu -- -D warnings
           cargo build --release --target x86_64-pc-windows-gnu

@@ -74,8 +74,12 @@ the caller waited forever. This was the `test_a_killed_worker_is_replaced_and_li
 `bridge-windows`. It is fixed, with a new test
 (`test_a_worker_that_resets_while_taking_a_line_does_not_leave_the_caller_waiting`).
 
-- Confirm the `bridge and server` workflow is green on Windows a few runs in a row. If the kill test still times
-  out, the next suspect is the worker restart taking longer than 30 s on a slow runner.
+- After the fix, `bridge-windows` passed on both runs of `3685acc`.
+- Keep an eye on the next few runs. If the kill test times out again, the next suspect is the worker restart
+  taking longer than 30 s on a slow runner.
+- Also on that commit, `bridge-linux` failed once before any test ran: the runner image had no Ubuntu
+  `universe` source, so `apt-get` could not find `gcc-mingw-w64-x86-64`. The same commit passed on the other
+  run. `.github/workflows/bridge.yml` now adds `universe` and retries the install. Confirm it stays green.
 
 ## 6. Not tested on a real PC
 
