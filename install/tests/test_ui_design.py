@@ -341,7 +341,11 @@ def test_the_threads_are_calm_at_rest_and_follow_her_voice():
     assert look["Speed"][0] < 0.7 <= 1.0 <= look["Speed"][1], "the light should run slower than listed at rest, faster when she speaks"
     assert look["Swell"] == (1.0, look["Swell"][1]) and look["Swell"][1] <= 1.08, "the rings should only open out a little"
     helper = script("helper-ui.ps1")
-    assert "Set-HeroVoice (Get-SpeechLevel $isSpeaking)" in helper, "Voice Studio's timer no longer feeds her voice to the threads"
+    assert "$voiceLevel = Get-SpeechLevel $isSpeaking" in helper and "Set-HeroVoice $voiceLevel" in helper, \
+        "Voice Studio's timer no longer feeds her voice to the threads"
+    tick = helper[helper.index("$animTimer.Add_Tick({"):]
+    assert "Add-Type" not in tick[:tick.index("\n})")], "nothing may be compiled in the timer tick (it would freeze the window)"
+    assert "[PowerShell]::Create()" in helper and ".BeginInvoke()" in helper, "the speech meter should be built off the window's thread"
     for name in SCREENS:
         assert "Set-HeroEnergy" not in script(name) and "heroEnergy" not in script(name), f"{name}: still uses the old energy call"
 

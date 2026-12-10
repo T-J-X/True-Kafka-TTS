@@ -571,9 +571,8 @@ class SupervisorHandler(BaseHTTPRequestHandler):
         started = time.perf_counter()
         headers_sent = False
         if voice == "qwen":
-            outcome, headers_sent = self._relay(body, time.monotonic())
+            outcome, headers_sent = self._relay(body, time.monotonic(), lambda: sup.said("qwen", text))
             if outcome == "said":
-                sup.said("qwen", text)
                 log.info("line %r: qwen, %.0f ms", text[:80], (time.perf_counter() - started) * 1000)
                 return
             if outcome in ("stopped", "broken"):
@@ -593,8 +592,9 @@ class SupervisorHandler(BaseHTTPRequestHandler):
             seconds = 0.0
             if clean:
                 seconds = sup.piper.say(clean, rate_to_speed(rate), writer.write, writer.alive) / SAMPLE_RATE
-            writer.write(END)
+            # Counted before the end frame goes out: once the bridge has it, /health already names the line
             sup.said("piper", text)
+            writer.write(END)
             log.info("line %r: piper, %.1f s of speech in %.0f ms", text[:80], seconds,
                      (time.perf_counter() - started) * 1000)
         except (Cancelled, BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -614,11 +614,12 @@ class SupervisorHandler(BaseHTTPRequestHandler):
         except (OSError, ValueError):
             return True
 
-    def _relay(self, body: bytes, started: float) -> tuple[str, bool]:
+    def _relay(self, body: bytes, started: float, on_end: Callable[[], None]) -> tuple[str, bool]:
         """Passes the line to the worker and its audio back as it comes. Our reply's headers go out with
         the first audio, so until then Piper can still take the line. Returns (outcome, whether the
         headers went out): "said"; "stopped" (the bridge hung up); "broken" (the worker failed after
-        audio had gone out); or why it failed before any audio."""
+        audio had gone out); or why it failed before any audio. on_end runs just before the end frame
+        goes on to the bridge, so the line is on record before the bridge can ask about it."""
         worker = self.sup.worker
         try:
             sock = socket.create_connection(("127.0.0.1", worker.port), timeout=2)
@@ -677,6 +678,8 @@ class SupervisorHandler(BaseHTTPRequestHandler):
                     writer = Writer(self.wfile, self.connection)
                     worker.line_was_slow(False)
                 end.feed(chunk)
+                if end.done:
+                    on_end()
                 writer.write(chunk)
                 if end.done:
                     return "said", True

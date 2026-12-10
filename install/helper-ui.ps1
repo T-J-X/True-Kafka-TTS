@@ -2147,7 +2147,8 @@ function Start-HeroGlitch($Slot, $Art) {
         [void]$g.Children.Add($slice)
         $line = New-Object Windows.Shapes.Rectangle
         $line.Width = $W; $line.Height = 2
-        $line.Fill = if ($i % 2) { $script:heroInk.Glow } else { $script:heroInk.Tail }
+        # Its own brush in the halo's colour: the shared Glow ink is dimmed at rest (Set-HeroLook)
+        $line.Fill = if ($i % 2) { New-Object Windows.Media.SolidColorBrush($script:heroInk.Glow.Color) } else { $script:heroInk.Tail }
         $line.Opacity = 0.7
         [Windows.Controls.Canvas]::SetTop($line, $sy)
         [void]$g.Children.Add($line)
@@ -2273,6 +2274,8 @@ function Set-HeroLook($Slot, [bool]$Ease) {
 function Set-HeroVoice([double]$Level) {
     # Kafka's voice, 0 (silent) to 1 (loud), from Voice Studio's timer: the threads rise with it quickly and
     # settle back slowly, the way a light follows a sound
+    # With Windows' animations off the threads stay at rest: they would otherwise jump 15 times a second
+    if (-not $script:heroMotion) { return }
     $Level = [Math]::Max(0.0, [Math]::Min(1.0, $Level))
     $before = $script:heroVoice
     $k = if ($Level -gt $before) { 0.55 } else { 0.2 }
@@ -3283,6 +3286,7 @@ namespace KafkaAudio
     interface IMMDeviceEnumerator
     {
         [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
     }
 
     [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -3341,28 +3345,31 @@ namespace KafkaAudio
 
     public static class Meter
     {
-        static IAudioMeterInformation found;
+        static IAudioMeterInformation found;      // the speech process's own sound
+        static IAudioMeterInformation speakers;   // all sound on the default speakers, until hers is found
         static int foundPid = -1;
         static int lookups;
         static bool broken;
         public static string LastError = "";
 
-        // The loudest sample the process has just played (0..1); 0 while it has no sound yet; -1 with no meter
+        // The loudest sample just played (0..1): by the process once Windows lists its sound, by the speakers
+        // until then (0 while nothing plays); -1 when there is no meter
         public static float Peak(int pid)
         {
             try
             {
                 if (pid != foundPid) { Forget(); foundPid = pid; lookups = 0; broken = false; }
                 if (broken) return -1f;
-                if (found == null)
-                {
-                    // Its sound appears only once the voice has been made: look again every third call until then
-                    if (lookups++ % 3 != 0) return 0f;
-                    found = Find(pid);
-                    if (found == null) return 0f;
-                }
+                // Her sound appears only once the voice has been made: look for it every third call until then
+                if (found == null && lookups++ % 3 == 0) found = Find(pid);
+                IAudioMeterInformation meter = found != null ? found : speakers;
+                if (meter == null) return 0f;
                 float peak;
-                if (found.GetPeakValue(out peak) != 0) { Forget(); return 0f; }
+                if (meter.GetPeakValue(out peak) != 0)
+                {
+                    if (meter == found) { Release(found); found = null; }
+                    return 0f;
+                }
                 return Math.Max(0f, Math.Min(1f, peak));
             }
             catch (Exception e)
@@ -3374,63 +3381,122 @@ namespace KafkaAudio
             }
         }
 
+        static void Release(object o)
+        {
+            if (o != null && Marshal.IsComObject(o)) { try { Marshal.ReleaseComObject(o); } catch { } }
+        }
+
         static void Forget()
         {
-            if (found != null) { try { Marshal.ReleaseComObject(found); } catch { } }
+            Release(found);
+            Release(speakers);
             found = null;
+            speakers = null;
         }
 
         static IAudioMeterInformation Find(int pid)
         {
-            IMMDeviceEnumerator devices = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-            IMMDeviceCollection outputs;
-            Marshal.ThrowExceptionForHR(devices.EnumAudioEndpoints(0, 1, out outputs));
-            uint count;
-            Marshal.ThrowExceptionForHR(outputs.GetCount(out count));
-            if (count == 0) throw new InvalidOperationException("no sound output device");
-            Guid iid = typeof(IAudioSessionManager2).GUID;
-            for (uint d = 0; d < count; d++)
+            IMMDeviceEnumerator devices = null;
+            IMMDeviceCollection outputs = null;
+            try
             {
-                IMMDevice device;
-                if (outputs.Item(d, out device) != 0 || device == null) continue;
-                object activated;
-                if (device.Activate(ref iid, 23, IntPtr.Zero, out activated) != 0 || activated == null) continue;
-                IAudioSessionEnumerator sessions;
-                if (((IAudioSessionManager2)activated).GetSessionEnumerator(out sessions) != 0 || sessions == null) continue;
-                int n;
-                if (sessions.GetCount(out n) != 0) continue;
-                for (int i = 0; i < n; i++)
+                devices = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+                if (speakers == null)
                 {
-                    object session;
-                    if (sessions.GetSession(i, out session) != 0 || session == null) continue;
-                    IAudioSessionControl2 control = session as IAudioSessionControl2;
-                    uint owner;
-                    if (control != null && control.GetProcessId(out owner) == 0 && owner == (uint)pid)
+                    IMMDevice main;
+                    if (devices.GetDefaultAudioEndpoint(0, 1, out main) == 0 && main != null)
                     {
-                        IAudioMeterInformation meter = session as IAudioMeterInformation;
-                        if (meter != null) return meter;
+                        Guid meterId = typeof(IAudioMeterInformation).GUID;
+                        object m;
+                        if (main.Activate(ref meterId, 23, IntPtr.Zero, out m) == 0) speakers = m as IAudioMeterInformation;
+                        Release(main);
                     }
                 }
+                Marshal.ThrowExceptionForHR(devices.EnumAudioEndpoints(0, 1, out outputs));
+                uint count;
+                Marshal.ThrowExceptionForHR(outputs.GetCount(out count));
+                if (count == 0) throw new InvalidOperationException("no sound output device");
+                Guid iid = typeof(IAudioSessionManager2).GUID;
+                for (uint d = 0; d < count; d++)
+                {
+                    IMMDevice device = null;
+                    object activated = null;
+                    IAudioSessionEnumerator sessions = null;
+                    try
+                    {
+                        if (outputs.Item(d, out device) != 0 || device == null) continue;
+                        if (device.Activate(ref iid, 23, IntPtr.Zero, out activated) != 0 || activated == null) continue;
+                        if (((IAudioSessionManager2)activated).GetSessionEnumerator(out sessions) != 0 || sessions == null) continue;
+                        int n;
+                        if (sessions.GetCount(out n) != 0) continue;
+                        for (int i = 0; i < n; i++)
+                        {
+                            object session;
+                            if (sessions.GetSession(i, out session) != 0 || session == null) continue;
+                            IAudioSessionControl2 control = session as IAudioSessionControl2;
+                            uint owner;
+                            if (control != null && control.GetProcessId(out owner) == 0 && owner == (uint)pid)
+                            {
+                                IAudioMeterInformation meter = session as IAudioMeterInformation;
+                                if (meter != null) return meter;   // kept until Forget
+                            }
+                            Release(session);
+                        }
+                    }
+                    finally
+                    {
+                        Release(sessions);
+                        Release(activated);
+                        Release(device);
+                    }
+                }
+                return null;
             }
-            return null;
+            finally
+            {
+                Release(outputs);
+                Release(devices);
+            }
         }
     }
 }
 '@
-$script:speechMeter = $null   # $null: not built yet; $true: built; $false: could not be built
+# The meter is built off the window's thread as Voice Studio opens (a C# build takes a second or so, which would
+# freeze the window the moment she starts to speak). The built type is visible here too: one .NET AppDomain.
+$script:speechMeter = $null   # $null: being built; $true: ready; $false: could not be built
+$script:speechMeterError = ''
+$script:speechMeterBuild = $null
+$script:speechMeterAsync = $null
+try {
+    if ('KafkaAudio.Meter' -as [type]) { $script:speechMeter = $true } else {
+        $script:speechMeterBuild = [PowerShell]::Create()
+        [void]$script:speechMeterBuild.AddScript('param($code) Add-Type -TypeDefinition $code -ErrorAction Stop').AddArgument($script:SpeechMeterCode)
+        $script:speechMeterAsync = $script:speechMeterBuild.BeginInvoke()
+    }
+} catch {
+    $script:speechMeter = $false
+    $script:speechMeterError = $_.Exception.Message
+}
+
+function Test-SpeechMeter {
+    # Whether the meter is ready (until it is, the threads follow the flutter); notes how its build went
+    if ($null -ne $script:speechMeter) { return $script:speechMeter }
+    if (-not $script:speechMeterAsync.IsCompleted) { return $false }
+    try {
+        [void]$script:speechMeterBuild.EndInvoke($script:speechMeterAsync)
+        $script:speechMeter = [bool]('KafkaAudio.Meter' -as [type])
+        if (-not $script:speechMeter) { $script:speechMeterError = 'the build ended without the meter' }
+    } catch {
+        $script:speechMeter = $false
+        $script:speechMeterError = $_.Exception.Message
+    }
+    try { $script:speechMeterBuild.Dispose() } catch { }
+    return $script:speechMeter
+}
 
 function Get-SpeechPeak([int]$ProcessId) {
-    # -1 when there is no meter, else the loudest sample just played by that process (0..1)
-    if ($null -eq $script:speechMeter) {
-        $script:speechMeter = $false
-        try {
-            if (-not ('KafkaAudio.Meter' -as [type])) { Add-Type -TypeDefinition $script:SpeechMeterCode -ErrorAction Stop }
-            $script:speechMeter = $true
-        } catch {
-            if ($env:KAFKA_UI_SHOT) { [Console]::Out.WriteLine("ui-warn: speech meter: $($_.Exception.Message)") }
-        }
-    }
-    if (-not $script:speechMeter) { return -1.0 }
+    # -1 when there is no meter (yet), else the loudest sample just played (0..1)
+    if (-not (Test-SpeechMeter)) { return -1.0 }
     return [double][KafkaAudio.Meter]::Peak($ProcessId)
 }
 
@@ -3447,11 +3513,14 @@ function Get-SpeechLevel([bool]$Speaking) {
     return 0.45 + 0.3 * [Math]::Abs([Math]::Sin($t * 0.9)) * [Math]::Abs([Math]::Sin($t * 0.37 + 1.1))
 }
 if ($env:KAFKA_UI_SHOT -and $PreviewVoice -ge 0) {
-    # CI shots: build the meter and read it once (a machine with no sound device reads -1)
-    $shotPeak = Get-SpeechPeak $PID
-    if ($script:speechMeter) {
+    # CI shots: wait for the meter's build and read it once (a machine with no sound device reads -1)
+    if ($script:speechMeterAsync) { try { [void]$script:speechMeterAsync.AsyncWaitHandle.WaitOne(90000) } catch { } }
+    if (Test-SpeechMeter) {
+        $shotPeak = Get-SpeechPeak $PID
         [Console]::Out.WriteLine('ui-info: speech meter ready')
         [Console]::Out.WriteLine("ui-info: speech meter reads $shotPeak $([KafkaAudio.Meter]::LastError)")
+    } else {
+        [Console]::Out.WriteLine("ui-warn: speech meter: $($script:speechMeterError)")
     }
 }
 
@@ -3474,23 +3543,25 @@ $animTimer.Add_Tick({
 
     $isSpeaking = ($null -ne $script:speakProc -and -not $script:speakProc.HasExited)
 
-    # Kafka's threads are calm at rest and follow her voice while she speaks; the portrait glow pulses with them
-    try { Set-HeroVoice (Get-SpeechLevel $isSpeaking) } catch { }
+    # Kafka's threads, the portrait glow and the equalizer are calm at rest and follow her voice while she speaks
+    $voiceLevel = 0.0
+    try { $voiceLevel = Get-SpeechLevel $isSpeaking } catch { }
+    try { Set-HeroVoice $voiceLevel } catch { }
     $pulse = 0.5 + 0.5 * [Math]::Sin($script:tickCount * 0.16)
     if ($isSpeaking) {
-        (Find-El 'AvatarGlow').Opacity     = 0.92 + 0.08 * $pulse
+        (Find-El 'AvatarGlow').Opacity     = 0.8 + 0.2 * $voiceLevel
     } else {
-        (Find-El 'AvatarGlow').Opacity     = 0.72 + 0.18 * $pulse
+        (Find-El 'AvatarGlow').Opacity     = 0.74 + 0.06 * $pulse
     }
 
-    # Reactive 11-bar equalizer
     for ($i = 0; $i -lt $eqBars.Count; $i++) {
         if ($isSpeaking) {
-            $eqBars[$i].Height = 4 + $rng.Next(0, 14)
+            $eqBars[$i].Height = 3 + (3 + 15 * $voiceLevel) * (0.5 + 0.5 * $rng.NextDouble())
             $eqBars[$i].Opacity = 1.0
         } elseif ($script:currentColour -eq 'green' -or $script:currentColour -eq 'amber') {
-            $eqBars[$i].Height = 5.0 + 6.5 * [Math]::Abs([Math]::Sin(($script:tickCount * 0.15) + ($i * 0.58)))
-            $eqBars[$i].Opacity = 0.78
+            # At rest: a low, slow ripple
+            $eqBars[$i].Height = 4.0 + 1.5 * (0.5 + 0.5 * [Math]::Sin(($script:tickCount * 0.08) + ($i * 0.58)))
+            $eqBars[$i].Opacity = 0.7
         } else {
             $eqBars[$i].Height = 3.0
             $eqBars[$i].Opacity = 0.26

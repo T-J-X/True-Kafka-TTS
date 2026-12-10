@@ -1511,7 +1511,8 @@ function Start-HeroGlitch($Slot, $Art) {
         [void]$g.Children.Add($slice)
         $line = New-Object Windows.Shapes.Rectangle
         $line.Width = $W; $line.Height = 2
-        $line.Fill = if ($i % 2) { $script:heroInk.Glow } else { $script:heroInk.Tail }
+        # Its own brush in the halo's colour: the shared Glow ink is dimmed at rest (Set-HeroLook)
+        $line.Fill = if ($i % 2) { New-Object Windows.Media.SolidColorBrush($script:heroInk.Glow.Color) } else { $script:heroInk.Tail }
         $line.Opacity = 0.7
         [Windows.Controls.Canvas]::SetTop($line, $sy)
         [void]$g.Children.Add($line)
@@ -1637,6 +1638,8 @@ function Set-HeroLook($Slot, [bool]$Ease) {
 function Set-HeroVoice([double]$Level) {
     # Kafka's voice, 0 (silent) to 1 (loud), from Voice Studio's timer: the threads rise with it quickly and
     # settle back slowly, the way a light follows a sound
+    # With Windows' animations off the threads stay at rest: they would otherwise jump 15 times a second
+    if (-not $script:heroMotion) { return }
     $Level = [Math]::Max(0.0, [Math]::Min(1.0, $Level))
     $before = $script:heroVoice
     $k = if ($Level -gt $before) { 0.55 } else { 0.2 }
