@@ -833,18 +833,13 @@ $pollTimer.Add_Tick({
     $script:logTail = ''
     [IO.File]::WriteAllText($script:logFile, '')
 
-    $instScript = (Join-Path $PSScriptRoot 'install.ps1').Replace("'", "''")
-    $dirEsc     = $script:finalDir.Replace("'", "''")
-    $voiceEsc   = $script:finalVoice.Replace("'", "''")
-    $nameEsc    = $chosenName.Replace("'", "''")
+    $instScript = Join-Path $PSScriptRoot 'install.ps1'
     $noTaskFlag = if (-not (Find-El 'ChkTasks').IsChecked) { ' -NoTask' } else { '' }
-    $psCmd = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; `$code = 0; try { & '$instScript' -InstallDir '$dirEsc' -VoiceName '$voiceEsc' -PlayerName '$nameEsc' -Yes$noTaskFlag } catch { Write-Host ''; Write-Host (`$_ | Out-String); `$code = 1 }; exit `$code"
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($psCmd))
     $psExe = Join-Path $PSHOME 'powershell.exe'
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
-    $psi.Arguments = "/d /c `"`"$psExe`" -NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded > `"$($script:logFile)`" 2>&1`""
+    $psi.Arguments = "/d /c `"`"$psExe`" -NoProfile -ExecutionPolicy Bypass -File `"$instScript`" -InstallDir `"$($script:finalDir)`" -VoiceName `"$($script:finalVoice)`" -PlayerName `"$chosenName`" -Yes$noTaskFlag > `"$($script:logFile)`" 2>&1`""
     $psi.WorkingDirectory = $PSScriptRoot
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
