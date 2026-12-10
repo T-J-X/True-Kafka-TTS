@@ -93,6 +93,7 @@ def test_shipped_lexicon_parses():
     from pathlib import Path
     lexicon = LexiconFile(Path(__file__).resolve().parents[1] / "lexicon.txt").get()
     assert lexicon.apply("Louis said brb") == "Louie said be right back"
+    assert lexicon.apply("GG everyone, see you tomorrow.") == "good game everyone, see you tomorrow."
 
 
 def test_lexicon_file_saved_as_ansi_or_unicode(tmp_path):
