@@ -6,6 +6,7 @@ from the text are made here: the shared kit is the same in all three, every styl
 uses exists, text sizes come from one scale, and every button wears a kit style.
 """
 
+import math
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -238,6 +239,74 @@ def test_hero_files_line_up(hero):
         assert 0 < cx < size[0] and 0 < cy < size[1], f"{hero}: ring centre off the picture"
         assert rx > 0 and ry > 0 and period >= 4, f"{hero}: ring '{ring}' too small or too fast"
         assert direction in (1, -1) and 0 < frac < 1 and 0 < width <= 12, f"{hero}: ring '{ring}'"
+
+
+def ring_points(ring, half, steps=96):
+    """Points along one half of a ring as the stage draws it (art pixels): 'far' runs behind her, 'near' in front."""
+    cx, cy, rx, ry, roll = [float(n) for n in ring.replace(",", " ").split()][:5]
+    r = math.radians(roll)
+    points = []
+    for i in range(steps):
+        t = math.pi * (i + 0.5) / steps + (math.pi if half == "far" else 0.0)
+        dx, dy = rx * math.cos(t), ry * math.sin(t)
+        points.append((cx + dx * math.cos(r) - dy * math.sin(r), cy + dx * math.sin(r) + dy * math.cos(r)))
+    return points
+
+
+@pytest.mark.parametrize("hero", sorted(hero_specs()))
+def test_the_threads_really_go_round_her(hero):
+    """A thread's far half is drawn under Kafka: some of it must show beside her, both ends included, or the
+    light would vanish for half of every lap. Its near half must cross her, or it would not look wrapped round."""
+    from PIL import Image
+
+    spec = hero_specs()[hero]
+    mask = ASSETS / spec["Art"].replace(".jpg", "_mask.png")
+    if not mask.is_file():
+        pytest.skip(f"{hero} has no cut-out")
+    with Image.open(mask) as m:
+        alpha = m.getchannel("A")
+        W, H = alpha.size
+
+        def her(x, y):
+            return 0 <= x < W and 0 <= y < H and alpha.getpixel((int(x), int(y))) >= 128
+
+        for ring in [r for r in spec["Rings"].split(";") if r.strip()]:
+            far = ring_points(ring, "far")
+            near = ring_points(ring, "near")
+            shown = sum(not her(x, y) for x, y in far) / len(far)
+            assert shown >= 0.3, f"{hero}: only {shown:.0%} of ring '{ring.strip()}' shows behind her"
+            assert not her(*far[0]) or not her(*far[-1]), f"{hero}: both ends of ring '{ring.strip()}' are inside her"
+            crossing = sum(her(x, y) for x, y in near) / len(near)
+            assert crossing >= 0.2, f"{hero}: ring '{ring.strip()}' crosses her for only {crossing:.0%} of its near half"
+
+
+@pytest.mark.parametrize("hero", sorted(hero_specs()))
+def test_the_clean_plate_is_the_art_round_her(hero):
+    """The stage shows clean * (1 - alpha) + art * alpha, so a still frame equals the art only if the painted-out
+    plate is the untouched art wherever she is not solid."""
+    from PIL import Image, ImageChops
+
+    spec = hero_specs()[hero]
+    art = ASSETS / spec["Art"]
+    clean = ASSETS / spec["Art"].replace(".jpg", "_clean.jpg")
+    mask = ASSETS / spec["Art"].replace(".jpg", "_mask.png")
+    if not mask.is_file():
+        pytest.skip(f"{hero} has no cut-out")
+    with Image.open(art) as a, Image.open(clean) as c, Image.open(mask) as m:
+        diff = ImageChops.difference(a.convert("L"), c.convert("L"))
+        outside = m.getchannel("A").point(lambda v: 255 if v < 250 else 0)
+        stat = diff.histogram(mask=outside)
+        count = sum(stat)
+        mean = sum(v * n for v, n in enumerate(stat)) / max(1, count)
+        assert mean < 3.0, f"{clean.name}: differs from the art by {mean:.1f} on average where she is not solid"
+
+
+@pytest.mark.parametrize("name", SCREENS)
+def test_the_glass_blurs_a_live_copy_of_the_stage(name):
+    """The frosted lens is filled from the stage itself (a VisualBrush), so it can never drift from it."""
+    assert "HeroLens" in names_outside_templates(tree_of(name)), f"{name}: no HeroLens in the XAML"
+    assert "HeroBlurImage" not in script(name), f"{name}: still has the old fixed blur pictures"
+    assert "VisualBrush" in hero_of(name)
 
 
 def test_the_downloader_fetches_its_hero_files():

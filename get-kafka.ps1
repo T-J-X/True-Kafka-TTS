@@ -90,9 +90,9 @@ function Start-DownloadHud {
         $rawBase = "https://raw.githubusercontent.com/$Repo/main/install"
         $files = @(
             @{ Url = "$rawBase/download-ui.ps1"; Dst = (Join-Path $uiDir 'download-ui.ps1'); Always = $true },
-            @{ Url = "$rawBase/assets/kafka_download_hero.jpg"; Dst = (Join-Path $assetsDir 'kafka_download_hero.jpg'); Always = $false },
-            @{ Url = "$rawBase/assets/kafka_download_hero_clean.jpg"; Dst = (Join-Path $assetsDir 'kafka_download_hero_clean.jpg'); Always = $false },
-            @{ Url = "$rawBase/assets/kafka_download_hero_mask.png"; Dst = (Join-Path $assetsDir 'kafka_download_hero_mask.png'); Always = $false },
+            @{ Url = "$rawBase/assets/kafka_hero_desk.jpg"; Dst = (Join-Path $assetsDir 'kafka_hero_desk.jpg'); Always = $false },
+            @{ Url = "$rawBase/assets/kafka_hero_desk_clean.jpg"; Dst = (Join-Path $assetsDir 'kafka_hero_desk_clean.jpg'); Always = $false },
+            @{ Url = "$rawBase/assets/kafka_hero_desk_mask.png"; Dst = (Join-Path $assetsDir 'kafka_hero_desk_mask.png'); Always = $false },
             @{ Url = "$rawBase/assets/kafka_avatar.png"; Dst = (Join-Path $assetsDir 'kafka_avatar.png'); Always = $false },
             @{ Url = "$rawBase/assets/kafka_app.ico"; Dst = (Join-Path $assetsDir 'kafka_app.ico'); Always = $false },
             @{ Url = "$rawBase/assets/tjx_logo.png"; Dst = (Join-Path $assetsDir 'tjx_logo.png'); Always = $false },

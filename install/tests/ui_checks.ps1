@@ -119,6 +119,8 @@ if (-not $NoShots) {
            Expect = 'ui-info: hero studio_wow 3d' },
         @{ Name = 'helper-health-green'; Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '2'; Theme = 'dark';  Panel = '';
            Expect = 'ui-info: hero studio_health 3d' },
+        @{ Name = 'helper-models-green'; Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '3'; Theme = 'dark';  Panel = '';
+           Expect = 'ui-info: hero studio_models 3d' },
         @{ Name = 'helper-voice-amber';  Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'amber'); Tab = '0'; Theme = 'dark';  Panel = '' },
         @{ Name = 'helper-voice-red';    Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'red');   Tab = '0'; Theme = 'dark';  Panel = '' },
         # The update check on GitHub's releases list as Windows PowerShell 5.1 reads it (a JSON file stands in)
