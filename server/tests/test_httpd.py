@@ -372,8 +372,9 @@ def test_after_failed_tries_a_fresh_server_waits_before_loading(serve, monkeypat
     assert health["state"] == "error" and "2 earlier tries" in health["error"] and "trying again at" in health["error"]
     status, _, _ = read_response(request(port, "POST", "/speak", {"text": "hi"}))
     assert status == 503 and backend.state == "error"  # a line does not cut the wait short
+    # The record goes in the load's done callback, just after the state turns ready: wait for both
     deadline = time.time() + 5
-    while backend.state != "ready" and time.time() < deadline:
+    while (backend.state != "ready" or record.exists()) and time.time() < deadline:
         time.sleep(0.02)
     assert backend.state == "ready" and not record.exists()
 

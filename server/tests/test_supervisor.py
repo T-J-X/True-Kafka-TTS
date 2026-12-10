@@ -165,14 +165,16 @@ def test_a_worker_that_dies_at_once_is_started_again_later_and_later(tmp_path, m
     w.start()
     w.proc.wait(10)
     w.tick()
+    # next_start is (the tick's clock) + wait; Windows' clock can read the same again just after, and then the
+    # float sum minus that reading is a hair over the wait (20.000000000000004), so allow a microsecond over
     first_wait = w.next_start - time.monotonic()
-    assert 8 < first_wait <= 10 and "exit code 7" in w.last_error
+    assert 8 < first_wait <= 10 + 1e-6 and "exit code 7" in w.last_error
     assert w.health()["state"] == "error" and "starting it again in" in w.health()["error"]
     w.next_start = 0
     w.tick()   # starts it
     w.proc.wait(10)
     w.tick()
-    assert 18 < w.next_start - time.monotonic() <= 20
+    assert 18 < w.next_start - time.monotonic() <= 20 + 1e-6
 
 
 def test_worker_command_drops_the_supervisors_options():
