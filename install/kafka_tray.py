@@ -602,7 +602,7 @@ class Tray:
         wpf = HERE / "helper-ui.ps1"
         if sys.platform == "win32" and wpf.is_file():
             command = [
-                _powershell(), "-STA", "-WindowStyle", "Hidden", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                powershell(), "-STA", "-WindowStyle", "Hidden", "-NoProfile", "-ExecutionPolicy", "Bypass",
                 "-File", str(wpf), "-Port", str(self.port),
             ]
         else:
@@ -725,7 +725,7 @@ def show_tutorial_window(port: int) -> int:
     if sys.platform == "win32" and wpf.is_file():
         try:
             subprocess.Popen(
-                [_powershell(), "-STA", "-WindowStyle", "Hidden", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                [powershell(), "-STA", "-WindowStyle", "Hidden", "-NoProfile", "-ExecutionPolicy", "Bypass",
                  "-File", str(wpf), "-Port", str(port)],
                 cwd=str(HERE), creationflags=CREATE_NO_WINDOW,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

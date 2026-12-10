@@ -36,6 +36,20 @@ def default_log_path() -> Path:
     return Path(base) / "KafkaTTS" / "server.log"
 
 
+def ensure_writable_numba_cache() -> None:
+    """When installed under read-only Program Files, numba (imported by librosa/qwen_tts) retries
+    thousands of failed temp-file creates in site-packages and stalls startup for 10+ minutes.
+    Point its cache to the writable user log directory before anything imports numba."""
+    if os.environ.get("NUMBA_CACHE_DIR"):
+        return
+    try:
+        cache_dir = default_log_path().with_name("numba_cache")
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        os.environ["NUMBA_CACHE_DIR"] = str(cache_dir)
+    except OSError:
+        pass
+
+
 def give_missing_streams_a_file() -> Path | None:
     """Run by the scheduled task with pythonw there is no console: sys.stdout and sys.stderr are None, and
     a library that writes there anyway fails. faster-qwen3-tts wraps sys.stdout to hide qwen_tts's
@@ -221,6 +235,7 @@ def run_supervisor(args: argparse.Namespace, argv: list[str]) -> int:
 
 
 def main(argv=None) -> int:
+    ensure_writable_numba_cache()
     raw = list(sys.argv[1:] if argv is None else argv)
     args = parse_args(raw)
     if args.piper and not args.worker:
@@ -267,6 +282,7 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    ensure_writable_numba_cache()
     console = give_missing_streams_a_file()
     die_on_crash()
     try:
