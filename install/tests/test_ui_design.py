@@ -7,6 +7,7 @@ uses exists, text sizes come from one scale, and every button wears a kit style.
 """
 
 import re
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -29,7 +30,8 @@ TEMPLATES = {WPF + "ControlTemplate", WPF + "DataTemplate"}
 
 
 def script(name):
-    return (INSTALL / name).read_bytes().decode("ascii")
+    # A Windows checkout may turn LF into CRLF; the checks below read the text either way
+    return (INSTALL / name).read_bytes().decode("ascii").replace("\r\n", "\n")
 
 
 def xaml_of(name):
@@ -75,7 +77,9 @@ def test_the_kit_is_the_same_in_all_three_screens():
 def test_script_is_ascii_with_unix_newlines(name):
     raw = (INSTALL / name).read_bytes()
     assert max(raw) < 128, f"{name}: a byte above 127 (Windows PowerShell 5.1 reads it as ANSI)"
-    assert b"\r" not in raw, f"{name}: a carriage return"
+    if sys.platform != "win32":
+        # Git may convert line endings on a Windows checkout, so the committed LF is checked on the other runs
+        assert b"\r" not in raw, f"{name}: a carriage return"
 
 
 @pytest.mark.parametrize("name", SCREENS)
