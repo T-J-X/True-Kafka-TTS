@@ -1163,11 +1163,11 @@ function Load-Bitmap([string]$path) {
 # Rings (art pixels): centre x, centre y, radius x, radius y, tilt in degrees, seconds per turn, direction
 # (1 or -1), share of the ring the light covers, line width. Focus: the point the camera drifts towards.
 $script:HeroSpec = @{
-    'download'      = @{ Art = 'kafka_download_hero.jpg';      Focus = '0.70,0.20'; Rings = '' }
-    'install'       = @{ Art = 'kafka_install_hero.jpg';       Focus = '0.80,0.18'; Rings = '' }
-    'studio'        = @{ Art = 'kafka_studio_hero.jpg';        Focus = '0.72,0.22'; Rings = '1390 690 300 54 -7 13 1 0.32 3.0; 1400 452 250 44 10 17 -1 0.26 2.4' }
-    'studio_wow'    = @{ Art = 'kafka_studio_hero_wow.jpg';    Focus = '0.68,0.18'; Rings = '' }
-    'studio_health' = @{ Art = 'kafka_studio_hero_health.jpg'; Focus = '0.74,0.18'; Rings = '' }
+    'download'      = @{ Art = 'kafka_download_hero.jpg';      Focus = '0.74,0.17'; Rings = '1385 628 290 50 -6 13 1 0.32 4.4; 1395 392 235 42 9 17 -1 0.26 3.6' }
+    'install'       = @{ Art = 'kafka_install_hero.jpg';       Focus = '0.80,0.16'; Rings = '1574 648 300 56 -8 14 1 0.32 4.4; 1600 367 240 44 12 18 -1 0.26 3.6' }
+    'studio'        = @{ Art = 'kafka_studio_hero.jpg';        Focus = '0.72,0.22'; Rings = '1390 690 300 54 -7 13 1 0.32 4.4; 1400 452 250 44 10 17 -1 0.26 3.6' }
+    'studio_wow'    = @{ Art = 'kafka_studio_hero_wow.jpg';    Focus = '0.75,0.24'; Rings = '1560 800 360 62 -8 13 1 0.32 4.4; 1580 572 270 48 8 16 -1 0.28 4.0' }
+    'studio_health' = @{ Art = 'kafka_studio_hero_health.jpg'; Focus = '0.72,0.20'; Rings = '1430 648 300 54 -6 13 1 0.32 4.4; 1440 432 255 44 9 17 -1 0.26 3.6' }
 }
 $script:heroSlots = @()
 $script:heroTop = $null
@@ -1304,7 +1304,11 @@ function Add-HeroRing($Slot, [string]$Def, [int]$Index, [bool]$Motion) {
         $len += [Math]::Sqrt(($s0.X - $prev.X) * ($s0.X - $prev.X) + ($s0.Y - $prev.Y) * ($s0.Y - $prev.Y))
     }
     if ($len -le 1) { $len = [Math]::PI * (3 * ($rx + $ry) - [Math]::Sqrt((3 * $rx + $ry) * ($rx + 3 * $ry))) }
-    $phase = ((0.17 + 0.37 * $Index) % 1.0) * $len
+    # Where the light starts, and where a still frame shows it: the head on the near side, just right of centre
+    # (an ellipse's path starts at its right-most point and runs down through the near side first).
+    $tailLen = $frac * $len
+    $headAt = ((0.2 + 0.1 * $Index) % 1.0) * $len
+    $phase = if ($dir -ge 0) { $headAt - $tailLen } else { $headAt }
     $pad = 30 + 8 * $width
     foreach ($half in 'Back', 'Front') {
         # The near half of a ring seen from a little above is its lower half: that half is drawn over Kafka,
@@ -1328,17 +1332,17 @@ function Add-HeroRing($Slot, [string]$Def, [int]$Index, [bool]$Motion) {
         $silk = New-Object Windows.Shapes.Path
         $silk.Data = $geo
         $silk.Stroke = $script:heroInk.Silk
-        $silk.StrokeThickness = [Math]::Max(0.8, $width * 0.32)
-        $silk.Opacity = if ($half -eq 'Front') { 0.22 } else { 0.16 }
+        $silk.StrokeThickness = [Math]::Max(1.2, $width * 0.4)
+        $silk.Opacity = if ($half -eq 'Front') { 0.3 } else { 0.22 }
         [void]$layer.Children.Add($silk)
         # The light: a long magenta tail, a violet body and a white-hot head, leading edges together
         $runs = @(
-            @{ Ink = 'Tail'; Op = 0.34; W = $width * 0.8;  L = $frac },
-            @{ Ink = 'Body'; Op = 0.62; W = $width;        L = $frac * 0.5 },
-            @{ Ink = 'Head'; Op = 0.96; W = $width * 1.2;  L = $frac * 0.1 }
+            @{ Ink = 'Tail'; Op = 0.45; W = $width * 0.8;  L = $frac },
+            @{ Ink = 'Body'; Op = 0.75; W = $width;        L = $frac * 0.5 },
+            @{ Ink = 'Head'; Op = 1.0;  W = $width * 1.25; L = $frac * 0.1 }
         )
-        if ($half -eq 'Front') { $runs = @(@{ Ink = 'Glow'; Op = 0.16; W = $width * 5.5; L = $frac * 0.22 }) + $runs }
-        $tailLen = $frac * $len
+        # In front of her the head also glows (a soft blur under it)
+        if ($half -eq 'Front') { $runs = @(@{ Ink = 'Glow'; Op = 0.5; W = $width * 2.6; L = $frac * 0.24; Blur = $width * 2.2 }) + $runs }
         foreach ($run in $runs) {
             $L = $run.L * $len
             $w = $run.W
@@ -1352,6 +1356,12 @@ function Add-HeroRing($Slot, [string]$Def, [int]$Index, [bool]$Motion) {
             [void]$dash.Add($L / $w)
             [void]$dash.Add([Math]::Max(0.01, ($len - $L) / $w))
             $p.StrokeDashArray = $dash
+            if ($run.Blur) {
+                $soft = New-Object Windows.Media.Effects.BlurEffect
+                $soft.Radius = $run.Blur
+                $soft.RenderingBias = [Windows.Media.Effects.RenderingBias]::Performance
+                $p.Effect = $soft
+            }
             $lead = if ($dir -ge 0) { $tailLen - $L } else { 0.0 }
             $from = (-$phase - $lead) / $w
             $to = $from - ($dir * $len / $w)
@@ -1373,7 +1383,7 @@ function Add-HeroMotes($Slot, [string]$Id, [double]$W, [double]$H, [bool]$Motion
     $rnd = New-Object Random($seed)
     for ($i = 0; $i -lt 18; $i++) {
         $near = ($i % 3 -eq 0) -and $Layered
-        $size = if ($near) { 12 + 26 * $rnd.NextDouble() } else { 3 + 5 * $rnd.NextDouble() }
+        $size = if ($near) { 18 + 30 * $rnd.NextDouble() } else { 5 + 7 * $rnd.NextDouble() }
         $hue = if ($rnd.NextDouble() -lt 0.55) { 'FF7AD9' } else { '8FEFFF' }
         $g = New-Object Windows.Media.RadialGradientBrush
         [void]$g.GradientStops.Add((New-Object Windows.Media.GradientStop(([Windows.Media.ColorConverter]::ConvertFromString("#FF$hue")), 0.0)))
@@ -1382,7 +1392,7 @@ function Add-HeroMotes($Slot, [string]$Id, [double]$W, [double]$H, [bool]$Motion
         $dot.Width = $size; $dot.Height = $size
         $dot.Fill = $g
         $dot.IsHitTestVisible = $false
-        $op = if ($near) { 0.10 + 0.14 * $rnd.NextDouble() } else { 0.30 + 0.40 * $rnd.NextDouble() }
+        $op = if ($near) { 0.12 + 0.14 * $rnd.NextDouble() } else { 0.35 + 0.45 * $rnd.NextDouble() }
         $dot.Opacity = $op
         [Windows.Controls.Canvas]::SetLeft($dot, $W * (0.54 + 0.44 * $rnd.NextDouble()))
         [Windows.Controls.Canvas]::SetTop($dot, $H * (0.06 + 0.88 * $rnd.NextDouble()))
