@@ -3,7 +3,8 @@
   Checks the three WPF screens (helper-ui.ps1, installer-ui.ps1, download-ui.ps1) on Windows
   PowerShell 5.1 with nobody looking: each script is plain ASCII and parses, its XAML loads, every
   element the code looks up by name is in the XAML, every art file the screens name is in assets\,
-  and each window really renders (through the KAFKA_UI_SHOT hook at the end of each script).
+  every hover and press animation starts, and each window really renders in each of its states
+  (through the KAFKA_UI_SHOT hook at the end of each script).
   With -EmitShots every render is also printed to the log as a base64 JPEG between markers;
   tools/ui_shots.py pulls them out of the CI job log, which is how the screens are looked at from a
   machine that is not Windows. Exits 1 on any failure.
@@ -55,6 +56,30 @@ foreach ($name in $screens) {
     Check "$name XAML loads" ($null -ne $win) $why
     if ($null -eq $win) { continue }
 
+    # Hover and press animations only run when someone points at a control: start each one here, so a
+    # wrong name or property path fails this check instead of throwing on a user's PC.
+    $animated = 0; $animErrors = @()
+    foreach ($key in @($win.Resources.Keys)) {
+        $style = $win.Resources[$key]
+        if ($style -isnot [Windows.Style] -or $null -eq $style.TargetType) { continue }
+        if (-not [Windows.Controls.Control].IsAssignableFrom($style.TargetType)) { continue }
+        try {
+            $ctl = [Activator]::CreateInstance($style.TargetType)
+            $ctl.Style = $style
+            [void]$ctl.ApplyTemplate()
+            if ($null -eq $ctl.Template) { continue }
+            foreach ($trigger in $ctl.Template.Triggers) {
+                foreach ($action in @($trigger.EnterActions) + @($trigger.ExitActions)) {
+                    if ($action -is [Windows.Media.Animation.BeginStoryboard] -and $action.Storyboard) {
+                        $action.Storyboard.Begin($ctl, $ctl.Template)
+                        $animated++
+                    }
+                }
+            }
+        } catch { $animErrors += "$key`: $($_.Exception.Message)" }
+    }
+    Check "$name starts all $animated control animations (hover, press)" ($animErrors.Count -eq 0) ($animErrors -join '; ')
+
     $text = [IO.File]::ReadAllText($path)
     $names = @([regex]::Matches($text, "Find-El\s+['""]([A-Za-z_][A-Za-z0-9_]*)['""]") | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
     $missing = @($names | Where-Object { $null -eq $win.FindName($_) })
@@ -87,15 +112,19 @@ if (-not $NoShots) {
     } catch { }
     Write-Host "screen: $([Windows.SystemParameters]::PrimaryScreenWidth) x $([Windows.SystemParameters]::PrimaryScreenHeight)"
     $shots = @(
-        @{ Name = 'helper-voice-green';  Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '0'; Theme = 'dark' },
-        @{ Name = 'helper-wow-green';    Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '1'; Theme = 'dark' },
-        @{ Name = 'helper-health-green'; Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '2'; Theme = 'dark' },
-        @{ Name = 'helper-voice-amber';  Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'amber'); Tab = '0'; Theme = 'dark' },
-        @{ Name = 'helper-voice-red';    Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'red');   Tab = '0'; Theme = 'dark' },
-        @{ Name = 'helper-voice-light';  Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '0'; Theme = 'light' },
-        @{ Name = 'helper-wow-light';    Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '1'; Theme = 'light' },
-        @{ Name = 'installer';           Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '' },
-        @{ Name = 'downloader';          Script = 'download-ui.ps1';  Args = @('-Preview');               Tab = '';  Theme = '' }
+        @{ Name = 'helper-voice-green';  Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '0'; Theme = 'dark';  Panel = '' },
+        @{ Name = 'helper-wow-green';    Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '1'; Theme = 'dark';  Panel = '' },
+        @{ Name = 'helper-health-green'; Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '2'; Theme = 'dark';  Panel = '' },
+        @{ Name = 'helper-voice-amber';  Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'amber'); Tab = '0'; Theme = 'dark';  Panel = '' },
+        @{ Name = 'helper-voice-red';    Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'red');   Tab = '0'; Theme = 'dark';  Panel = '' },
+        @{ Name = 'helper-voice-light';  Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '0'; Theme = 'light'; Panel = '' },
+        @{ Name = 'helper-wow-light';    Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '1'; Theme = 'light'; Panel = '' },
+        @{ Name = 'helper-health-light'; Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '2'; Theme = 'light'; Panel = '' },
+        @{ Name = 'installer';           Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = '' },
+        @{ Name = 'installer-progress';  Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = 'progress' },
+        @{ Name = 'installer-done';      Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = 'done' },
+        @{ Name = 'installer-failed';    Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = 'failed' },
+        @{ Name = 'downloader';          Script = 'download-ui.ps1';  Args = @('-Preview');               Tab = '';  Theme = '';      Panel = '' }
     )
     foreach ($shot in $shots) {
         $png = Join-Path $OutDir "$($shot.Name).png"
@@ -103,13 +132,14 @@ if (-not $NoShots) {
         $env:KAFKA_UI_SHOT = $png
         $env:KAFKA_UI_TAB = $shot.Tab
         $env:KAFKA_UI_THEME = $shot.Theme
+        $env:KAFKA_UI_PANEL = $shot.Panel
         $argList = @('-STA', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $install $shot.Script)`"") + $shot.Args
         $errFile = Join-Path $OutDir "$($shot.Name).stderr.txt"
         $proc = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argList -PassThru -WindowStyle Hidden `
             -RedirectStandardError $errFile -RedirectStandardOutput (Join-Path $OutDir "$($shot.Name).stdout.txt")
         $exited = $proc.WaitForExit(120000)
         if (-not $exited) { try { $proc.Kill() } catch { } }
-        $env:KAFKA_UI_SHOT = ''; $env:KAFKA_UI_TAB = ''; $env:KAFKA_UI_THEME = ''
+        $env:KAFKA_UI_SHOT = ''; $env:KAFKA_UI_TAB = ''; $env:KAFKA_UI_THEME = ''; $env:KAFKA_UI_PANEL = ''
         $detail = ''
         if (Test-Path -LiteralPath "$png.err") { $detail += (Get-Content -LiteralPath "$png.err" -Raw) }
         if (Test-Path -LiteralPath $errFile) { $detail += ((Get-Content -LiteralPath $errFile -Raw) -replace '\s+', ' ') }
