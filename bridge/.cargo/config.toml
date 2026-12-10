@@ -1,0 +1,3 @@
+# The DLL is loaded into WoW: link the C runtime statically so it needs no VC++ redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

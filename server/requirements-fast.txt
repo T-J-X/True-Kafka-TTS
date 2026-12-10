@@ -1,0 +1,9 @@
+# Kafka TTS server with the fast engine: faster-qwen3-tts runs Qwen3-TTS's decode loop in CUDA
+# graphs (several times the speed of qwen_tts's own loop). It brings qwen-tts-hf (the same
+# qwen_tts package, ported to Transformers 5) in place of qwen-tts, so install one file or the
+# other, not both. PyTorch first, as in requirements.txt:
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+#   pip install -r requirements-fast.txt
+faster-qwen3-tts==0.5.4
+transformers==5.15.1   # 5.24 fails loading the speech tokenizer ("property 'upsample' ... has no setter")
+numpy

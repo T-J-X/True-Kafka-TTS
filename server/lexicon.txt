@@ -1,0 +1,33 @@
+# Kafka TTS pronunciation lexicon. One rule per line:  written = spoken
+# Whole words only, any capitalisation. The server re-reads this file when it changes,
+# so edits take effect on the next chat line without a restart.
+
+Louis = Louie
+
+# Chat shorthand
+brb = be right back
+omw = on my way
+ty = thank you
+tyvm = thank you very much
+thx = thanks
+np = no problem
+idk = I don't know
+imo = in my opinion
+btw = by the way
+afk = A F K
+gg = G G
+gj = good job
+wp = well played
+pls = please
+plz = please
+ppl = people
+lfm = looking for more
+lfg = looking for group
+wts = want to sell
+wtb = want to buy
+dps = D P S
+pvp = P V P
+pve = P V E
+ui = U I
+ilvl = item level
+gz = grats

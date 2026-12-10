@@ -1,0 +1,284 @@
+"""Kafka TTS server: keeps the fine-tuned Qwen3-TTS model on the GPU and streams speech to the
+Windows SAPI voice (bridge/) over 127.0.0.1.
+
+    python kafka_server.py --checkpoint Qwen/Qwen3-TTS-12Hz-1.7B-Base --ref-audio refs/kafka_ref_clean.wav --ref-text refs/kafka_ref_clean.txt
+    python kafka_server.py --checkpoint <fine-tuned custom_voice checkpoint folder>
+    python kafka_server.py --stub              (a test tone, no model or GPU needed)
+    ... --piper piper/en_US-kafka-medium.onnx  (Kafka's Piper voice speaks while Qwen cannot)
+
+With --piper this process owns the port and speaks with the Piper voice on the CPU, and runs Qwen3-TTS
+in a child process that it starts again when it stops (kafkatts/supervisor.py). Without it, this
+process is the Qwen3-TTS server itself, as the child process is.
+
+The installer runs it at logon with the paths it found (install/install.ps1); its log goes to
+%LOCALAPPDATA%\\KafkaTTS\\server.log unless --log says otherwise (the Qwen3-TTS child's to qwen.log).
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import logging.handlers
+import os
+import sys
+import time
+import traceback
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+DEFAULT_PORT = 41729
+
+
+def default_log_path() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/state")
+    return Path(base) / "KafkaTTS" / "server.log"
+
+
+def give_missing_streams_a_file() -> Path | None:
+    """Run by the scheduled task with pythonw there is no console: sys.stdout and sys.stderr are None, and
+    a library that writes there anyway fails. faster-qwen3-tts wraps sys.stdout to hide qwen_tts's
+    flash-attn notice, and its wrapper's write() on None raised "'NoneType' object has no attribute
+    'write'", which stopped the model loading on Windows. Point them at server_console.log next to the
+    log instead (what libraries print is kept there). Returns that file, or None with a console."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return None
+    path: Path | None = default_log_path().with_name("server_console.log")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size > 2_000_000:
+            path.unlink()
+        stream = open(path, "a", encoding="utf-8", errors="replace", buffering=1)
+    except OSError:
+        stream, path = open(os.devnull, "w", encoding="utf-8"), None
+    if sys.stdout is None:
+        sys.stdout = stream
+    if sys.stderr is None:
+        sys.stderr = stream
+    return path
+
+
+def die_on_crash() -> None:
+    """A native crash (a CUDA or driver DLL) ends the process at once, so that the port closes and
+    the voice starts a fresh server: Windows Error Reporting would otherwise keep it alive behind a
+    "Python has stopped working" box that a fullscreen game hides, still holding the port. Where it
+    crashed goes to the console file."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            sem_failcriticalerrors, sem_nogpfaulterrorbox = 0x0001, 0x0002
+            ctypes.windll.kernel32.SetErrorMode(sem_failcriticalerrors | sem_nogpfaulterrorbox)
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        import faulthandler
+        faulthandler.enable(file=sys.stderr)
+    except Exception:  # noqa: BLE001 - a stream without a file descriptor
+        pass
+
+
+def note_startup_failure(text: str) -> None:
+    """Appends why the server stopped to the default log. Run by the scheduled task with pythonw, it
+    has no console: a failure before logging is set up (a package that will not import, a bad
+    argument) would otherwise leave no trace at all."""
+    try:
+        path = default_log_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} ERROR the server did not start: {text.strip()}\n")
+    except OSError:
+        pass
+
+
+def positive(text: str) -> float:
+    value = float(text)
+    if not 0.25 <= value <= 4.0:
+        raise argparse.ArgumentTypeError(f"{text} is not between 0.25 and 4")
+    return value
+
+
+def not_negative(text: str) -> float:
+    value = float(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"{text} is negative")
+    return value
+
+
+def parse_args(argv=None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--checkpoint", help="Qwen3-TTS custom_voice checkpoint folder (config.json, model.safetensors, speech_tokenizer/)")
+    p.add_argument("--stub", action="store_true", help="no model: answer with a test tone")
+    p.add_argument("--stub-speed", type=float, default=4.0, help="stub generation speed, times real time")
+    p.add_argument("--stub-load-s", type=float, default=0.0, help="the stub's load takes this long (tests)")
+    p.add_argument("--stub-fail", action="store_true", help="the stub's load fails (tests)")
+    p.add_argument("--piper", default=None,
+                   help="Kafka's Piper voice (.onnx): speaks on the CPU whenever Qwen3-TTS cannot; Qwen3-TTS "
+                        "then runs in a child process")
+    p.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)  # the child process (--piper)
+    p.add_argument("--parent-pid", type=int, default=None, help=argparse.SUPPRESS)
+    p.add_argument("--speaker", default="kafka", help="the fine-tuned speaker (custom_voice checkpoints)")
+    p.add_argument("--ref-audio", default=None,
+                   help="clone this clip's voice (with a Base model) instead of a fine-tuned speaker")
+    p.add_argument("--ref-text", default=None,
+                   help="the reference clip's transcript: a .txt file or the text itself (without it, only "
+                        "the voice is cloned, not the delivery)")
+    p.add_argument("--sentence-pause-ms", type=not_negative, default=None, help="silence between sentences")
+    p.add_argument("--comma-pause-ms", type=not_negative, default=None,
+                   help="pauses inside a sentence (one per comma, dash, ellipsis) are made at least this long")
+    p.add_argument("--tempo", type=positive, default=None, help="speed of long sentences (below 1: slower)")
+    p.add_argument("--tempo-min-chars", type=int, default=None, help="how long a sentence must be for --tempo")
+    p.add_argument("--air-db", type=float, default=None, help="high shelf from --air-hz up (dB; 0: off)")
+    p.add_argument("--air-hz", type=float, default=None)
+    p.add_argument("--seed", type=int, default=1234,
+                   help="random seed set before each sentence, so a line comes out the same every time (-1: off)")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=int(os.environ.get("KAFKA_TTS_PORT", DEFAULT_PORT)))
+    p.add_argument("--device", default="cuda:0")
+    p.add_argument("--dtype", default="bfloat16", choices=["bfloat16", "float16", "float32"])
+    p.add_argument("--attn", default="sdpa", help="attn_implementation (sdpa; flash_attention_2 if flash-attn is installed)")
+    p.add_argument("--engine", default="auto", choices=["auto", "fast", "hf"],
+                   help="fast: faster-qwen3-tts's CUDA-graph loop; hf: qwen_tts's own generate(); "
+                        "auto: fast when faster-qwen3-tts is installed and there is a CUDA GPU")
+    p.add_argument("--no-stream", action="store_true", help="generate whole sentences (qwen_tts's own path)")
+    p.add_argument("--first-frames", type=int, default=2, help="frames (80 ms each) before the first audio goes out, at least")
+    p.add_argument("--chunk-frames", type=int, default=4, help="frames per audio chunk after the first")
+    p.add_argument("--idle-unload-minutes", type=float, default=0.0,
+                   help="free the GPU after this long without a line (0: never). The next line then reloads it")
+    p.add_argument("--cache-mb", type=int, default=64,
+                   help="memory for lines said before, replayed at once when repeated (0: off)")
+    p.add_argument("--lexicon", default=str(HERE / "lexicon.txt"))
+    p.add_argument("--log", default=None, help="log file (default %%LOCALAPPDATA%%\\KafkaTTS\\server.log)")
+    p.add_argument("--verbose", action="store_true")
+    args = p.parse_args(argv)
+    if not args.stub and not args.checkpoint:
+        p.error("--checkpoint is required (or --stub)")
+    if args.ref_text:
+        path = Path(args.ref_text)
+        if path.is_file():
+            args.ref_text = path.read_text(encoding="utf-8-sig").strip()
+        elif path.suffix.lower() == ".txt" or (" " not in args.ref_text and ("/" in args.ref_text or "\\" in args.ref_text)):
+            p.error(f"--ref-text: no such file {args.ref_text}")
+    if args.ref_audio and not Path(args.ref_audio).is_file():
+        p.error(f"--ref-audio: no such file {args.ref_audio}")
+    if args.piper and not Path(args.piper).is_file():
+        p.error(f"--piper: no such file {args.piper}")
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        p.error("the server only listens on this PC (127.0.0.1)")
+    return args
+
+
+def setup_logging(path: str | None, verbose: bool) -> Path:
+    log_path = Path(path) if path else default_log_path()
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    handlers: list[logging.Handler] = [
+        logging.handlers.RotatingFileHandler(log_path, maxBytes=2_000_000, backupCount=2, encoding="utf-8")]
+    if sys.stderr is not None and getattr(sys.stderr, "isatty", lambda: False)():
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(level=logging.DEBUG if verbose else logging.INFO, handlers=handlers,
+                        format="%(asctime)s %(levelname)s %(message)s")
+    return log_path
+
+
+def listen_error(log: logging.Logger, args: argparse.Namespace, exc: OSError) -> int:
+    code = getattr(exc, "winerror", None)
+    if code == 10013:
+        why = ("Windows has reserved the port (Hyper-V, WSL or Docker): see netsh interface ipv4 show "
+               "excludedportrange protocol=tcp, and reinstall with another -Port")
+    else:
+        why = "is the server already running?"
+    log.error("cannot listen on %s:%d (%s): %s", args.host, args.port, exc, why)
+    return 2
+
+
+def run_supervisor(args: argparse.Namespace, argv: list[str]) -> int:
+    """The port, the Piper voice, and Qwen3-TTS in a child process (kafkatts/supervisor.py)."""
+    from kafkatts.supervisor import (PiperFallback, Supervisor, Worker, make_supervisor_server, worker_command,
+                                     worker_log_path)
+    from kafkatts.textnorm import LexiconFile
+
+    log_path = setup_logging(args.log, args.verbose)
+    log = logging.getLogger("kafkatts")
+    python = sys.executable
+    command = worker_command(argv, str(Path(__file__).resolve()), python) + ["--log", str(worker_log_path(log_path))]
+    worker = Worker(command, cwd=str(HERE), console=Path(log_path).with_name("qwen_console.log"))
+    sup = Supervisor(worker, PiperFallback(args.piper), LexiconFile(args.lexicon))
+    try:
+        server = make_supervisor_server(sup, args.host, args.port)
+    except OSError as exc:
+        return listen_error(log, args, exc)
+    log.info("listening on http://%s:%d (Piper fallback %s; Qwen3-TTS in a child process, its log %s)",
+             args.host, args.port, args.piper, worker_log_path(log_path))
+    sup.start()
+    try:
+        server.serve_forever(poll_interval=0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        sup.worker.stop()
+        server.server_close()
+    return 0
+
+
+def main(argv=None) -> int:
+    raw = list(sys.argv[1:] if argv is None else argv)
+    args = parse_args(raw)
+    if args.piper and not args.worker:
+        return run_supervisor(args, raw)
+    from kafkatts.backends import QwenBackend, StubBackend
+    from kafkatts.httpd import PhraseCache, Service, make_server
+    from kafkatts.prosody import Prosody
+    from kafkatts.textnorm import LexiconFile
+
+    log_path = setup_logging(args.log, args.verbose)
+    log = logging.getLogger("kafkatts")
+    if args.stub:
+        backend = StubBackend(speed=args.stub_speed, load_s=args.stub_load_s, fail=args.stub_fail)
+    else:
+        backend = QwenBackend(args.checkpoint, speaker=args.speaker, device=args.device, dtype=args.dtype,
+                              attn_implementation=args.attn, stream=not args.no_stream,
+                              first_frames=args.first_frames, chunk_frames=args.chunk_frames, engine=args.engine,
+                              ref_audio=args.ref_audio, ref_text=args.ref_text, seed=args.seed)
+    # The zero-shot clone rushes (kafkatts/prosody.py); a fine-tuned voice keeps its own pacing.
+    prosody = Prosody.for_clone() if args.ref_audio else Prosody()
+    for name in ("sentence_pause_ms", "comma_pause_ms", "tempo", "tempo_min_chars", "air_db", "air_hz"):
+        if getattr(args, name) is not None:
+            setattr(prosody, name, getattr(args, name))
+    service = Service(backend, LexiconFile(args.lexicon), idle_unload_s=args.idle_unload_minutes * 60,
+                      cache=PhraseCache(max_bytes=args.cache_mb << 20), prosody=prosody,
+                      restarts_file=Path(log_path).parent / "restarts.txt")
+    try:
+        server = make_server(service, args.host, args.port)
+    except OSError as exc:
+        return listen_error(log, args, exc)
+    if args.parent_pid:
+        from kafkatts.httpd import exit_for_restart
+        from kafkatts.supervisor import watch_parent
+        watch_parent(args.parent_pid, exit_for_restart)
+    log.info("listening on http://%s:%d (backend %s, log %s)", args.host, args.port, backend.name, log_path)
+    service.start_loading()
+    try:
+        server.serve_forever(poll_interval=0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    console = give_missing_streams_a_file()
+    die_on_crash()
+    try:
+        sys.exit(main())
+    except SystemExit as exc:
+        if exc.code not in (0, None) and console is not None:
+            # A bad argument: argparse wrote its error (last line, after the usage) to the console file.
+            sys.stderr.flush()
+            lines = [line for line in console.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+            if lines and "error:" in lines[-1]:
+                note_startup_failure(lines[-1])
+        raise
+    except BaseException:
+        note_startup_failure(traceback.format_exc())
+        raise

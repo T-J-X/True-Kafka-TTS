@@ -1,0 +1,7 @@
+# Kafka TTS server. PyTorch comes first, from PyTorch's own index, built for CUDA 12.8 (needed
+# by RTX 50-series cards, fine for 30/40-series):
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+# then:
+#   pip install -r requirements.txt
+qwen-tts==0.1.1   # streaming.py relies on this version's internals (talker hook, _tokenize_texts)
+numpy

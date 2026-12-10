@@ -1,0 +1,825 @@
+# Shared by install.ps1, uninstall.ps1 and test-voice.ps1. Dot-source it.
+
+$Clsid = '{fb2427b7-6214-4ca4-8b52-aaf531bd0ae1}'   # bridge/src/engine.rs CLSID_KAFKA_VOICE
+$TaskName = 'KafkaTTS Server'
+$TrayTaskName = 'KafkaTTS Tray'
+$VoicesTokens = 'HKLM:\SOFTWARE\Microsoft\Speech\Voices\Tokens'
+$SettingsKey = 'HKLM:\SOFTWARE\KafkaTTS'
+$BackupRoot = 'HKLM:\SOFTWARE\KafkaTTS'
+
+# Python code run with -c. Windows PowerShell 5.1 passes a double quote inside a native command's
+# argument without escaping it, so Python gets broken code ("SyntaxError", seen in Kafka Doctor on a
+# real PC): use only single quotes in these (two single quotes inside '...' make one).
+$PythonProbe = 'import sys; print(sys.executable if (3,10) <= sys.version_info[:2] <= (3,13) else '''')'
+$TorchProbe = 'import sys, torch; ok = torch.cuda.is_available(); print(sys.version.split()[0], torch.__version__, torch.version.cuda, ok, torch.cuda.get_device_name(0) if ok else ''-'')'
+# A GPU line from nvidia-smi --query-gpu=name,driver_version,... ('NVIDIA GeForce RTX 3070, 581.57, ...').
+# Its shape decides, not the exit code: a driver that is installed but not running prints an error
+# (with commas in it) instead, while a card with a warning (a corrupted infoROM: exit code 14) still
+# prints its line.
+$GpuLinePattern = '^[^,]+,\s*\d+(\.\d+)+\s*,'
+$PackagesProbe = 'import importlib.metadata as m; print('', ''.join(p + '' '' + m.version(p) for p in (''faster-qwen3-tts'', ''qwen-tts-hf'', ''transformers'', ''numpy'')))'
+
+$ProjectName = 'True Kafka TTS'
+$ProjectAuthor = 'TJX'
+$ProjectGitHub = 'https://github.com/T-J-X/True-Kafka-TTS'
+
+# 24-bit TrueColor ANSI palette matching tutorial.html:
+# Deep Storm Slate (#1E2638), Electric Magenta (#C82E86), Neon Cyan (#3EE6FF), Industrial Rust (#9B5334), HUD White (#F2F5F9)
+$script:Esc = [string][char]0x1B
+$script:VtReady = $false
+
+function Enable-VirtualTerminal {
+    if ($script:VtReady) { return }
+    try {
+        [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+        if (-not ('KafkaConsole' -as [type])) {
+            Add-Type -Namespace '' -Name KafkaConsole -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern System.IntPtr GetStdHandle(int n);
+[DllImport("kernel32.dll")] public static extern bool GetConsoleMode(System.IntPtr h, out uint m);
+[DllImport("kernel32.dll")] public static extern bool SetConsoleMode(System.IntPtr h, uint m);
+'@
+        }
+        $hOut = [KafkaConsole]::GetStdHandle(-11)
+        $mode = [uint32]0
+        if ([KafkaConsole]::GetConsoleMode($hOut, [ref]$mode)) {
+            [void][KafkaConsole]::SetConsoleMode($hOut, ($mode -bor [uint32]0x0004))
+        }
+    } catch { }
+    $script:VtReady = $true
+}
+
+function Get-AnsiFg([int]$r, [int]$g, [int]$b) { return "$($script:Esc)[38;2;$r;$g;${b}m" }
+function Get-AnsiBg([int]$r, [int]$g, [int]$b) { return "$($script:Esc)[48;2;$r;$g;${b}m" }
+function Get-AnsiReset { return "$($script:Esc)[0m" }
+
+function Write-Step([string]$text) {
+    Enable-VirtualTerminal
+    $cCyan = Get-AnsiFg 62 230 255
+    $cMag  = Get-AnsiFg 200 46 134
+    $cWht  = Get-AnsiFg 242 245 249
+    $rst   = Get-AnsiReset
+    $rule  = ([string][char]0x2500) * 74
+    Write-Host ''
+    Write-Host "  $cMag$rule$rst"
+    Write-Host "  $cCyan$([char]0x25B8) $cWht$text$rst"
+}
+
+# True when running in a live interactive console (never blocks CI or redirected tests).
+function Test-InteractiveConsole {
+    if ($env:KAFKA_KIT_NONINTERACTIVE -eq '1') { return $false }
+    try {
+        if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return $false }
+        return [Environment]::UserInteractive
+    } catch { return $false }
+}
+
+function Write-GlitchDivider([string]$Color = 'DarkMagenta') {
+    Enable-VirtualTerminal
+    $cMag = Get-AnsiFg 200 46 134
+    $cCyn = Get-AnsiFg 62 230 255
+    $rst  = Get-AnsiReset
+    $seg  = ([string][char]0x2500) * 36
+    Write-Host "  $cMag$seg$cCyn$seg$rst"
+}
+
+function Write-GlitchTransition([string]$Label = 'TRACKING') {
+    if (-not (Test-InteractiveConsole)) { return }
+    Enable-VirtualTerminal
+    $cCyn = Get-AnsiFg 62 230 255
+    $cMag = Get-AnsiFg 200 46 134
+    $rst  = Get-AnsiReset
+    $blk  = ([string][char]0x2592) * 14
+    Write-Host ''
+    Write-Host "  $cCyn$blk  [$Label // SYNC]  $blk$rst"
+    Start-Sleep -Milliseconds 50
+    Write-Host "  $cMag$blk  [$Label // LOCK]  $blk$rst"
+    Start-Sleep -Milliseconds 50
+}
+
+function Write-GlitchStep([int]$Index, [int]$Total, [string]$Title) {
+    Enable-VirtualTerminal
+    $width = 28
+    $filled = [Math]::Max(0, [Math]::Min($width, [int][Math]::Round($width * $Index / [Math]::Max(1, $Total))))
+    $pct = [int][Math]::Round(100 * $Index / [Math]::Max(1, $Total))
+    $tc = (Get-Date).ToString('HH:mm:ss')
+    $sb = New-Object System.Text.StringBuilder
+    for ($i = 0; $i -lt $width; $i++) {
+        if ($i -lt $filled) {
+            $t = if ($width -gt 1) { $i / ($width - 1.0) } else { 0.0 }
+            $r = [int](200 + (62 - 200) * $t)
+            $g = [int](46  + (230 - 46) * $t)
+            $b = [int](134 + (255 - 134) * $t)
+            [void]$sb.Append((Get-AnsiFg $r $g $b)).Append([char]0x2588)
+        } else {
+            [void]$sb.Append((Get-AnsiFg 51 65 94)).Append([char]0x2591)
+        }
+    }
+    $cMag  = Get-AnsiFg 200 46 134
+    $cCyn  = Get-AnsiFg 62 230 255
+    $cWht  = Get-AnsiFg 242 245 249
+    $cMut  = Get-AnsiFg 155 168 194
+    $bgSlt = Get-AnsiBg 20 26 40
+    $rst   = Get-AnsiReset
+    Write-Host ''
+    Write-Host ("  $bgSlt $cMag$([char]0x25CF) PLAY $cWht{0:00}/{1:00} $cMut| $($sb.ToString()) $cCyn{2,3}% $cMut| SP $tc $rst" -f $Index, $Total, $pct)
+    Write-Host "  $cCyn$([char]0x25B8) $cWht$Title$rst"
+}
+
+function Write-GlitchBox([string]$Title, [string[]]$Lines, [string]$Accent = 'Magenta') {
+    Enable-VirtualTerminal
+    $inner = 74
+    $tl = [char]0x256D; $tr = [char]0x256E; $bl = [char]0x2570; $br = [char]0x256F
+    $hz = [string][char]0x2500; $vt = [char]0x2502; $ml = [char]0x251C; $mr = [char]0x2524
+    $cBorder = switch ($Accent) {
+        'Cyan'  { Get-AnsiFg 62 230 255 }
+        'Green' { Get-AnsiFg 50 230 124 }
+        default { Get-AnsiFg 200 46 134 }
+    }
+    $cCyn  = Get-AnsiFg 62 230 255
+    $cWht  = Get-AnsiFg 242 245 249
+    $cMut  = Get-AnsiFg 190 202 224
+    $bgSlt = Get-AnsiBg 30 38 56
+    $bgHdr = Get-AnsiBg 20 26 40
+    $rst   = Get-AnsiReset
+    $bar   = $hz * $inner
+
+    Write-Host ''
+    Write-Host "  $cBorder$tl$bar$tr$rst"
+    $hdr = "  $([char]0x25C8) $Title"
+    if ($hdr.Length -gt $inner) { $hdr = $hdr.Substring(0, $inner) }
+    Write-Host "  $cBorder$vt$bgHdr$cCyn$($hdr.PadRight($inner))$rst$cBorder$vt$rst"
+    Write-Host "  $cBorder$ml$bar$mr$rst"
+
+    foreach ($line in $Lines) {
+        $chunks = New-Object System.Collections.Generic.List[string]
+        $rest = "$line"
+        $maxW = $inner - 4
+        if ($rest.Length -le $maxW) {
+            $chunks.Add($rest)
+        } else {
+            $first = $true
+            while ($rest.Length -gt $maxW) {
+                $cut = $rest.LastIndexOf(' ', $maxW)
+                if ($cut -lt 10) { $cut = $maxW }
+                $chunks.Add(($rest.Substring(0, $cut)).TrimEnd())
+                $rest = $rest.Substring($cut).TrimStart()
+                if ($first) { $first = $false; $rest = '    ' + $rest }
+            }
+            if ($rest.Length -gt 0) { $chunks.Add($rest) }
+        }
+        foreach ($ch in $chunks) {
+            $padded = ('  ' + $ch).PadRight($inner)
+            if ($padded.Length -gt $inner) { $padded = $padded.Substring(0, $inner) }
+            $fg = if ($ch -match '^\[[1-4Q]\]') { $cWht } else { $cMut }
+            Write-Host "  $cBorder$vt$bgSlt$fg$padded$rst$cBorder$vt$rst"
+        }
+    }
+    Write-Host "  $cBorder$bl$bar$br$rst"
+}
+
+function Show-GlitchBanner([string]$Subtitle = 'QWEN3-TTS 1.7B GPU + KAFKA PIPER CPU + SIGNED RUST SAPI-5 BRIDGE', [switch]$NoAnimate) {
+    Enable-VirtualTerminal
+    $tc = (Get-Date).ToString('HH:mm:ss')
+    $cMag  = Get-AnsiFg 200 46 134
+    $cCyn  = Get-AnsiFg 62 230 255
+    $cRust = Get-AnsiFg 194 107 70
+    $cWht  = Get-AnsiFg 242 245 249
+    $cGrn  = Get-AnsiFg 50 230 124
+    $bgHdr = Get-AnsiBg 20 26 40
+    $bgSlt = Get-AnsiBg 30 38 56
+    $rst   = Get-AnsiReset
+    $tl = [char]0x256D; $tr = [char]0x256E; $bl = [char]0x2570; $br = [char]0x256F
+    $hz = [string][char]0x2500; $vt = [char]0x2502; $ml = [char]0x251C; $mr = [char]0x2524
+    $inner = 78
+    $bar = $hz * $inner
+
+    Write-Host ''
+    Write-Host "  $cCyn$tl$bar$tr$rst"
+    $osd = ("  $([char]0x25B6) PLAY  SP // 24KHZ HI-FI  //  $tc            CH-03 // SPOKEN PLAYERS").PadRight($inner)
+    if ($osd.Length -gt $inner) { $osd = $osd.Substring(0, $inner) }
+    Write-Host "  $cCyn$vt$bgHdr$cGrn$osd$rst$cCyn$vt$rst"
+    Write-Host "  $cCyn$ml$bar$mr$rst"
+    $titleLine = ('  TRUE KAFKA TTS  //  BY TJX  //  ' + $ProjectGitHub).PadRight($inner)
+    if ($titleLine.Length -gt $inner) { $titleLine = $titleLine.Substring(0, $inner) }
+    $subLine = ("  $([char]0x25B8) $Subtitle").PadRight($inner)
+    if ($subLine.Length -gt $inner) { $subLine = $subLine.Substring(0, $inner) }
+    Write-Host "  $cCyn$vt$bgSlt$cWht$titleLine$rst$cCyn$vt$rst"
+    Write-Host "  $cCyn$vt$bgSlt$cRust$subLine$rst$cCyn$vt$rst"
+    Write-Host "  $cMag$bl$bar$br$rst"
+    Write-Host ''
+}
+
+function Show-ArchitecturePreview {
+    Write-GlitchBox 'ARCHITECTURE :: HOW TRUE KAFKA TTS WORKS IN WOW' @(
+        'World of Warcraft + Spoken Players Chat TTS Addon'
+        '  |'
+        '  +--> Windows SAPI 5 (64-bit) :: "Spoken Players Kafka"'
+        '         |'
+        '         +--> kafka_sapi.dll (Rust COM Bridge, Signed on this PC)'
+        '                |  * strips {sp:N}, tracks spmap & spwho boss lines'
+        '                |  * Authenticode signed (private key deleted)'
+        '                |'
+        '                +--> HTTP 127.0.0.1:41729 (Local Supervisor)'
+        '                       |-- [GREEN] Qwen3-TTS 1.7B GPU (~150 ms)'
+        '                       |-- [AMBER] Kafka Piper ONNX CPU (~75 ms)'
+        '                       +-- [RED]   Windows backup (auto-wakes)'
+        ''
+        'GitHub: https://github.com/T-J-X/True-Kafka-TTS'
+    ) 'Cyan'
+}
+
+function Read-GlitchChoice([string]$Prompt, [string[]]$Valid, [string]$Default) {
+    Enable-VirtualTerminal
+    $cCyn = Get-AnsiFg 62 230 255
+    $cWht = Get-AnsiFg 242 245 249
+    $rst  = Get-AnsiReset
+    while ($true) {
+        Write-Host ''
+        Write-Host ("  $cCyn[$([char]0x25B8)] $cWht$Prompt [$Default]: $rst") -NoNewline
+        $raw = Read-Host
+        $pick = if ($null -eq $raw -or -not $raw.Trim()) { $Default } else { $raw.Trim().ToUpper() }
+        if ($Valid -contains $pick) { return $pick }
+        Write-Host ("  !! Please enter one of: " + ($Valid -join ', ')) -ForegroundColor Yellow
+    }
+}
+
+# The classic Windows 10 console pauses a script while text is selected, and one click inside the
+# window starts a selection ("Select" in the title): the install looks hung. Turn QuickEdit off.
+function Disable-QuickEdit {
+    try {
+        if (-not ('KafkaConsole' -as [type])) {
+            Add-Type -Namespace '' -Name KafkaConsole -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern System.IntPtr GetStdHandle(int n);
+[DllImport("kernel32.dll")] public static extern bool GetConsoleMode(System.IntPtr h, out uint m);
+[DllImport("kernel32.dll")] public static extern bool SetConsoleMode(System.IntPtr h, uint m);
+'@
+        }
+        $h = [KafkaConsole]::GetStdHandle(-10)
+        $mode = [uint32]0
+        if ([KafkaConsole]::GetConsoleMode($h, [ref]$mode)) {
+            [void][KafkaConsole]::SetConsoleMode($h, (($mode -band (-bnot [uint32]0x40)) -bor [uint32]0x80))
+        }
+    } catch { }
+}
+
+# A full kit lists every file and its size in kit-manifest.txt (tools/make_kit.sh). Returns what is
+# missing or cut short (an extraction that stopped, or a file skipped), or nothing when complete.
+function Test-KitManifest([string]$Kit) {
+    $manifest = Join-Path $Kit 'kit-manifest.txt'
+    $bad = New-Object System.Collections.Generic.List[string]
+    foreach ($line in Get-Content -LiteralPath $manifest) {
+        if ($line -notmatch '^(\d+) (.+)$') { continue }
+        $file = Get-Item -LiteralPath (Join-Path $Kit ($Matches[2] -replace '/', '\')) -ErrorAction SilentlyContinue
+        if (-not $file) { $bad.Add("$($Matches[2]) is missing") }
+        elseif ($file.Length -ne [int64]$Matches[1]) { $bad.Add("$($Matches[2]) is cut short") }
+    }
+    return $bad
+}
+
+# The NVIDIA card(s) as nvidia-smi reports them ("name, driver, MiB"), or nothing without a driver.
+function Get-NvidiaGpus {
+    $smi = @("$env:SystemRoot\System32\nvidia-smi.exe", "$env:ProgramW6432\NVIDIA Corporation\NVSMI\nvidia-smi.exe") |
+        Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+    if (-not $smi) { return @() }
+    return @(Invoke-Quiet { & $smi --query-gpu=name,driver_version,memory.total --format=csv,noheader,nounits } |
+        Where-Object { $_ -match $GpuLinePattern })
+}
+
+function Assert-Admin {
+    $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+    if (-not (New-Object Security.Principal.WindowsPrincipal $id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw 'Run this as administrator: double-click "Install Kafka" and click Yes.'
+    }
+}
+
+# Creates a registry key if it is missing. (New-Item -Force on a key that exists empties it,
+# subkeys and all: never use it on a key that may hold anything.)
+function Confirm-Key([string]$Path) {
+    if (-not (Test-Path $Path)) { New-Item -Path $Path -Force | Out-Null }
+}
+
+# A registry value, or $null when the key or the value is missing (StrictMode-safe).
+function Get-RegValue([string]$Path, [string]$Name) {
+    $key = Get-Item -Path $Path -ErrorAction SilentlyContinue
+    if ($key) { return $key.GetValue($Name) }
+    return $null
+}
+
+# Runs a native command and returns its stdout, ignoring its stderr. (In Windows PowerShell 5.1,
+# with $ErrorActionPreference = 'Stop', redirected stderr output is a terminating error.)
+function Invoke-Quiet([scriptblock]$Command) {
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & $Command 2>$null } finally { $ErrorActionPreference = $saved }
+}
+
+function Assert-Exit([string]$what) {
+    if ($LASTEXITCODE -ne 0) { throw "$what failed (exit code $LASTEXITCODE)" }
+}
+
+# The user at the console (who plays), even when this runs elevated as another account.
+function Get-PlayingUser {
+    $console = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).UserName
+    if ($console) { return $console }
+    return "$env:USERDOMAIN\$env:USERNAME"
+}
+
+# The voice token's key: the voicepack's own for "Spoken Players Kafka", else one from the name.
+function Get-TokenKeyName([string]$VoiceName) {
+    if ($VoiceName -eq 'Spoken Players Kafka') { return 'SpokenPlayers_kafka' }
+    return 'KafkaTTS_' + (($VoiceName -replace '[^A-Za-z0-9]+', '_').Trim('_'))
+}
+
+# A checkpoint's model type: "base" (clones a reference clip) or "custom_voice" (fine-tuned speakers).
+function Get-CheckpointKind([string]$Folder) {
+    $config = Join-Path $Folder 'config.json'
+    if (-not (Test-Path $config)) { return $null }
+    try { return (Get-Content $config -Raw | ConvertFrom-Json).tts_model_type } catch { return $null }
+}
+
+# Why a folder is not a usable checkpoint, or $null when it is.
+function Test-Checkpoint([string]$Folder, [string]$Speaker) {
+    $config = Join-Path $Folder 'config.json'
+    if (-not (Test-Path $config)) { return 'no config.json' }
+    if (-not (Get-ChildItem $Folder -Filter '*.safetensors' -ErrorAction SilentlyContinue)) { return 'no *.safetensors weights' }
+    if (-not (Test-Path (Join-Path $Folder 'speech_tokenizer\config.json'))) { return 'no speech_tokenizer\ folder' }
+    try { $json = Get-Content $config -Raw | ConvertFrom-Json } catch { return "config.json does not parse: $_" }
+    if ($json.tts_model_type -eq 'base') { return $null }  # clones the reference clip
+    if ($json.tts_model_type -ne 'custom_voice') { return "it is a '$($json.tts_model_type)' model, not base or custom_voice" }
+    $speakers = @($json.talker_config.spk_id.PSObject.Properties.Name)
+    if ($speakers -notcontains $Speaker.ToLower()) { return "no speaker '$Speaker' (it has: $($speakers -join ', '))" }
+    return $null
+}
+
+# The bridge DLL: built here, or the prebuilt one in the kit, newest first.
+function Find-BridgeDll([string]$Kit) {
+    $paths = @(
+        'bridge\target\x86_64-pc-windows-msvc\release\kafka_sapi.dll',
+        'bridge\target\release\kafka_sapi.dll',
+        'bridge\target\x86_64-pc-windows-gnu\release\kafka_sapi.dll',
+        'bridge\dist\kafka_sapi.dll'
+    ) | ForEach-Object { Join-Path $Kit $_ }
+    $candidates = @($paths | Where-Object { Test-Path $_ })
+    if ($candidates.Count -eq 0 -and (Get-Command cargo -ErrorAction SilentlyContinue)) {
+        Push-Location (Join-Path $Kit 'bridge')
+        try { & cargo build --release; Assert-Exit 'building the bridge' } finally { Pop-Location }
+        $candidates = @($paths | Where-Object { Test-Path $_ })
+    }
+    if ($candidates.Count -eq 0) { throw "no kafka_sapi.dll in $Kit\bridge (dist\ or a cargo build)" }
+    return ($candidates | Get-Item | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+}
+
+# A Python 3.10-3.13 (PyTorch's CUDA builds support those), installing 3.12 with winget if allowed.
+function Find-Python([switch]$AllowInstall) {
+    $probe = $PythonProbe
+    if (Get-Command py -ErrorAction SilentlyContinue) {
+        foreach ($v in '3.12', '3.13', '3.11', '3.10') {
+            $exe = Invoke-Quiet { & py "-$v" -c $probe }
+            if ($LASTEXITCODE -eq 0 -and $exe) { return $exe.Trim() }
+        }
+    }
+    foreach ($cmd in Get-Command python, python3 -All -ErrorAction SilentlyContinue) {
+        if ($cmd.Source -like '*\WindowsApps\*') { continue }  # the Store's placeholder
+        $exe = Invoke-Quiet { & $cmd.Source -c $probe }
+        if ($LASTEXITCODE -eq 0 -and $exe) { return $exe.Trim() }
+    }
+    # Installs the py launcher and PATH miss: the registry (python.org writes PythonCore keys for
+    # every install), then the default folders, the playing user's own included (this runs elevated).
+    $found = @()
+    foreach ($root in 'HKLM:\SOFTWARE\Python\PythonCore', 'HKCU:\SOFTWARE\Python\PythonCore', 'HKLM:\SOFTWARE\WOW6432Node\Python\PythonCore') {
+        foreach ($v in '3.12', '3.13', '3.11', '3.10') {
+            $key = "$root\$v\InstallPath"
+            $exe = Get-RegValue $key 'ExecutablePath'
+            if (-not $exe) { $dir = Get-RegValue $key ''; if ($dir) { $exe = Join-Path $dir 'python.exe' } }  # '' is the key's default value
+            if ($exe) { $found += $exe }
+        }
+    }
+    $profiles = @($env:LOCALAPPDATA)
+    $player = (Get-PlayingUser) -replace '^.*\\', ''
+    if ($player) { $profiles += "$env:SystemDrive\Users\$player\AppData\Local" }
+    foreach ($v in '312', '313', '311', '310') {
+        $found += "$env:ProgramFiles\Python$v\python.exe"
+        foreach ($p in $profiles) { $found += "$p\Programs\Python\Python$v\python.exe" }
+    }
+    foreach ($exe in $found) {
+        if (-not (Test-Path $exe)) { continue }
+        $ok = Invoke-Quiet { & $exe -c $probe }
+        if ($LASTEXITCODE -eq 0 -and $ok) { return $ok.Trim() }
+    }
+    $manual = "Install Python 3.12 yourself: python.org/downloads/windows, 'Python 3.12.10 Windows installer (64-bit)'. " +
+              "Tick 'Add python.exe to PATH', click Install Now (or Repair, if it offers that), then run Install Kafka again."
+    if (-not $AllowInstall) { throw "No Python 3.10-3.13 found. $manual Or pass -Python <python.exe>." }
+    $answer = Read-Host '  No Python 3.10-3.13 found. Install Python 3.12 now? (y/n)'
+    if ($answer -notmatch '^[yY]') { throw "Python is needed for the server. $manual" }
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        # Out-Host: winget's text goes to the screen, not into this function's return value (the path).
+        & winget install -e --id Python.Python.3.12 --scope machine --silent --accept-package-agreements --accept-source-agreements | Out-Host
+        if ($LASTEXITCODE -eq 0) { return Find-Python }
+        Write-Warning "winget could not install Python (exit code $LASTEXITCODE); trying python.org's installer directly"
+    }
+    # python.org's own installer. 3.12.10 is the last 3.12 with a Windows installer.
+    $url = 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe'
+    $setup = Join-Path $env:TEMP 'python-3.12.10-amd64.exe'
+    try {
+        Write-Host "  downloading $url"
+        Invoke-WebRequest -Uri $url -OutFile $setup -UseBasicParsing
+    } catch { throw "Downloading Python failed ($($_.Exception.Message)). $manual" }
+    $run = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList '/quiet', 'InstallAllUsers=1', 'PrependPath=1', 'Include_launcher=1', 'Include_test=0'
+    if ($run.ExitCode -ne 0 -and $run.ExitCode -ne 3010) {
+        throw "Python's installer failed (exit code $($run.ExitCode); its log is in $env:TEMP, named 'Python 3.12.10*.log'). $manual"
+    }
+    if (Test-Path "$env:ProgramFiles\Python312\python.exe") { return "$env:ProgramFiles\Python312\python.exe" }
+    return Find-Python
+}
+
+# Whether a venv was made from this Python (pyvenv.cfg's home is its folder) and still runs.
+function Test-VenvBase([string]$Venv, [string]$Python) {
+    $cfg = Join-Path $Venv 'pyvenv.cfg'
+    if (-not (Test-Path $cfg)) { return $false }
+    $home_ = (Get-Content $cfg | Where-Object { $_ -match '^\s*home\s*=' } | Select-Object -First 1) -replace '^\s*home\s*=\s*', ''
+    $want = Split-Path ([IO.Path]::GetFullPath($Python)) -Parent
+    if (-not $home_ -or ($home_.TrimEnd('\') -ne $want.TrimEnd('\'))) { return $false }
+    Invoke-Quiet { & (Join-Path $Venv 'Scripts\python.exe') -c 'import sys' } | Out-Null
+    return ($LASTEXITCODE -eq 0)
+}
+
+# PyTorch on Windows needs the Microsoft Visual C++ 2015-2022 runtime. A full kit carries its
+# installer (vcredist\vc_redist.x64.exe); otherwise it is downloaded.
+function Install-VCRuntime([string]$Kit) {
+    $sys = Join-Path $env:SystemRoot 'System32'
+    $setup = Join-Path $Kit 'vcredist\vc_redist.x64.exe'
+    # The kit's copy always runs: an older runtime left by an old game can stop PyTorch loading.
+    if (-not (Test-Path $setup) -and (Test-Path "$sys\msvcp140.dll") -and (Test-Path "$sys\vcruntime140_1.dll")) { return }
+    if (-not (Test-Path $setup)) {
+        $setup = Join-Path $env:TEMP 'vc_redist.x64.exe'
+        try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile $setup -UseBasicParsing
+        } catch {
+            Write-Warning "could not download the Visual C++ runtime ($($_.Exception.Message)); if PyTorch fails to load, install 'vc_redist.x64.exe' from Microsoft"
+            return
+        }
+    }
+    Write-Host "  installing the Microsoft Visual C++ runtime (PyTorch needs it)"
+    for ($try = 1; $try -le 5; $try++) {
+        $run = Start-Process -FilePath $setup -ArgumentList '/install', '/quiet', '/norestart' -Wait -PassThru
+        if ($run.ExitCode -ne 1618) { break }  # another installer (Windows Update) is busy: wait
+        Write-Host "  another installation is running: waiting 30 s"
+        Start-Sleep -Seconds 30
+    }
+    if ($run.ExitCode -in 3010, 1641) { $script:RestartNeeded = $true }
+    elseif ($run.ExitCode -notin 0, 1638) { Write-Warning "the Visual C++ runtime installer returned $($run.ExitCode)" }
+}
+
+function Stop-KafkaServer {
+    if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+        Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    }
+    $find = { @(Get-CimInstance Win32_Process -Filter "Name LIKE 'python%'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -like '*kafka_server.py*' }) }
+    foreach ($p in (& $find)) {
+        # Stopping the task ends the server a moment later: it may be gone by now ("Not found"), which is fine.
+        try { Invoke-CimMethod -InputObject $p -MethodName Terminate -ErrorAction Stop | Out-Null } catch { }
+    }
+    # Until it has exited it holds the venv's DLLs, which a reinstall replaces.
+    for ($i = 0; $i -lt 30 -and @(& $find).Count -gt 0; $i++) { Start-Sleep -Milliseconds 500 }  # @(): one result is not an array
+}
+
+# start-server.cmd, which the voice runs when a line finds the server down: it starts the server's
+# scheduled task, or the server itself when the task cannot be run (missing, or refused to WoW's user).
+# cmd reads the file in the console's code page, and expands %: written so, with % doubled.
+# schtasks /Run says only that Task Scheduler took the request (an instance it still counts as running,
+# or a principal that is not logged on, starts nothing), so the cmd waits for the port to listen and
+# otherwise starts the server itself. A listening socket is told by its foreign address, 0.0.0.0:0
+# (netstat translates "LISTENING"); plain find, no findstr regex. /End first: an old instance that lost
+# its port (a crash Windows kept alive) would make the task ignore the run. What it did goes to
+# start.log next to the other logs.
+function Write-StartServerCmd([string]$Path, [string]$Task, [string]$Pythonw, [string[]]$ServerArgs, [string]$WorkingDirectory, [int]$Port) {
+    $q = { param($text) $text.Replace('%', '%%') }   # cmd expands % in these values
+    $lines = @(
+        '@echo off',
+        'rem Starts the Kafka TTS server (written by install.ps1). The voice runs this when a line finds it down.',
+        'setlocal',
+        'set "logdir=%LOCALAPPDATA%\KafkaTTS"',
+        'if defined KAFKA_TTS_LOG_DIR set "logdir=%KAFKA_TTS_LOG_DIR%"',
+        'if not exist "%logdir%" mkdir "%logdir%" >nul 2>&1',
+        'set "log=%logdir%\start.log"',
+        "schtasks.exe /End /TN `"$(& $q $Task)`" >nul 2>&1",
+        "schtasks.exe /Run /TN `"$(& $q $Task)`" >nul 2>&1 || goto direct",
+        '>>"%log%" echo %date% %time% asked the scheduled task to start the server',
+        'set /a waited=0',
+        ':wait',
+        'call :listening && goto listens',
+        'if %waited% geq 20 goto direct',
+        'set /a waited+=1',
+        'ping -n 2 127.0.0.1 >nul',
+        'goto wait',
+        ':listens',
+        '>>"%log%" echo %date% %time% the server listens',
+        'exit /b 0',
+        ':listening',
+        "netstat -an -p TCP | find `"127.0.0.1:$Port `" | find `"0.0.0.0:0 `" >nul",
+        'exit /b %errorlevel%',
+        ':direct',
+        '>>"%log%" echo %date% %time% starting the server directly',
+        "start `"`" /D `"$(& $q $WorkingDirectory)`" `"$(& $q $Pythonw)`" $(& $q ($ServerArgs -join ' '))"
+    )
+    $oem = [Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
+    [IO.File]::WriteAllLines($Path, [string[]]$lines, $oem)
+}
+
+# The voice token's StartCommand (bridge/src/engine.rs runs it hidden with CreateProcess).
+function Get-StartCommand([string]$StartCmd) {
+    return "`"$env:SystemRoot\System32\cmd.exe`" /d /s /c `"`"$StartCmd`"`""
+}
+
+# The server's scheduled task: at logon, as the playing user, never stopped for running long. A second
+# trigger runs it every 5 minutes from a minute after registering, for good (a logon trigger's own
+# repetition would only begin at the next logon): while the server runs that does nothing (IgnoreNew),
+# and a server that exited after a failed load comes back without waiting for a line from the game.
+function Register-ServerTask([string]$Task, [string]$Pythonw, [string[]]$ServerArgs, [string]$WorkingDirectory, [string]$User) {
+    $action = New-ScheduledTaskAction -Execute $Pythonw -Argument ($ServerArgs -join ' ') -WorkingDirectory $WorkingDirectory
+    $trigger = @(
+        (New-ScheduledTaskTrigger -AtLogOn -User $User),
+        (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5))
+    )
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) `
+        -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew -StartWhenAvailable -Priority 4
+    $principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
+    Register-ScheduledTask -TaskName $Task -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
+        -Description 'Kafka TTS: keeps the Qwen3-TTS voice model loaded for the Kafka Windows voice.' -Force | Out-Null
+}
+
+# Keeps the task from starting the server again (its 5-minute runs) while files are replaced or removed.
+# True when it disabled a task that was enabled.
+function Suspend-ServerTask {
+    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    if (-not $task -or "$($task.State)" -eq 'Disabled') { return $false }
+    Disable-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue | Out-Null
+    return $true
+}
+
+# Where the logs are for whoever runs this (bridge/src/log.rs and the server use the same folder).
+function Get-LogDir {
+    if ($env:KAFKA_TTS_LOG_DIR) { return $env:KAFKA_TTS_LOG_DIR }
+    return (Join-Path $env:LOCALAPPDATA 'KafkaTTS')
+}
+
+# A user's SID and profile folder ('DOMAIN\name'), or $null: the installer runs elevated, maybe as
+# another account than the one who plays.
+function Get-UserSid([string]$User) {
+    try { return (New-Object Security.Principal.NTAccount($User)).Translate([Security.Principal.SecurityIdentifier]).Value } catch { return $null }
+}
+function Get-UserProfileDir([string]$User) {
+    $sid = Get-UserSid $User
+    if (-not $sid) { return $null }
+    try { return (Get-CimInstance Win32_UserProfile -Filter "SID='$sid'" -ErrorAction Stop).LocalPath } catch { return $null }
+}
+
+# The server's record of load tries that did not end well (restarts.txt, see server/kafkatts/httpd.py):
+# cleared when the server is started on purpose, so that it loads at once instead of waiting.
+function Clear-LoadTries([string]$User) {
+    $dirs = @(Get-LogDir)
+    if ($User) {
+        $userDir = Get-UserProfileDir $User
+        if ($userDir) { $dirs += Join-Path $userDir 'AppData\Local\KafkaTTS' }
+    }
+    foreach ($d in $dirs) { Remove-Item -LiteralPath (Join-Path $d 'restarts.txt') -Force -ErrorAction SilentlyContinue }
+}
+
+function Copy-RegistryKey([string]$From, [string]$To) {
+    $f = $From -replace '^HKLM:\\', 'HKLM\' -replace '^HKCU:\\', 'HKCU\'
+    $t = $To -replace '^HKLM:\\', 'HKLM\' -replace '^HKCU:\\', 'HKCU\'
+    & reg.exe copy $f $t /s /f | Out-Null
+    Assert-Exit "copying $From to $To"
+}
+
+# The fallback voice's token id: the kept voicepack voice, else a Windows voice.
+function Find-FallbackToken([string]$BackupToken) {
+    if ($BackupToken -and (Test-Path $BackupToken)) {
+        return ($BackupToken -replace '^HKLM:\\', 'HKEY_LOCAL_MACHINE\')
+    }
+    foreach ($key in 'TTS_MS_EN-US_ZIRA_11.0', 'TTS_MS_EN-GB_HAZEL_11.0', 'TTS_MS_EN-US_DAVID_11.0') {
+        if (Test-Path "$VoicesTokens\$key") { return "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Voices\Tokens\$key" }
+    }
+    # A Windows without English voices: any other voice, English first.
+    $others = @(Get-ChildItem $VoicesTokens -ErrorAction SilentlyContinue | Where-Object {
+        $c = $_.GetValue('CLSID'); $c -and $c -ne $Clsid })
+    $english = @($others | Where-Object { (Get-RegValue "$($_.PSPath)\Attributes" 'Language') -match '^(409|809)' })
+    $pick = @($english + $others) | Select-Object -First 1
+    if ($pick) { return ($pick.Name -replace '^HKEY_LOCAL_MACHINE', 'HKEY_LOCAL_MACHINE') }
+    return $null
+}
+
+# Polls /health until the model is ready (or failed), up to $Seconds.
+function Wait-Server([int]$Port, [int]$Seconds) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    $state = 'not answering'
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/health" -TimeoutSec 3
+            $state = $health.state
+            if ($state -eq 'ready') { return "ready ($($health.backend), $([Math]::Round($health.speed, 2))x real time)" }
+            if ($state -eq 'error') { return "error: $($health.error)" }
+        } catch { }
+        Start-Sleep -Seconds 2
+    }
+    return "$state after $Seconds s (see %LOCALAPPDATA%\KafkaTTS\server.log)"
+}
+
+# ---- Code signing ------------------------------------------------------------------------------
+# WoW loads a SAPI engine only if its DLL carries a code signature this PC trusts; unsigned, the
+# voice is listed but silent (the Spoken Players voicepack's notes, observed with Windows' tools;
+# its setups that trusted nothing lost their voices on Windows 11 within a day). So the DLL is
+# signed on the PC it is installed on, as the voicepack does: a self-signed certificate made for
+# code signing only, trusted on this PC (Trusted Root and Trusted Publishers), whose private key is
+# deleted right after signing, so it can never sign anything else. Uninstall removes it.
+
+$CertSubject = 'CN=Kafka TTS voice (signed on this PC only)'
+
+function Remove-BridgeCertificates {
+    foreach ($store in 'Cert:\LocalMachine\Root', 'Cert:\LocalMachine\TrustedPublisher', 'Cert:\CurrentUser\My', 'Cert:\LocalMachine\My') {
+        Get-ChildItem $store -ErrorAction SilentlyContinue | Where-Object { $_.Subject -eq $CertSubject } |
+            ForEach-Object { Remove-Item -LiteralPath $_.PSPath -DeleteKey -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $_.PSPath -ErrorAction SilentlyContinue }
+    }
+}
+
+# Signs $Path (and any $AdditionalPaths, such as installed PowerShell scripts) and makes this PC
+# trust the signature. Returns the certificate's thumbprint.
+function Protect-BridgeDll([string]$Path, [string[]]$AdditionalPaths = @()) {
+    Remove-BridgeCertificates  # one certificate at a time: the last install's goes
+    $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $CertSubject -CertStoreLocation 'Cert:\CurrentUser\My' `
+        -KeyExportPolicy NonExportable -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -NotAfter (Get-Date).AddYears(30)
+    $public = Join-Path ([IO.Path]::GetTempPath()) "kafka_tts_$($cert.Thumbprint).cer"
+    $targets = @($Path) + @($AdditionalPaths | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
+    try {
+        Export-Certificate -Cert $cert -FilePath $public | Out-Null
+        foreach ($store in 'Cert:\LocalMachine\Root', 'Cert:\LocalMachine\TrustedPublisher') {
+            Import-Certificate -FilePath $public -CertStoreLocation $store | Out-Null
+        }
+        foreach ($target in $targets) {
+            $signature = Set-AuthenticodeSignature -LiteralPath $target -Certificate $cert -HashAlgorithm SHA256
+            if ($signature.Status -ne 'Valid') { throw "signing $target failed: $($signature.Status) $($signature.StatusMessage)" }
+        }
+    } finally {
+        # The private key goes whatever happened: the trusted certificate can sign nothing else.
+        Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $public -ErrorAction SilentlyContinue
+    }
+    foreach ($target in $targets) {
+        $check = Get-AuthenticodeSignature -LiteralPath $target
+        if ($check.Status -ne 'Valid') { throw "$target is signed but not trusted here: $($check.Status) $($check.StatusMessage)" }
+    }
+    return $cert.Thumbprint
+}
+
+# ---- Does Windows offer the voice to WoW? ------------------------------------------------------
+# One list of checks, used by the installer (it stops on a problem), Kafka Doctor and the tray icon
+# (tray-helper.ps1). Each is @{ Name; Level = ok | problem | warning; Detail; Fix }. Everything is read
+# where 64-bit programs read it (WoW is 64-bit): a key written by a 32-bit program lands in WOW6432Node,
+# which WoW never sees.
+
+function New-VoiceCheck([string]$Name, [string]$Level, [string]$Detail, [string]$Fix = '') {
+    return [pscustomobject]@{ Name = $Name; Level = $Level; Detail = $Detail; Fix = $(if ($Level -eq 'ok') { '' } else { $Fix }) }
+}
+
+# $WineKey: the registry key that hides Windows voices from WoW, for the user who plays (HKCU when
+# that is whoever runs this).
+function Get-VoiceChecks([string]$TokenKey = 'SpokenPlayers_kafka', [string]$WineKey = 'HKCU:\Software\Wine') {
+    $again = "run 'Install Kafka' from the kit again: it signs and registers the voice again"
+    $checks = New-Object System.Collections.Generic.List[object]
+    $hklm = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+    try {
+        # The voice's token, where WoW looks for voices.
+        $tokenPath = "SOFTWARE\Microsoft\Speech\Voices\Tokens\$TokenKey"
+        $token = $hklm.OpenSubKey($tokenPath)
+        $name = 'voice registered for 64-bit programs (WoW)'
+        if (-not $token) {
+            $checks.Add((New-VoiceCheck $name 'problem' "there is no voice $TokenKey in HKLM\$tokenPath (uninstalling or updating the Spoken Players voicepack removes it)" $again))
+        } else {
+            $owner = $token.GetValue('CLSID')
+            $voiceName = $token.GetValue('')
+            $attributes = $token.OpenSubKey('Attributes')
+            $missing = @('Name', 'Gender', 'Age', 'Language', 'Vendor' | Where-Object { -not $attributes -or $null -eq $attributes.GetValue($_) })
+            if ($owner -ne $Clsid) {
+                $checks.Add((New-VoiceCheck $name 'problem' "'$voiceName' belongs to another voice engine ($owner): the Spoken Players voicepack's setup puts its own Kafka back" $again))
+            } elseif ($missing.Count) {
+                $checks.Add((New-VoiceCheck $name 'problem' "'$voiceName' lacks the attributes $($missing -join ', ')" $again))
+            } else {
+                $checks.Add((New-VoiceCheck $name 'ok' "'$voiceName' ($TokenKey)"))
+            }
+        }
+        # The engine: its COM class (64-bit) and file.
+        $class = $hklm.OpenSubKey("SOFTWARE\Classes\CLSID\$Clsid\InprocServer32")
+        $dll = if ($class) { $class.GetValue('') } else { $null }
+        $name = 'voice engine file'
+        if (-not $dll) {
+            $checks.Add((New-VoiceCheck $name 'problem' "the voice engine's class $Clsid is not registered" $again))
+            $dll = $null
+        } elseif (-not (Test-Path -LiteralPath $dll)) {
+            $checks.Add((New-VoiceCheck $name 'problem' "$dll is missing (deleted, or taken by antivirus: see Windows Security > Protection history)" $again))
+            $dll = $null
+        } else {
+            $checks.Add((New-VoiceCheck $name 'ok' $dll))
+        }
+        # Its signature: WoW keeps an engine without a valid signature silent.
+        if ($dll) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $dll
+            $name = 'voice engine signed (WoW needs it)'
+            if ("$($sig.Status)" -eq 'Valid') {
+                $checks.Add((New-VoiceCheck $name 'ok' "Valid, $($sig.SignerCertificate.Subject)"))
+            } else {
+                $checks.Add((New-VoiceCheck $name 'problem' "$($sig.Status): $($sig.StatusMessage) WoW keeps the voice silent" $again))
+            }
+            $name = 'signing certificate trusted on this PC'
+            if ($sig.SignerCertificate) {
+                $thumb = $sig.SignerCertificate.Thumbprint
+                $absent = @('Root', 'TrustedPublisher' | Where-Object { -not (Test-Path -LiteralPath "Cert:\LocalMachine\$_\$thumb") })
+                if ($absent.Count) {
+                    $checks.Add((New-VoiceCheck $name 'problem' "certificate $thumb is not in LocalMachine\$($absent -join ' or LocalMachine\')" $again))
+                } else {
+                    $checks.Add((New-VoiceCheck $name 'ok' "certificate $thumb in Trusted Root and Trusted Publishers"))
+                }
+            } else {
+                $checks.Add((New-VoiceCheck $name 'problem' 'the voice engine carries no certificate' $again))
+            }
+        }
+    } finally { $hklm.Dispose() }
+    # What a 64-bit program gets when it asks Windows for its voices: the list WoW shows.
+    $name = 'Windows lists the voice'
+    if (-not [Environment]::Is64BitProcess) {
+        $checks.Add((New-VoiceCheck $name 'warning' 'not checked: this is a 32-bit PowerShell' 'run Kafka Doctor from its desktop icon'))
+    } else {
+        try {
+            $voices = @((New-Object -ComObject SAPI.SpVoice).GetVoices() | ForEach-Object { [pscustomobject]@{ Id = $_.Id; Name = $_.GetDescription() } })
+            $ours = @($voices | Where-Object { $_.Id -like "*\Tokens\$TokenKey" })
+            if ($ours.Count -eq 1) {
+                $checks.Add((New-VoiceCheck $name 'ok' "as '$($ours[0].Name)', one of $($voices.Count) voices"))
+            } else {
+                $checks.Add((New-VoiceCheck $name 'problem' "it is not among the $($voices.Count) voices Windows lists" $again))
+            }
+            if ($voices.Count -gt 60) {
+                $checks.Add((New-VoiceCheck 'not too many voices' 'warning' "$($voices.Count) voices: WoW stalls for a while at every login and /reload with this many" 'uninstall voicepack voices you do not use'))
+            }
+        } catch {
+            $checks.Add((New-VoiceCheck $name 'problem' "Windows' speech API did not answer: $($_.Exception.Message)" 'restart the PC, then run Kafka Doctor'))
+        }
+    }
+    # Blizzard: while this key exists, WoW offers only its own two voices, none of Windows'.
+    $name = 'WoW may list Windows voices'
+    if ($WineKey -and (Test-Path -LiteralPath $WineKey)) {
+        $checks.Add((New-VoiceCheck $name 'problem' "the registry key $($WineKey -replace '^Registry::', '') exists (some game tools add it): WoW then shows only 'enUS Male/Female'" "delete that key (Kafka Doctor offers to), then restart WoW"))
+    } else {
+        $checks.Add((New-VoiceCheck $name 'ok' 'no Wine key'))
+    }
+    return $checks
+}
+
+# Prints the checks; returns the ones that are problems.
+function Show-VoiceChecks($Checks) {
+    foreach ($c in $Checks) {
+        switch ($c.Level) {
+            'ok'      { Write-Host "  OK       $($c.Name): $($c.Detail)" -ForegroundColor Green }
+            'warning' { Write-Host "  WARNING  $($c.Name): $($c.Detail)" -ForegroundColor Yellow; Write-Host "           -> $($c.Fix)" -ForegroundColor Yellow }
+            default   { Write-Host "  PROBLEM  $($c.Name): $($c.Detail)" -ForegroundColor Red; Write-Host "           -> $($c.Fix)" -ForegroundColor Yellow }
+        }
+    }
+    return @($Checks | Where-Object { $_.Level -eq 'problem' })
+}
+
+# The playing user's Wine key: HKCU when that is who runs this, else under HKEY_USERS (loaded while
+# they are logged on).
+function Get-WineKey([string]$User) {
+    $sid = if ($User) { Get-UserSid $User } else { $null }
+    $mine = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    if (-not $sid -or $sid -eq $mine) { return 'HKCU:\Software\Wine' }
+    return "Registry::HKEY_USERS\$sid\Software\Wine"
+}
+
+# ---- The tray icon ------------------------------------------------------------------------------
+# kafka_tray.py, run by the venv's pythonw (no console window), at logon for the playing user.
+
+function Get-TrayProcesses {
+    return @(Get-CimInstance Win32_Process -Filter "Name LIKE 'python%'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -like '*kafka_tray.py*' })
+}
+
+function Stop-KafkaTray {
+    if (Get-ScheduledTask -TaskName $TrayTaskName -ErrorAction SilentlyContinue) {
+        Stop-ScheduledTask -TaskName $TrayTaskName -ErrorAction SilentlyContinue
+    }
+    foreach ($p in (Get-TrayProcesses)) {
+        try { Invoke-CimMethod -InputObject $p -MethodName Terminate -ErrorAction Stop | Out-Null } catch { }
+    }
+    for ($i = 0; $i -lt 20 -and @(Get-TrayProcesses).Count -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
+}
+
+function Register-TrayTask([string]$Task, [string]$Pythonw, [string]$Script, [string]$User) {
+    $action = New-ScheduledTaskAction -Execute $Pythonw -Argument "`"$Script`"" -WorkingDirectory (Split-Path $Script)
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $User
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) `
+        -MultipleInstances IgnoreNew -Priority 7
+    $principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
+    Register-ScheduledTask -TaskName $Task -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
+        -Description 'Kafka TTS: the tray icon that shows whether the Kafka voice works.' -Force | Out-Null
+}

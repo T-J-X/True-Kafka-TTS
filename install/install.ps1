@@ -1,0 +1,639 @@
+<#
+.SYNOPSIS
+  Installs the Kafka voice: the SAPI bridge (a Windows voice WoW can speak with) and the local
+  Qwen3-TTS server that keeps the model on the GPU. Run as administrator (Install.cmd does).
+
+.DESCRIPTION
+  Nothing is assumed about where things are:
+   - the kit is wherever this script is (its parent folder);
+   - it installs to -InstallDir (default: Program Files\KafkaTTS);
+   - the voice is the Qwen3-TTS 1.7B Base model cloning the kit's reference clip
+     (refs\kafka_ref_clean.wav and its transcript .txt; -RefAudio/-RefText for others). The
+     model is downloaded once into the install folder (or copied from the kit's models\ folder
+    when the kit was built with it). -Checkpoint takes a fine-tuned
+     custom_voice checkpoint folder (speaker -Speaker) instead, or another model;
+   - Python is found with the py launcher (3.10 to 3.13), else installed with winget.
+  Every path it settles on is written to the voice's registry token and the server's task, and
+  printed at the end.
+
+  The voice: Spoken Players knows its voices by their Windows names, and calls this one
+  "Spoken Players Kafka". If the voicepack's Kafka (Piper) is installed, this takes over its token
+  and keeps a copy of it as the fallback voice (what speaks when the server is down); uninstall.ps1
+  puts it back. -VoiceName gives the voice another name instead (a voice of its own).
+
+  WoW only loads a voice engine whose DLL has a signature the PC trusts; unsigned, the voice is
+  listed but silent. So the DLL is signed here with a certificate made for this PC and for code
+  signing only, trusted here, its private key deleted at once (as the Spoken Players voicepack
+  does). Uninstall removes it.
+
+  The server: a scheduled task "KafkaTTS Server" starts it at logon, hidden, for the user who
+  plays, and it loads and warms the model before WoW starts. The voice also starts that task itself
+  if a line finds the server down. While Kafka's real voice (Qwen3-TTS on the GPU) cannot answer (it
+  loads, or failed), the server speaks with Kafka's Piper voice on the CPU (piper\).
+
+  The tray icon: a scheduled task "KafkaTTS Tray" starts kafka_tray.py at logon (pythonw: no
+  window). It shows whether the server is ready, who spoke WoW's last line, and the voice checks.
+
+  At the end the install proves itself: the voice checks (signed and Valid, the certificate trusted,
+  the voice registered where 64-bit WoW reads it and listed by Windows) stop it with the fix if one
+  fails, and a test starts the server, waits for it, speaks through the real voice and says which
+  voice spoke.
+
+  The server uses faster-qwen3-tts, which runs the model's decode loop in CUDA graphs: qwen_tts's
+  own loop is slower than real time even on an RTX 4090. If the graphs fail on a card, the server
+  falls back to the normal loop by itself. -Standard installs only qwen_tts's own loop.
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File install\install.ps1
+  powershell -ExecutionPolicy Bypass -File install\install.ps1 -RefAudio D:\clips\kafka.wav -RefText D:\clips\kafka.txt
+  powershell -ExecutionPolicy Bypass -File install\install.ps1 -Checkpoint D:\KafkaTTS\results\run-1206-2010\checkpoints\checkpoint-epoch-1.25
+#>
+[CmdletBinding()]
+param(
+    [string]$Checkpoint,
+    [string]$RefAudio,
+    [string]$RefText,
+    [string]$InstallDir,
+    [string]$Speaker = 'kafka',
+    [string]$VoiceName = 'Spoken Players Kafka',
+    [string]$PlayerName = 'Louie',
+    [int]$Port = 41729,
+    [string]$Python,
+    [string]$TorchIndex = 'https://download.pytorch.org/whl/cu128',
+    [string]$TorchVersion = '2.9.1',   # what the server was tested with (faster-qwen3-tts's CUDA graphs)
+    [string]$User,
+    [switch]$SkipPython,
+    [switch]$Standard,
+    [switch]$NoTask,
+    [switch]$Yes
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2
+. (Join-Path $PSScriptRoot 'common.ps1')
+
+Assert-Admin
+$Kit = Split-Path $PSScriptRoot -Parent
+if (-not $InstallDir) { $InstallDir = Join-Path $env:ProgramFiles 'KafkaTTS' }
+$InstallDir = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
+if (-not $User) { $User = Get-PlayingUser }
+
+Disable-QuickEdit
+try { $Host.UI.RawUI.WindowTitle = 'True Kafka TTS by TJX - working, do not close this window' } catch { }
+$RestartNeeded = $false
+# One installer at a time: a second one would delete files the first is still copying.
+$mutex = New-Object Threading.Mutex($false, 'Global\KafkaTTS-Install')
+try { $owned = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $owned = $true }
+if (-not $owned) { throw 'The Kafka installer is already running in another window: let that one finish, and close this one.' }
+# Install.cmd keeps this window open after the end (-NoExit), so the mutex must be let go however the
+# script ends, or a second run after a failure would stop with "already running in another window".
+$finished = $false
+$taskWasOn = $false
+try {
+$versionFile = Join-Path $Kit 'kit-version.txt'
+$kitVersion = if (Test-Path $versionFile) { (Get-Content $versionFile -TotalCount 1).Trim() } else { 'from the repository' }
+$fullKit = Test-Path (Join-Path $Kit 'kit-manifest.txt')
+$interactiveInstall = (Test-InteractiveConsole) -and (-not $Yes)
+
+Show-GlitchBanner 'INTERACTIVE INSTALLER // WOW SPOKEN PLAYERS CHAT TTS' -NoAnimate:$Yes
+Write-Host "  kit:          $Kit (version $kitVersion)" -ForegroundColor Gray
+Write-Host "  install into: $InstallDir" -ForegroundColor Gray
+Write-Host "  for user:     $User" -ForegroundColor Gray
+Write-Host "  github:       $ProjectGitHub" -ForegroundColor Cyan
+Write-Host "  Do not click inside this window while it works: on Windows 10 that can pause it." -ForegroundColor Yellow
+
+# ---- 0. Checks, before anything changes ---------------------------------------------------------
+Write-GlitchStep 1 7 'PRE-FLIGHT TELEMETRY // CHECKING KIT & HARDWARE'
+if ($fullKit) {
+    $missing = @(Test-KitManifest -Kit $Kit)
+    if ($missing.Count) {
+        throw ("The kit is not fully unzipped: $($missing.Count) file(s) missing or cut short, for example $($missing[0]). " +
+               "Delete the unzipped folder, make room on the disk, extract the zip again (right-click it > Extract All) and run Install Kafka again.")
+    }
+    Write-Host "  kit complete"
+}
+# Windows marks what comes out of a downloaded zip as from the internet, and copies keep the mark:
+# the desktop icons would ask "Do you want to run this file?" every time.
+Get-ChildItem -LiteralPath $Kit -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue
+if ($Kit -ieq $InstallDir -or $Kit.StartsWith("$InstallDir\", 'OrdinalIgnoreCase') -or $InstallDir.StartsWith("$Kit\", 'OrdinalIgnoreCase')) {
+    throw "The kit was unzipped into $InstallDir. Unzip it somewhere else (Downloads is fine) and run Install Kafka from there."
+}
+$drive = [IO.Path]::GetPathRoot($InstallDir)
+$freeGB = [Math]::Floor((New-Object IO.DriveInfo $drive).AvailableFreeSpace / 1GB)
+$needGB = if (Test-Path (Join-Path $InstallDir 'models')) { 7 } else { 13 }
+if ($freeGB -lt $needGB) {
+    throw ("Kafka needs about $needGB GB free on $drive and there is $freeGB GB. Empty the Recycle Bin and delete the " +
+           "downloaded zip (the unzipped folder is enough), then run Install Kafka again.")
+}
+Write-Host "  disk: $freeGB GB free on $drive"
+$gpus = @(Get-NvidiaGpus)
+if ($gpus.Count -eq 0) {
+    $cards = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+    if (-not ($cards -match 'NVIDIA')) {
+        throw ("No NVIDIA graphics card found ($($cards -join ', ')). The Kafka voice runs on an NVIDIA card (RTX 20-series or newer). " +
+               "If there is one, install its latest driver from nvidia.com/drivers (or the NVIDIA app), restart the PC and run Install Kafka again.")
+    }
+    Write-Warning "the NVIDIA driver's nvidia-smi was not found ($($cards -join ', ')): if the voice stays silent, install the latest driver from nvidia.com/drivers"
+}
+foreach ($g in $gpus) {
+    $f = @($g.Split(',') | ForEach-Object { $_.Trim() })
+    $mib = 0.0
+    if ([double]::TryParse($f[2], [ref]$mib) -and $mib -gt 0) {
+        Write-Host "  GPU: $($f[0]), driver $($f[1]), $([Math]::Round($mib / 1024, 1)) GB"
+        if ($mib -lt 6000) { Write-Warning "$($f[0]) has $([Math]::Round($mib / 1024, 1)) GB of memory: the voice needs about 5 GB next to WoW, so it may not fit" }
+    } else { Write-Host "  GPU: $g" }
+}
+while (Get-Process -Name 'Wow', 'WowT', 'WowB', 'WowClassic', 'WowClassicT', 'WowClassicB' -ErrorAction SilentlyContinue) {
+    Read-Host '  World of Warcraft is running: close it completely, then press Enter here' | Out-Null
+}
+
+# Interactive configuration menu (skipped in -Yes / CI / redirected runs).
+if ($interactiveInstall) {
+    $gpuSummary = if ($gpus.Count -gt 0) { $gpus[0] } else { 'NVIDIA GPU (driver check warning)' }
+    $existingInstall = Test-Path (Join-Path $InstallDir 'server\kafka_server.py')
+    $existingVenv = Test-Path (Join-Path $InstallDir 'venv\Scripts\python.exe')
+    $hasKitOffline = Test-Path (Join-Path $Kit 'wheels\torch-*.whl')
+    while ($true) {
+        $modeLabel = if ($existingInstall) { 'UPGRADE existing install in place' } else { 'FRESH install' }
+        $sourceLabel = if ($hasKitOffline) { 'Offline kit (bundled Python, PyTorch, Qwen 1.7B, Piper ONNX)' } else { 'Auto-setup (downloads model & runtime automatically if needed; Piper bundled)' }
+        Write-GlitchBox 'TRUE KAFKA TTS // INTERACTIVE SETUP' @(
+            "Mode         : $modeLabel"
+            "Source       : $sourceLabel"
+            "Your Name    : $PlayerName (used in voice tests & warmup alerts)"
+            "Install Dir  : $InstallDir"
+            "WoW Voice    : $VoiceName (signed on this PC)"
+            "GPU Detected : $gpuSummary"
+            "Disk Free    : $freeGB GB free on $drive"
+            "Auto-Start   : $(if ($NoTask) { 'OFF (-NoTask)' } else { 'ON (Starts Server + Kafka Avatar Tray at Windows boot)' })"
+            ''
+            '[1] EXPRESS INSTALL (Recommended) - Start installing now'
+            '[2] CUSTOMIZE OPTIONS             - Your name, install folder, auto-start'
+            '[3] HOW IT WORKS                  - Rust SAPI Bridge + Qwen GPU + Piper backup'
+            '[Q] CANCEL'
+        ) 'Magenta'
+        $pick = Read-GlitchChoice 'Select option (1/2/3/Q)' @('1', '2', '3', 'Q') '1'
+        if ($pick -eq '1') { Write-GlitchTransition 'LAUNCHING EXPRESS INSTALL'; break }
+        if ($pick -eq 'Q') {
+            Write-Host '  Install cancelled by user.' -ForegroundColor Yellow
+            return
+        }
+        if ($pick -eq '3') {
+            Write-GlitchTransition 'HOW IT WORKS'
+            Show-ArchitecturePreview
+            Read-Host '  Press Enter to return to setup menu' | Out-Null
+            continue
+        }
+        if ($pick -eq '2') {
+            Write-GlitchTransition 'CUSTOMIZE SETUP'
+            Write-Host ''
+            Write-Host '  -- Customize True Kafka TTS options (press Enter to keep current) --' -ForegroundColor Cyan
+            $newName = Read-Host "  Your name (how Kafka greets you) [$PlayerName]"
+            if ($newName -and $newName.Trim()) { $PlayerName = $newName.Trim() }
+            $newDir = Read-Host "  Install directory [$InstallDir]"
+            if ($newDir -and $newDir.Trim()) {
+                $InstallDir = [IO.Path]::GetFullPath($newDir.Trim()).TrimEnd('\')
+            }
+            $taskDefault = if ($NoTask) { 'N' } else { 'Y' }
+            $taskPick = Read-GlitchChoice 'Start automatically when Windows boots? (Y/N)' @('Y', 'N') $taskDefault
+            $NoTask = ($taskPick -eq 'N')
+        }
+    }
+}
+
+# ---- 1. The voice model ----------------------------------------------------------------------
+$BaseModel = 'Qwen/Qwen3-TTS-12Hz-1.7B-Base'
+if (-not $Checkpoint) { $Checkpoint = $BaseModel }
+$isRepoId = ($Checkpoint -match '^[\w.-]+/[\w.-]+$') -and -not (Test-Path -LiteralPath $Checkpoint)
+if ($isRepoId) {
+    $kind = if ($Checkpoint -match '-Base$') { 'base' } else { 'custom_voice' }
+} else {
+    # No trailing backslash: in a quoted argument, \" would read as a literal quote.
+    $Checkpoint = (Resolve-Path -LiteralPath $Checkpoint).Path.TrimEnd('\')
+    $kind = Get-CheckpointKind -Folder $Checkpoint
+    $why = Test-Checkpoint -Folder $Checkpoint -Speaker $Speaker
+    if ($why) { throw "$Checkpoint is not a usable checkpoint: $why" }
+}
+$clone = $kind -eq 'base'
+if ($clone) {
+    # A Base model speaks in the voice of a reference clip, and its delivery when the clip's
+    # transcript is given too.
+    if (-not $RefAudio) { $RefAudio = Join-Path $Kit 'refs\kafka_ref_clean.wav' }
+    if (-not (Test-Path -LiteralPath $RefAudio)) { throw "no reference clip at $RefAudio (pass -RefAudio)" }
+    $RefAudio = (Resolve-Path -LiteralPath $RefAudio).Path
+    if (-not $RefText) { $RefText = [IO.Path]::ChangeExtension($RefAudio, '.txt') }
+    if (-not (Test-Path -LiteralPath $RefText)) {
+        Write-Warning "no transcript for the reference clip ($RefText): only the voice is cloned, not the delivery"
+        $RefText = $null
+    } else {
+        $RefText = (Resolve-Path -LiteralPath $RefText).Path
+    }
+    Write-Host "  voice:        $Checkpoint cloning $RefAudio"
+} else {
+    Write-Host "  voice:        $Checkpoint (fine-tuned speaker '$Speaker')"
+}
+
+# ---- 2. Files --------------------------------------------------------------------------------
+Write-GlitchStep 2 7 'DEPLOYING RUST BRIDGE, PIPER FALLBACK & SIGNING CERTIFICATES'
+$taskWasOn = Suspend-ServerTask  # re-registered (enabled) below; enabled again if the install stops
+Stop-KafkaTray    # it runs from the venv too
+Stop-KafkaServer  # a running server holds files in the venv and the server folder
+$dll = Find-BridgeDll -Kit $Kit
+$dllSum = Join-Path $Kit 'bridge\dist\kafka_sapi.dll.sha256'
+if ($dll -like '*\bridge\dist\kafka_sapi.dll' -and (Test-Path $dllSum)) {
+    $want = (((Get-Content $dllSum -TotalCount 1) -split '\s+')[0]).ToUpper()
+    if ((Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash -ne $want) {
+        throw ("kafka_sapi.dll in the kit has been changed or damaged (antivirus?). Open Windows Security > Protection history, " +
+               "restore or allow kafka_sapi.dll if it is listed, or extract the zip again; then run Install Kafka again.")
+    }
+}
+New-Item -ItemType Directory -Force -Path $InstallDir, (Join-Path $InstallDir 'server') | Out-Null
+$dllTarget = Join-Path $InstallDir 'kafka_sapi.dll'
+try {
+    Copy-Item $dll $dllTarget -Force
+} catch {
+    throw "cannot replace $dllTarget (is WoW, or another program speaking with the voice, still running? close it and run Install Kafka again): $_"
+}
+Copy-Item (Join-Path $Kit 'server\kafka_server.py'), (Join-Path $Kit 'server\requirements.txt'), (Join-Path $Kit 'server\requirements-fast.txt') (Join-Path $InstallDir 'server') -Force
+Copy-Item (Join-Path $Kit 'server\kafkatts') (Join-Path $InstallDir 'server') -Recurse -Force
+Get-ChildItem (Join-Path $InstallDir 'server') -Recurse -Directory -Filter '__pycache__' | Remove-Item -Recurse -Force
+$lexicon = Join-Path $InstallDir 'server\lexicon.txt'
+if (Test-Path $lexicon) {
+    Write-Host "  keeping your edited lexicon.txt (the kit's is lexicon.default.txt)"
+} else {
+    Copy-Item (Join-Path $Kit 'server\lexicon.txt') $lexicon
+}
+Copy-Item (Join-Path $Kit 'server\lexicon.txt') (Join-Path $InstallDir 'server\lexicon.default.txt') -Force
+Copy-Item -Path @('common.ps1', 'uninstall.ps1', 'test-voice.ps1', 'simulate-wow.ps1', 'Test Kafka Voice.cmd', 'doctor.ps1',
+                  'Kafka Doctor.cmd', 'Uninstall.cmd', 'kafka_tray.py', 'tray-helper.ps1', 'helper-ui.ps1', 'tutorial.html' | ForEach-Object { Join-Path $PSScriptRoot $_ }) `
+          -Destination $InstallDir -Force
+$kitAssets = Join-Path $PSScriptRoot 'assets'
+if (Test-Path -LiteralPath $kitAssets) {
+    $assetsDst = Join-Path $InstallDir 'assets'
+    New-Item -ItemType Directory -Force -Path $assetsDst | Out-Null
+    Copy-Item -Path (Join-Path $kitAssets '*') -Destination $assetsDst -Recurse -Force
+}
+# Kafka's Piper voice: the server speaks with it while the real voice cannot.
+$piperVoice = Join-Path $InstallDir 'piper\en_US-kafka-medium.onnx'
+$kitPiper = Join-Path $Kit 'piper'
+if (Test-Path (Join-Path $kitPiper 'en_US-kafka-medium.onnx')) {
+    New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir 'piper') | Out-Null
+    Copy-Item -Path (Join-Path $kitPiper 'en_US-kafka-medium.onnx*') -Destination (Join-Path $InstallDir 'piper') -Force
+} else {
+    Write-Warning "the kit has no Piper voice (piper\): while Kafka's model loads, lines go to the Windows backup voice"
+    $piperVoice = $null
+}
+if ($clone) {
+    $refsDir = Join-Path $InstallDir 'refs'
+    New-Item -ItemType Directory -Force -Path $refsDir | Out-Null
+    $refAudioTarget = Join-Path $refsDir (Split-Path $RefAudio -Leaf)
+    if ($RefAudio -ne $refAudioTarget) { Copy-Item -LiteralPath $RefAudio -Destination $refAudioTarget -Force }
+    $RefAudio = $refAudioTarget
+    if ($RefText) {
+        $refTextTarget = Join-Path $refsDir (Split-Path $RefText -Leaf)
+        if ($RefText -ne $refTextTarget) { Copy-Item -LiteralPath $RefText -Destination $refTextTarget -Force }
+        $RefText = $refTextTarget
+    }
+}
+Write-Host "  bridge: $dll -> $dllTarget"
+$scriptsToSign = @('common.ps1', 'uninstall.ps1', 'test-voice.ps1', 'simulate-wow.ps1', 'doctor.ps1', 'tray-helper.ps1', 'helper-ui.ps1') |
+    ForEach-Object { Join-Path $InstallDir $_ }
+$thumbprint = Protect-BridgeDll -Path $dllTarget -AdditionalPaths $scriptsToSign
+Write-Host "  signed kafka_sapi.dll and $($scriptsToSign.Count) scripts, and trusted the signature on this PC only (certificate $thumbprint, private key deleted)"
+
+# ---- 3. Python, PyTorch and qwen-tts ------------------------------------------------------------
+$venv = Join-Path $InstallDir 'venv'
+$venvPython = Join-Path $venv 'Scripts\python.exe'
+$venvPythonw = Join-Path $venv 'Scripts\pythonw.exe'
+# A full kit (tools/make_kit.sh --offline) carries its own Python (python\, a relocatable build that
+# needs no installer) and every package as wheels (wheels\): nothing is downloaded, and no Python
+# already on the PC matters.
+$kitPython = Join-Path $Kit 'python\python.exe'
+$kitWheels = Join-Path $Kit 'wheels'
+$offline = (Test-Path (Join-Path $kitWheels 'torch-*.whl')) -and -not $Standard
+$marker = Join-Path $venv '.kafka-ok'   # written once every package is in: a venv without it is half made
+if (-not $SkipPython -or -not (Test-Path $venvPython)) {
+    Write-GlitchStep 3 7 $(if ($offline) { 'PYTHON & PYTORCH RUNTIME (OFFLINE KIT, NO DOWNLOAD)' } else { 'PYTHON & PYTORCH CUDA 12.8 RUNTIME (~3 GB DOWNLOAD FIRST TIME)' })
+    Install-VCRuntime -Kit $Kit
+    if (-not $Python -and (Test-Path $kitPython)) {
+        $privatePython = Join-Path $InstallDir 'python'
+        Write-Host "  copying the kit's Python to $privatePython"
+        if (Test-Path $privatePython) { Remove-Item -Recurse -Force $privatePython }
+        Copy-Item -Path (Join-Path $Kit 'python') -Destination $privatePython -Recurse -Force
+        $Python = Join-Path $privatePython 'python.exe'
+    } elseif (-not $Python -and $fullKit) {
+        throw "the kit's Python (python\python.exe) is missing: extract the zip again and run Install Kafka again"
+    }
+    if (-not $Python) { $Python = Find-Python -AllowInstall:(-not $Yes) }
+    Write-Host "  python: $Python"
+    # A venv left by an earlier install may point at a Python that has gone or changed, or be half
+    # made (the window closed part way): start again.
+    if ((Test-Path $venvPython) -and -not (Test-VenvBase -Venv $venv -Python $Python)) {
+        Write-Host "  the old virtual environment was made with another Python: making it again"
+        Remove-Item -Recurse -Force $venv
+    } elseif ((Test-Path $venvPython) -and -not (Test-Path $marker)) {
+        Write-Host "  an earlier install stopped part way (or was an older version): making the virtual environment again"
+        Remove-Item -Recurse -Force $venv
+    }
+    if (-not (Test-Path $venvPython)) { & $Python -m venv $venv; Assert-Exit "creating the virtual environment" }
+    $from = if ($offline) { @('--no-index', '--find-links', $kitWheels) } else { @() }
+    & $venvPython -m pip install --upgrade pip --quiet --disable-pip-version-check @from; Assert-Exit "updating pip"
+    $lock = Join-Path $kitWheels 'requirements-lock.txt'
+    if ($offline -and (Test-Path $lock)) {
+        # Every package at the exact version the kit was built and tested with.
+        Write-Host "  installing PyTorch and the voice's packages from the kit (5 to 10 minutes; the window may look still)"
+        Invoke-Quiet { & $venvPython -m pip uninstall -y qwen-tts } | Out-Null
+        & $venvPython -m pip install @from --no-cache-dir --disable-pip-version-check -r $lock; Assert-Exit "installing the packages from the kit"
+    } else {
+        if ($offline) {
+            # Pinned, so a newer PyTorch left by an older installer is replaced (2.9.1 matches the kit's 2.9.1+cu128).
+            & $venvPython -m pip install @from "torch==$TorchVersion" "torchaudio==$TorchVersion"; Assert-Exit "installing PyTorch from the kit"
+        } else {
+            & $venvPython -m pip install "torch==$TorchVersion" "torchaudio==$TorchVersion" --index-url $TorchIndex; Assert-Exit "installing PyTorch from $TorchIndex (check the internet connection and run Install Kafka again)"
+        }
+        # qwen-tts and qwen-tts-hf (which the fast engine needs) both provide the qwen_tts package:
+        # one or the other.
+        if (-not $Standard) {
+            Invoke-Quiet { & $venvPython -m pip uninstall -y qwen-tts } | Out-Null
+            & $venvPython -m pip install @from -r (Join-Path $InstallDir 'server\requirements-fast.txt'); Assert-Exit "installing faster-qwen3-tts"
+        } else {
+            Invoke-Quiet { & $venvPython -m pip uninstall -y faster-qwen3-tts qwen-tts-hf } | Out-Null
+            & $venvPython -m pip install -r (Join-Path $InstallDir 'server\requirements.txt'); Assert-Exit "installing qwen-tts"
+        }
+        # The Piper fallback voice and the tray icon.
+        & $venvPython -m pip install @from 'piper-tts==1.9.0' 'pystray==0.19.5'; Assert-Exit "installing piper-tts and pystray"
+    }
+    Set-Content -LiteralPath $marker -Value "installed $(Get-Date -Format s), kit $kitVersion"
+}
+# PyTorch must load and run on the card: an import error is shown as it is, not as "no GPU".
+$probe = "import torch; ok = torch.cuda.is_available() and float((torch.ones(8, device='cuda') * 2).sum()) == 16.0; " +
+         "print(torch.__version__, '|', torch.cuda.get_device_name(0) if ok else 'none')"
+$saved = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+$probeOut = @(& $venvPython -c $probe 2>&1 | ForEach-Object { "$_" })
+$probeCode = $LASTEXITCODE
+$ErrorActionPreference = $saved
+if ($probeCode -ne 0) {
+    $probeOut | Select-Object -Last 8 | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
+    Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+    if (($probeOut -join "`n") -match 'no kernel image|not compatible with the current PyTorch|cuda capability') {
+        throw "this graphics card is too old for the voice's PyTorch: it needs an NVIDIA RTX 20-series / GTX 16-series or newer"
+    }
+    throw "PyTorch does not load (the red lines above say why). Run Install Kafka again; if it stops here again, send a photo of this window."
+}
+$gpu = @($probeOut | Where-Object { $_ -match ' \| ' } | Select-Object -Last 1)[0]
+if ($gpu -match '\| none$') {
+    Write-Warning "PyTorch ($gpu) sees no CUDA GPU: the voice would run on the CPU, far too slowly for chat. Update the NVIDIA driver (nvidia.com/drivers) and restart the PC."
+} else {
+    Write-Host "  PyTorch $gpu"
+}
+
+if ($isRepoId) {
+    # Kept once in the install folder, so the server needs no internet and no per-user cache.
+    $modelDir = Join-Path $InstallDir ('models\' + ($Checkpoint -replace '/', '--'))
+    # A kit built with the model (tools/make_kit.sh --with-model) carries it in models\.
+    $bundled = Join-Path $Kit ('models\' + ($Checkpoint -replace '/', '--'))
+    if (-not (Test-Checkpoint -Folder $bundled -Speaker $Speaker)) {
+        $sizes = { param($d) if (Test-Path -LiteralPath $d) { @(Get-ChildItem -LiteralPath $d -Recurse -File | ForEach-Object { "$($_.FullName.Substring($d.Length)) $($_.Length)" } | Sort-Object) -join '|' } }
+        if ((-not (Test-Checkpoint -Folder $modelDir -Speaker $Speaker)) -and ((& $sizes $modelDir) -eq (& $sizes $bundled))) {
+            Write-Step "The voice model is already installed"
+        } else {
+            Write-Step "Copying the model that came with the kit (4.5 GB, a few minutes; the window may look still)"
+            New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
+            Copy-Item -Path (Join-Path $bundled '*') -Destination $modelDir -Recurse -Force
+            $why = Test-Checkpoint -Folder $modelDir -Speaker $Speaker
+            if ($why) { throw "copying the model to $modelDir failed: $why" }
+        }
+    } else {
+        Write-Step "Downloading $Checkpoint (about 4.5 GB the first time)"
+        & $venvPython -c "import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1], local_dir=sys.argv[2])" $Checkpoint $modelDir
+        Assert-Exit "downloading $Checkpoint"
+    }
+    $Checkpoint = $modelDir
+}
+
+# ---- 4. The server's scheduled task ---------------------------------------------------------------
+$serverArgs = @("`"$(Join-Path $InstallDir 'server\kafka_server.py')`"", '--checkpoint', "`"$Checkpoint`"", '--port', $Port)
+if ($clone) {
+    $serverArgs += @('--ref-audio', "`"$RefAudio`"")
+    if ($RefText) { $serverArgs += @('--ref-text', "`"$RefText`"") }
+} else {
+    $serverArgs += @('--speaker', $Speaker)
+}
+if ($piperVoice) { $serverArgs += @('--piper', "`"$piperVoice`"") }
+$startCmd = Join-Path $InstallDir 'start-server.cmd'
+$serverDir = Join-Path $InstallDir 'server'
+Write-StartServerCmd -Path $startCmd -Task $TaskName -Pythonw $venvPythonw -ServerArgs $serverArgs -WorkingDirectory $serverDir -Port $Port
+if (-not $NoTask) {
+    Write-GlitchStep 4 7 'REGISTERING LOGON AUTO-START SERVER TASK'
+    Register-ServerTask -Task $TaskName -Pythonw $venvPythonw -ServerArgs $serverArgs -WorkingDirectory $serverDir -User $User
+    Clear-LoadTries -User $User   # earlier failed tries would make the new server wait before loading
+    Start-ScheduledTask -TaskName $TaskName
+    Write-Host "  task '$TaskName' registered and started"
+} elseif (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+    Enable-ScheduledTask -TaskName $TaskName | Out-Null
+}
+
+# ---- 5. The COM class and the voice token ------------------------------------------------------------
+Write-GlitchStep 5 7 "REGISTERING 64-BIT SAPI VOICE '$VoiceName'"
+$classKey = "HKLM:\SOFTWARE\Classes\CLSID\$Clsid"
+Confirm-Key "$classKey\InprocServer32"
+Set-ItemProperty $classKey -Name '(default)' -Value 'Kafka TTS SAPI bridge'
+Set-ItemProperty "$classKey\InprocServer32" -Name '(default)' -Value $dllTarget
+Set-ItemProperty "$classKey\InprocServer32" -Name 'ThreadingModel' -Value 'Both'
+
+$tokenKey = Get-TokenKeyName -VoiceName $VoiceName
+$token = "$VoicesTokens\$tokenKey"
+$backupToken = "$BackupRoot\Tokens\$tokenKey"
+$existingClsid = Get-RegValue -Path $token -Name 'CLSID'
+if ($existingClsid -and $existingClsid -ne $Clsid -and -not (Test-Path $backupToken)) {
+    # Another engine's voice by this name (the voicepack's Piper Kafka): keep it whole, as the
+    # fallback voice, and to put back on uninstall.
+    Confirm-Key "$BackupRoot\Tokens"
+    Copy-RegistryKey -From $token -To $backupToken
+    Write-Host "  kept the previous '$VoiceName' ($existingClsid) as the fallback voice"
+}
+Confirm-Key "$token\Attributes"
+Set-ItemProperty $token -Name '(default)' -Value $VoiceName
+Set-ItemProperty $token -Name '409' -Value $VoiceName
+Set-ItemProperty $token -Name 'CLSID' -Value $Clsid
+Set-ItemProperty $token -Name 'ServerHost' -Value '127.0.0.1'
+Set-ItemProperty $token -Name 'ServerPort' -Value $Port -Type DWord
+Set-ItemProperty $token -Name 'FirstAudioMs' -Value 6000 -Type DWord
+Set-ItemProperty $token -Name 'StartCommand' -Value (Get-StartCommand $startCmd)
+$fallback = Find-FallbackToken -BackupToken $backupToken
+if ($fallback) {
+    Set-ItemProperty $token -Name 'FallbackToken' -Value $fallback
+    Write-Host "  fallback voice: $fallback"
+} else {
+    Remove-ItemProperty $token -Name 'FallbackToken' -ErrorAction SilentlyContinue
+    Write-Warning "no fallback voice found: lines are silent while the server is down"
+}
+foreach ($pair in @(@('Name', $VoiceName), @('Gender', 'Female'), @('Age', 'Adult'), @('Language', '409'),
+                    @('Vendor', 'Spoken Players'))) {
+    Set-ItemProperty "$token\Attributes" -Name $pair[0] -Value $pair[1]
+}
+Confirm-Key $SettingsKey
+Set-ItemProperty $SettingsKey -Name 'InstallDir' -Value $InstallDir
+Set-ItemProperty $SettingsKey -Name 'Checkpoint' -Value $Checkpoint
+Set-ItemProperty $SettingsKey -Name 'Voice' -Value $(if ($clone) { "clone of $RefAudio" } else { "fine-tuned speaker $Speaker" })
+Set-ItemProperty $SettingsKey -Name 'TokenKey' -Value $tokenKey
+Set-ItemProperty $SettingsKey -Name 'User' -Value $User
+Set-ItemProperty $SettingsKey -Name 'PlayerName' -Value $PlayerName
+Set-ItemProperty $SettingsKey -Name 'Certificate' -Value $thumbprint
+
+# Desktop icons for everyone on the PC: "Test Kafka Voice" (she speaks, then says whatever is typed)
+# and "Kafka Doctor" (checks everything, starts the server, writes KafkaDoctor.txt).
+foreach ($icon in @(@('Test Kafka Voice', 'Hear the Kafka voice, and type lines for her to say'),
+                    @('Kafka Doctor', 'Check the Kafka voice, start its server, and write KafkaDoctor.txt'))) {
+    try {
+        $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) "$($icon[0]).lnk"))
+        $lnk.TargetPath = Join-Path $InstallDir "$($icon[0]).cmd"
+        $lnk.WorkingDirectory = $InstallDir
+        $lnk.Description = $icon[1]
+        $lnk.Save()
+    } catch { Write-Warning "could not put '$($icon[0])' on the desktop ($($_.Exception.Message)): it is in $InstallDir" }
+}
+
+# The tray icon, at logon for the player, and in the Start menu (to start it again after Quit).
+$trayScript = Join-Path $InstallDir 'kafka_tray.py'
+try {
+    $programs = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Kafka voice'
+    New-Item -ItemType Directory -Force -Path $programs | Out-Null
+    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $programs 'Kafka voice tray.lnk'))
+    $lnk.TargetPath = $venvPythonw
+    $lnk.Arguments = "`"$trayScript`""
+    $lnk.WorkingDirectory = $InstallDir
+    $lnk.Description = 'The Kafka voice tray icon: is the voice working, test it, start its server'
+    $lnk.Save()
+    $guide = Join-Path $InstallDir 'tutorial.html'
+    if (Test-Path -LiteralPath $guide) {
+        $glnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $programs 'Kafka voice guide.lnk'))
+        $glnk.TargetPath = $guide
+        $glnk.WorkingDirectory = $InstallDir
+        $glnk.Description = 'How to use Kafka voice with Spoken Players - Chat TTS and how the Rust SAPI bridge works'
+        $glnk.Save()
+    }
+} catch { Write-Warning "could not add 'Kafka voice tray' to the Start menu: $($_.Exception.Message)" }
+
+# ---- 6. Prove it: what WoW needs, checked where WoW looks ------------------------------------------------
+Write-GlitchStep 6 7 'VERIFYING WOW SAPI REGISTRATION, SIGNATURE & LAUNCHING TRAY'
+$wineKey = Get-WineKey -User $User
+if (Test-Path -LiteralPath $wineKey) {
+    # Blizzard's own fix (support article 354390): while this key exists, WoW shows no Windows voice.
+    # Some game tools add it; Windows itself never uses it. Kept as a .reg file, then removed.
+    # The backup goes where uninstalling Kafka does not delete it.
+    $wineBackup = Join-Path $env:ProgramData 'KafkaTTS\wine-key-backup.reg'
+    New-Item -ItemType Directory -Force -Path (Split-Path $wineBackup) | Out-Null
+    $saved = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    & reg.exe export (($wineKey -replace '^Registry::', '') -replace '^HKCU:', 'HKCU') $wineBackup /y 2>&1 | Out-Null
+    $exported = $LASTEXITCODE -eq 0
+    $ErrorActionPreference = $saved
+    if ($exported) {
+        Remove-Item -LiteralPath $wineKey -Recurse -Force
+        Write-Host "  removed $($wineKey -replace '^Registry::', '') (WoW hides Windows voices while it exists; saved to $wineBackup)" -ForegroundColor Yellow
+    } else {
+        Write-Warning "could not save a copy of $($wineKey -replace '^Registry::', ''), so it was left in place (the check below names it)"
+    }
+}
+$problems = @(Show-VoiceChecks (Get-VoiceChecks -TokenKey $tokenKey -WineKey $wineKey))
+if ($problems.Count) {
+    $first = $problems[0]
+    throw ("The voice is installed but WoW could not use it: $($first.Name): $($first.Detail). " +
+           "Do this: $($first.Fix). If it stops here again, double-click 'Kafka Doctor' on the desktop and send KafkaDoctor.txt.")
+}
+
+$trayState = 'not set up (-NoTask)'
+if (-not $NoTask) {
+    Write-Step "Starting the tray icon"
+    Register-TrayTask -Task $TrayTaskName -Pythonw $venvPythonw -Script $trayScript -User $User
+    Start-ScheduledTask -TaskName $TrayTaskName
+    $until = (Get-Date).AddSeconds(20)
+    while (@(Get-TrayProcesses).Count -eq 0 -and (Get-Date) -lt $until) { Start-Sleep -Seconds 1 }
+    Start-Sleep -Seconds 3   # one that fails at once (a missing package) exits in this time
+    if (@(Get-TrayProcesses).Count) {
+        $trayState = 'running (bottom right of the taskbar; click ^ if it is hidden)'
+    } else {
+        $trayState = 'did not start'
+        $profileDir = Get-UserProfileDir $User
+        $trayLog = if ($profileDir) { Join-Path $profileDir 'AppData\Local\KafkaTTS\tray.log' } else { Join-Path (Get-LogDir) 'tray.log' }
+        Write-Warning "the tray icon did not start (the voice works without it). $trayLog says:"
+        Get-Content -LiteralPath $trayLog -Tail 8 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    $_" }
+    }
+    Write-Host "  tray icon: $trayState"
+}
+
+# ---- 7. Prove it: start the server, wait, and speak through the real voice ---------------------------------
+Write-GlitchStep 7 7 'LIVE VOICE TEST // WARMING MODEL & SPEAKING PERSONAL STATUS LINE'
+Write-Host "  The server loads Kafka's model (1 to 8 minutes the first time), then she speaks (turn your speakers up)." -ForegroundColor Cyan
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir 'test-voice.ps1') -StartServer -WaitSeconds 600 -Voice $VoiceName -PlayerName $PlayerName
+$tested = $LASTEXITCODE
+try { $speed = [double](Invoke-RestMethod -Uri "http://127.0.0.1:$Port/health" -TimeoutSec 3).speed } catch { $speed = 0 }
+if ($tested -eq 0 -and $speed -gt 0 -and $speed -lt 1.3) {
+    Write-Warning ("the graphics card makes speech at only $([Math]::Round($speed, 2))x real time: lines may stutter or start late in game. " +
+                   "Update the NVIDIA driver, and lower WoW's graphics settings.")
+}
+
+Write-GlitchBox 'TRUE KAFKA TTS // INSTALLATION COMPLETE' @(
+    "Project    : $ProjectName by $ProjectAuthor"
+    "GitHub     : $ProjectGitHub"
+    "Voice      : $VoiceName (64-bit SAPI 5, signed & trusted Valid)"
+    "Tray Icon  : $trayState"
+    "WoW Setup  : Close & restart WoW, type /sp, pick '$VoiceName'"
+    "Logs       : %LOCALAPPDATA%\KafkaTTS (server.log, qwen.log, bridge.log, tray.log)"
+    "Lexicon    : $lexicon (live reload on next line)"
+) 'Green'
+if ($RestartNeeded) { Write-Host "  Restart the PC once to finish installing the Visual C++ runtime." -ForegroundColor Yellow }
+Write-Host "  Checked: the voice engine is signed (Valid) and trusted, '$VoiceName' is registered where WoW looks, and Windows lists it." -ForegroundColor Green
+Write-Host "  Tray icon: $trayState"
+switch ($tested) {
+    0 { Write-Host "  Test: KAFKA spoke the test line through the real Windows voice. Everything works." -ForegroundColor Green }
+    2 { Write-Host "  Test: her Piper backup voice spoke; her real voice was not ready within 10 minutes (see the report above)." -ForegroundColor Yellow }
+    default { Write-Host "  Test: Kafka did not speak the test line (see RESULT above): do what it says." -ForegroundColor Red }
+}
+Write-Host ''
+Write-Host "  In WoW: start the game AFTER this install (it reads the voice list when it starts), type /sp and pick '$VoiceName'."
+Write-Host "  The tray icon turns green when Kafka is ready; right-click it for Test voice, How to Use (Tutorial), or Kafka Doctor."
+Write-Host "  Logs: %LOCALAPPDATA%\KafkaTTS (server.log, qwen.log, bridge.log, tray.log)"
+Write-Host "  Pronunciations: $lexicon (applies on the next line, no restart)"
+$finished = $true
+
+if ($interactiveInstall) {
+    while ($true) {
+        Write-GlitchBox 'NEXT ACTIONS // TRY TRUE KAFKA TTS RIGHT NOW' @(
+            '[1] Open Setup Guide in browser (tutorial.html)'
+            '[2] Open Quick Tray Helper Popup (live telemetry + tabs)'
+            '[3] Open Interactive Voice Playground (type custom lines)'
+            '[4] Run WoW Spoken Players Simulator (simulate-wow.ps1)'
+            '[Enter] Finish'
+        ) 'Cyan'
+        $next = Read-GlitchChoice 'Launch now? (1/2/3/4/D)' @('1', '2', '3', '4', 'D') 'D'
+        if ($next -eq 'D') { break }
+        if ($next -eq '1') {
+            $guide = Join-Path $InstallDir 'tutorial.html'
+            if (Test-Path -LiteralPath $guide) { Start-Process $guide }
+        } elseif ($next -eq '2') {
+            $ui = Join-Path $InstallDir 'helper-ui.ps1'
+            if (Test-Path -LiteralPath $ui) {
+                Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden `
+                    -ArgumentList '-STA', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$ui`"" -WorkingDirectory $InstallDir
+            }
+        } elseif ($next -eq '3') {
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir 'test-voice.ps1') -Interactive -Voice $VoiceName
+        } elseif ($next -eq '4') {
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir 'simulate-wow.ps1') -Voice $VoiceName
+        }
+    }
+}
+} finally {
+    if (-not $finished -and $taskWasOn) {
+        # Stopped after disabling the old install's task: give it back (its files may be untouched).
+        try {
+            $old = Enable-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+            Clear-LoadTries -User $(if ($old -and $old.Principal) { "$($old.Principal.UserId)" } else { $User })
+            Start-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        } catch { }
+    }
+    if ($owned) { try { $mutex.ReleaseMutex() } catch { } }
+    $mutex.Dispose()
+    $title = if ($finished) { 'True Kafka TTS by TJX - finished, you can close this window' } else { 'True Kafka TTS by TJX - stopped (read the red text), you can close this window' }
+    try { $Host.UI.RawUI.WindowTitle = $title } catch { }
+}

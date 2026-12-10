@@ -1,0 +1,40 @@
+name: kit tools
+
+# Tests of the kit tooling (tools/kit.py, tools/make_kit.sh) with tiny stand-ins for the big inputs,
+# and of the Windows joiner (Join-Kafka-kit.cmd). The real build is kit.yml, started by hand.
+
+on:
+  push:
+    paths: ["tools/**", "get-kafka.ps1", ".github/workflows/kit.yml", ".github/workflows/kit-tools.yml"]
+  pull_request:
+    paths: ["tools/**", "get-kafka.ps1", ".github/workflows/kit.yml", ".github/workflows/kit-tools.yml"]
+  workflow_dispatch:
+
+jobs:
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest "uv==0.13.13"
+      - name: Tests (make_kit.sh and the checks, with stand-in inputs)
+        run: python -m pytest -q -rs tools/tests
+      - name: The pinned sources still match kit v3 (PyPI, the PyTorch index, Hugging Face, Python)
+        run: python tools/kit.py check-remote
+
+  joiner-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Join-Kafka-kit.cmd joins good parts and refuses bad ones
+        shell: powershell
+        run: ./tools/tests/join_test.ps1 -Python python
+      - name: get-kafka.ps1 (the one-line installer) against a stand-in GitHub
+        shell: powershell
+        timeout-minutes: 15
+        run: ./tools/tests/get_kafka_test.ps1 -Python python

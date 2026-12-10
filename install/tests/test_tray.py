@@ -1,0 +1,151 @@
+"""The tray icon's reading of the logs, the server and the checks (no Windows or icon needed)."""
+
+import datetime as dt
+import importlib.util
+import json
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("kafka_tray", Path(__file__).resolve().parents[1] / "kafka_tray.py")
+tray = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tray)
+
+NOW = dt.datetime(2026, 12, 8, 20, 30, 0, tzinfo=dt.timezone.utc)
+
+LOG = """\
+20:10:00Z [4100] Kafka voice 0.4.0 loaded into C:\\Program Files (x86)\\World of Warcraft\\_retail_\\Wow.exe
+20:10:05Z [4100] server unavailable (server answered 503): said "Hello" with the fallback voice
+20:11:00Z [4100] said "Pull in three" in 1.2s (first audio after 150ms, 1.4 s of speech)
+20:12:00Z [5200] Kafka voice 0.4.0 loaded into C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe
+"""
+
+
+def test_bridge_log_gives_the_last_line_and_when_wow_loaded_the_voice():
+    out = tray.parse_bridge(LOG.splitlines(), NOW)
+    assert out["last"]["who"] == "server" and out["last"]["at"] == NOW.replace(minute=11)
+    assert out["wow_loaded"] == NOW.replace(minute=10)  # powershell.exe (a test) is not WoW
+
+
+def test_windows_backup_voice_and_its_reason():
+    lines = LOG.splitlines()[:2]
+    out = tray.parse_bridge(lines, NOW)
+    assert out["last"]["who"] == "windows" and out["last"]["why"] == "server answered 503"
+    assert tray.who_spoke(out["last"], None) == "the Windows backup voice"
+
+
+def test_a_stamp_after_now_is_yesterday():
+    out = tray.parse_bridge(["23:59:00Z [1] said \"x\" in 1s"], NOW)
+    assert out["last"]["at"] == NOW.replace(hour=23, minute=59) - dt.timedelta(days=1)
+
+
+def test_piper_is_told_from_the_servers_last_line():
+    last = {"at": NOW, "who": "server", "why": ""}
+    assert tray.who_spoke(last, {"voice": "piper", "at": NOW.timestamp() + 1}) == "Kafka (Piper fallback)"
+    assert tray.who_spoke(last, {"voice": "qwen", "at": NOW.timestamp()}) == "Kafka"
+    assert tray.who_spoke(last, {"voice": "piper", "at": NOW.timestamp() - 3600}) == "Kafka"
+
+
+def test_server_colours():
+    assert tray.server_status(None)[0] == tray.RED
+    assert tray.server_status({"state": "ready", "backend": "faster-qwen3-tts", "speed": 2.4})[0] == tray.GREEN
+    assert tray.server_status({"state": "loading", "voice": "piper"})[0] == tray.AMBER
+    colour, line = tray.server_status({"state": "loading", "voice": "piper", "loading_s": 60, "last_load_s": 240})
+    assert colour == tray.AMBER and "about 3 minutes left" in line and "Piper" in line
+    colour, line = tray.server_status({"state": "error", "error": "CUDA out of memory", "voice": "piper"})
+    assert colour == tray.AMBER and "CUDA out of memory" in line and "Piper" in line
+    assert tray.server_status({"state": "error", "error": "x", "voice": "none"})[0] == tray.RED
+
+
+def test_louie_status_messages_and_eta():
+    assert tray.eta_minutes_text(None) == "a few minutes"
+    assert tray.eta_minutes_text({"loading_s": 10}) == "a few minutes"
+    assert tray.eta_minutes_text({"loading_s": 200}) == "just a few more minutes"
+    assert tray.eta_minutes_text({"loading_s": 100, "last_load_s": 130}) == "less than a minute"
+    assert tray.eta_minutes_text({"loading_s": 60, "last_load_s": 115}) == "about 1 minute"
+    assert tray.eta_minutes_text({"loading_s": 60, "last_load_s": 240}) == "about 3 minutes"
+
+    down = tray.louie_status_message(None)
+    assert down.startswith("Hi Louie, the TTS server is not running yet.")
+    loading = tray.louie_status_message({"state": "loading", "loading_s": 60, "last_load_s": 240})
+    assert loading == "Hi Louie, take your time, relax, and the TTS server will be on in about 3 minutes."
+    retrying = tray.louie_status_message({"state": "error", "error": "stopped; starting it again in 90 s"})
+    assert "Hi Louie, take your time, relax" in retrying and "about 2 minutes" in retrying
+    backoff = tray.louie_status_message({"state": "error", "error": "2 earlier tries; trying again at 21:15"})
+    assert "Hi Louie, the TTS server is not running yet" in backoff and "21:15" in backoff
+    ready = tray.louie_status_message({"state": "ready"})
+    assert "Hi Louie" in ready and "ready" in ready
+    custom = tray.louie_status_message({"state": "ready"}, name="Alex")
+    assert custom.startswith("Hi Alex,") and "ready" in custom
+    assert tray.read_player_name() == "Louie" or isinstance(tray.read_player_name(), str)
+
+
+def test_tutorial_guide_is_present():
+    guide = Path(__file__).resolve().parents[1] / "tutorial.html"
+    assets = Path(__file__).resolve().parents[1] / "assets"
+    assert guide.is_file()
+    for name in ("tjx_logo.png", "kafka_hero.png", "kafka_avatar.png",
+                 "kafka_ring_green.png", "kafka_ring_amber.png", "kafka_ring_red.png", "kafka_ring_grey.png"):
+        assert (assets / name).is_file(), f"missing asset {name}"
+    assert (guide.parent / "helper-ui.ps1").is_file()
+    html = guide.read_text(encoding="utf-8")
+    assert "TRUE KAFKA TTS" in html
+    assert "TJX" in html
+    assert "https://github.com/T-J-X/True-Kafka-TTS" in html
+    assert "Spoken Players Kafka" in html
+    assert "/sp" in html
+    assert "kafka_sapi.dll" in html
+    assert "Hi Louie, take your time, relax" in html
+    assert tray.PROJECT_NAME == "True Kafka TTS"
+    assert tray.PROJECT_AUTHOR == "TJX"
+    assert tray.PROJECT_GITHUB == "https://github.com/T-J-X/True-Kafka-TTS"
+    # Verify custom avatar tray icon & animated TJX glitch logo frames when Pillow is installed
+    if importlib.util.find_spec("PIL") is not None:
+        icon_img = tray.make_image(tray.GREEN)
+        assert icon_img.size == (64, 64)
+        frames = tray.make_glitch_logo_frames(assets / "tjx_logo.png", width=148)
+        assert len(frames) == 3
+
+
+def test_a_failed_check_makes_the_icon_red_and_is_told_once():
+    checks = [{"name": "voice engine signed (WoW needs it)", "level": "problem", "detail": "NotSigned", "fix": "run Install Kafka"},
+              {"name": "Windows lists the voice", "level": "ok", "detail": "", "fix": ""}]
+    colour, lines, problems = tray.checks_status(checks)
+    assert colour == tray.RED and lines[0].startswith("PROBLEM") and len(problems) == 1
+    assert tray.worst(tray.GREEN, colour) == tray.RED
+    n = tray.Notices()
+    first = n.update(tray.GREEN, "ready", problems, None, None, 0)
+    assert any("signed" in t for t, _ in first)
+    assert n.update(tray.GREEN, "ready", problems, None, None, 1) == []
+    back = n.update(tray.GREEN, "ready", [], None, None, 2)
+    assert any("pass again" in m for _, m in back)
+
+
+def test_server_changes_are_told():
+    n = tray.Notices()
+    assert n.update(tray.AMBER, "loading", None, None, None, 0) == []
+    assert n.update(tray.GREEN, "ready", None, None, None, 1)[0][0] == "Kafka is ready"
+    assert n.update(tray.RED, "not running", None, None, None, 2)[0][1] == "not running"
+
+
+def test_a_new_test_result_is_told():
+    n = tray.Notices()
+    assert n.update(tray.GREEN, "ready", None, None, {"at": "1", "headline": "a"}, 0) == []
+    told = n.update(tray.GREEN, "ready", None, None, {"at": "2", "headline": "KAFKA spoke"}, 1)
+    assert told and "KAFKA spoke" in told[0][1]
+
+
+def test_tooltip_fits_windows():
+    last = {"at": NOW, "who": "server", "why": ""}
+    tip = tray.tooltip(tray.RED, "x" * 200, "Kafka (Piper fallback)", last,
+                       [{"name": "y" * 200}], NOW)
+    assert len(tip) <= 127
+
+
+def test_status_once_without_an_icon(tmp_path):
+    (tmp_path / "bridge.log").write_text(LOG, encoding="utf-8")
+    (tmp_path / "last-test.json").write_text(json.dumps({"at": "2026-12-08T20:20:00", "headline": "KAFKA spoke"}))
+    out = tmp_path / "status.json"
+    tray.get_checks = lambda _key: [{"name": "c", "level": "ok", "detail": "", "fix": ""}]
+    assert tray.main(["--no-icon", "--port", "1", "--log-dir", str(tmp_path), "--status-out", str(out)]) == 0
+    status = json.loads(out.read_text())
+    assert status["colour"] == tray.RED  # nothing listens on port 1
+    assert "WoW loaded the voice" in status["lines"]["wow"] and "KAFKA spoke" in status["lines"]["test"]

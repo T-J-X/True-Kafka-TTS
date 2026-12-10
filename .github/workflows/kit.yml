@@ -1,0 +1,106 @@
+name: Build the full kit
+
+# Builds the full Kafka kit from public downloads (Python, every wheel, the voice model, the VC++
+# runtime) on a GitHub runner, checks it, cuts it into parts under 2 GB and attaches them to a
+# release. Started by hand: Actions > "Build the full kit" > Run workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Kit version (the release is kit-<version>, the kit folder KafkaTTS_<version>)"
+        default: "v4"
+        required: true
+      dry_run:
+        description: "Dry run: build and check everything, but do not publish a release"
+        type: boolean
+        default: false
+      model_revision:
+        description: "Hugging Face revision of Qwen/Qwen3-TTS-12Hz-1.7B-Base (its files must match kit v3's hashes)"
+        default: "main"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kit-build
+  cancel-in-progress: false
+
+jobs:
+  kit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      WORK: /mnt/kafka-kit
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the version name
+        run: |
+          [[ "$VERSION" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "version may only have letters, digits, . _ -"; exit 1; }
+      - name: Room on /mnt (inputs ~8 GB, the zip ~8 GB, its parts ~8 GB)
+        run: |
+          sudo mkdir -p "$WORK"
+          sudo chown "$(id -u):$(id -g)" "$WORK"
+          df -h / /mnt
+          free_gb=$(df --output=avail -BG "$WORK" | tail -1 | tr -dc 0-9)
+          [ "$free_gb" -ge 30 ] || { echo "only ${free_gb} GB free on /mnt: 30 GB needed"; exit 1; }
+      - name: Tool checks
+        run: |
+          pip install pytest "uv==0.13.13"
+          python -m pytest -q tools/tests
+      - name: Download and check the inputs
+        env:
+          MODEL_REVISION: ${{ inputs.model_revision }}
+        run: python tools/kit.py fetch --out "$WORK/inputs" --model-revision "$MODEL_REVISION"
+      - name: Build the kit
+        run: |
+          KIT_NAME="KafkaTTS_${VERSION}" KIT_VERSION="${VERSION} ($(git rev-parse --short HEAD))" \
+            bash tools/make_kit.sh --with-model "$WORK/inputs/model" --offline "$WORK/inputs" "$WORK/KafkaTTS_${VERSION}.zip"
+          # The inputs are in the zip now: free their room for the parts.
+          rm -rf "$WORK/inputs"
+          df -h /mnt
+      - name: Check the kit
+        run: python tools/kit.py verify "$WORK/KafkaTTS_${VERSION}.zip" --name "KafkaTTS_${VERSION}"
+      - name: Cut it into parts
+        run: |
+          python tools/kit.py split "$WORK/KafkaTTS_${VERSION}.zip" --out "$WORK/release" --version "$VERSION" --remove-zip
+          ls -l "$WORK/release"
+          cat "$WORK/release/SHA256SUMS.txt"
+          cat "$WORK/release/SHA256SUMS.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish the release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="kit-${VERSION}"
+          cd "$WORK/release"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --title "Kafka voice kit ${VERSION}" --notes-file release-notes.md
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Kafka voice kit ${VERSION}" --notes-file release-notes.md
+          fi
+          # Parts of an earlier run of this version that this one does not have would confuse the joiner's user.
+          for old in $(gh release view "$tag" --json assets --jq '.assets[].name'); do
+            [ -e "$old" ] || [ "$old" = "Join-Kafka-kit.cmd" ] || gh release delete-asset "$tag" "$old" --yes
+          done
+          for part in "KafkaTTS_${VERSION}.zip".[0-9][0-9][0-9]; do
+            for attempt in 1 2 3; do
+              gh release upload "$tag" "$part" --clobber && break
+              [ "$attempt" = 3 ] && exit 1
+              sleep 30
+            done
+          done
+          gh release upload "$tag" "Join-Kafka-kit.cmd#Join Kafka kit.cmd" SHA256SUMS.txt kit.json --clobber
+          url=$(gh release view "$tag" --json url --jq .url)
+          echo "Release: $url"
+          echo "Release: $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Dry run summary
+        if: ${{ inputs.dry_run }}
+        run: |
+          echo "Dry run: the kit was built and checked; nothing was published." | tee -a "$GITHUB_STEP_SUMMARY"

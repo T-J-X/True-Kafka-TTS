@@ -1,0 +1,419 @@
+<#
+.SYNOPSIS
+  Test voice: speaks a live status message for Louie through the installed Windows voice, the way
+  WoW speaks (SAPI), and then prints a short report saying whether everything is installed right,
+  whether the server runs, how long until it is fully started, which voice spoke and how fast.
+  No administrator rights needed.
+
+  When -Text is not given, the spoken line matches the server's live state:
+    - server down:      "Hi Louie, the TTS server is not running yet. It needs ..."
+    - model loading:    "Hi Louie, take your time, relax, and the TTS server will be on in ..."
+    - server ready:     "Hi Louie, I was waiting for you to hit that button. The TTS server is online and ready for World of Warcraft."
+
+  -StartServer starts the server if it is down (or failed). If Kafka's real voice is still loading,
+  the loading message is said at once by her Piper voice, and the ready message is said in her real
+  voice once it is warm (the report counts down meanwhile).
+  -Interactive then lets you type lines for her to say ("Test Kafka Voice" on the desktop and the
+  tray icon's Test voice do this).
+
+  Three voices can speak a line, and the report says which did:
+    Kafka            the real voice (Qwen3-TTS on the graphics card);
+    Kafka (Piper)    the server's fallback, on the CPU, while Qwen3-TTS loads or after it failed;
+    Windows backup   the bridge's last resort, when the server is not running at all.
+  Exit code (of the last line said): 0 Kafka, 2 Kafka (Piper), 3 Windows backup, 4 nothing was heard,
+  1 the test could not run. The result also goes to last-test.json next to the logs (the tray shows it).
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File test-voice.ps1 -StartServer
+  powershell -ExecutionPolicy Bypass -File test-voice.ps1 -Text "Hi Louis, pull in three." -Rate 2 -NoPlay
+#>
+[CmdletBinding()]
+param(
+    [string]$Text = '',
+    [string]$Voice = 'Spoken Players Kafka',
+    [string]$PlayerName = '',
+    [int]$Rate = 0,
+    [string]$Wav = (Join-Path ([IO.Path]::GetTempPath()) 'kafka_test.wav'),
+    [switch]$NoPlay,
+    [switch]$Interactive,
+    [switch]$StartServer,
+    [int]$WaitSeconds = 600
+)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'common.ps1')
+$logDir = Get-LogDir
+# The installer runs this elevated, maybe as another account than the player's: the player's own
+# folder gets the result too (the tray shows it), and the player's record of failed loads is cleared.
+$player = Get-RegValue $SettingsKey 'User'
+if (-not $PlayerName) {
+    $savedName = Get-RegValue $SettingsKey 'PlayerName'
+    $PlayerName = if ($savedName) { "$savedName" } else { 'Louie' }
+}
+$playerDir = if ($player -and -not $env:KAFKA_TTS_LOG_DIR) { Get-UserProfileDir $player } else { $null }
+$playerLogDir = if ($playerDir) { Join-Path $playerDir 'AppData\Local\KafkaTTS' } else { $null }
+$bridgeLog = Join-Path $logDir 'bridge.log'   # as bridge/src/log.rs: this process's lines carry [PID]
+
+function Save-Result([string]$Result, [string]$Headline, [string]$Why, [string]$Fix) {
+    try {
+        New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+        $json = [ordered]@{ at = (Get-Date).ToString('s'); result = $Result; headline = $Headline; why = $Why; fix = $Fix } | ConvertTo-Json
+        [IO.File]::WriteAllText((Join-Path $logDir 'last-test.json'), $json)
+        if ($playerLogDir -and $playerLogDir -ne $logDir -and (Test-Path -LiteralPath $playerLogDir)) {
+            [IO.File]::WriteAllText((Join-Path $playerLogDir 'last-test.json'), $json)
+        }
+    } catch { }
+}
+
+# One line of the report: a label, OK / WAIT / PROBLEM, what it found, and the one thing to do.
+function Write-Line([string]$Label, [string]$Mark, [string]$Text, [string]$Fix = '') {
+    $color = switch ($Mark) { 'OK' { 'Green' } 'WAIT' { 'Yellow' } default { 'Red' } }
+    Write-Host ('  {0,-11} {1,-8} {2}' -f $Label, $Mark, $Text) -ForegroundColor $color
+    if ($Fix) { Write-Host ('  {0,-11} {1,-8} -> {2}' -f '', '', $Fix) -ForegroundColor Yellow }
+}
+
+function Format-Duration([double]$Seconds) {
+    $s = [int][Math]::Round([Math]::Max(0, $Seconds))
+    if ($s -lt 60) { return "$s s" }
+    return '{0} min {1:00} s' -f [int][Math]::Floor($s / 60), ($s % 60)
+}
+
+$sapi = New-Object -ComObject SAPI.SpVoice
+$token = $null
+foreach ($t in $sapi.GetVoices()) { if ($t.GetDescription() -eq $Voice) { $token = $t } }
+if (-not $token) {
+    $names = @($sapi.GetVoices() | ForEach-Object { $_.GetDescription() }) -join ', '
+    Write-Host ''
+    Write-Line 'Installed' 'PROBLEM' "Windows does not list the voice '$Voice', so WoW cannot offer it (it lists: $names)" "run 'Install Kafka' from the kit again"
+    Save-Result 'failed' "Windows does not list the voice '$Voice'." '' "run 'Install Kafka' from the kit again"
+    exit 1
+}
+# The voicepack's own Piper Kafka has the same name: make sure this is ours (bridge/src/engine.rs CLSID).
+$key = Get-Item -LiteralPath ($token.Id -replace '^HKEY_LOCAL_MACHINE', 'HKLM:') -ErrorAction SilentlyContinue
+$tokenClsid = if ($key) { $key.GetValue('CLSID') } else { $null }
+if ($Voice -eq 'Spoken Players Kafka' -and $tokenClsid -and $tokenClsid -ne $Clsid) {
+    Write-Host ''
+    Write-Line 'Installed' 'PROBLEM' "'$Voice' is the voicepack's old Piper voice again (its setup puts it back)" "run 'Install Kafka' from the kit again"
+    Save-Result 'failed' "'$Voice' is the voicepack's old voice again." '' "run 'Install Kafka' from the kit again"
+    exit 1
+}
+$tokenKey = ($token.Id -split '\\')[-1]
+$port = if ($key -and $key.GetValue('ServerPort')) { [int]$key.GetValue('ServerPort') } else { 41729 }
+$startCommand = if ($key) { $key.GetValue('StartCommand') } else { $null }
+
+function Get-Health { try { return Invoke-RestMethod -Uri "http://127.0.0.1:$port/health" -TimeoutSec 3 } catch { return $null } }
+function Get-Field($Object, [string]$Name) {
+    if ($Object -and $Object.PSObject.Properties[$Name]) { return $Object.$Name }
+    return $null
+}
+
+# Starts the server the way the voice does (the token's StartCommand: start-server.cmd).
+function Start-VoiceServer {
+    if ($startCommand -match '^"([^"]+)"\s*(.*)$') {
+        Start-Process -FilePath $Matches[1] -ArgumentList $Matches[2] -WindowStyle Hidden
+    } elseif (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+        Start-ScheduledTask -TaskName $TaskName
+    } else {
+        Write-Host '  the voice has no command to start its server' -ForegroundColor Red
+    }
+}
+
+# How long until Kafka's real voice is fully started, from how long the last good load took.
+function Get-Countdown($h) {
+    $so = Get-Field $h 'loading_s'
+    $took = Get-Field $h 'last_load_s'
+    if ($null -eq $so) { return '' }
+    if ($took) {
+        $left = [double]$took - [double]$so
+        if ($left -gt 5) { return "$(Format-Duration $so) so far, about $(Format-Duration $left) left (the last start took $(Format-Duration $took))" }
+        return "$(Format-Duration $so) so far, nearly done (the last start took $(Format-Duration $took))"
+    }
+    return "$(Format-Duration $so) so far (the first start takes 1 to 8 minutes)"
+}
+
+# Dynamic spoken test line for the player (default Louie) based on the server's live /health state.
+function Get-LouieTestLine($h, [bool]$TriedStart = $false, [string]$Name = 'Louie') {
+    if (-not $Name) { $Name = 'Louie' }
+    if (-not $h) {
+        if ($TriedStart) {
+            return "Hi $Name, the TTS server is not running yet. It needs a quick start from the Kafka tray icon or a check with Kafka Doctor."
+        }
+        return "Hi $Name, the TTS server is not running yet. It needs a few minutes to start up, so I am waking it for you now."
+    }
+    $state = "$($h.state)"
+    if ($state -eq 'loading') {
+        $so = Get-Field $h 'loading_s'
+        $took = Get-Field $h 'last_load_s'
+        if ($null -ne $took -and $null -ne $so) {
+            $left = [double]$took - [double]$so
+            if ($left -le 45) {
+                return "Hi $Name, take your time, relax, and the TTS server will be on in less than a minute."
+            }
+            $mins = [Math]::Max(1, [int][Math]::Ceiling($left / 60.0))
+            $unit = if ($mins -eq 1) { 'minute' } else { 'minutes' }
+            return "Hi $Name, take your time, relax, and the TTS server will be on in about $mins $unit."
+        }
+        if ($null -ne $so -and [double]$so -gt 180) {
+            return "Hi $Name, take your time, relax, and the TTS server will be on in just a few more minutes."
+        }
+        return "Hi $Name, take your time, relax, and the TTS server will be on in a few minutes."
+    }
+    if ($state -eq 'error') {
+        $err = "$(Get-Field $h 'error')"
+        if ($err -match 'starting it again in (\d+) s') {
+            $mins = [Math]::Max(1, [int][Math]::Ceiling([double]$Matches[1] / 60.0))
+            $unit = if ($mins -eq 1) { 'minute' } else { 'minutes' }
+            return "Hi $Name, take your time, relax, and the TTS server will try again in about $mins $unit. My backup voice is covering for now."
+        }
+        if ($err -match 'trying again at (\d+:\d+)') {
+            return "Hi $Name, the TTS server is not running yet. It needs to wait until $($Matches[1]) to try again, or you can click Restart server in the Kafka tray."
+        }
+        return "Hi $Name, the TTS server is not running yet. It needs a check with Kafka Doctor because the voice model could not load on the graphics card."
+    }
+    return "Hi $Name, I was waiting for you to hit that button. The TTS server is online and ready for World of Warcraft."
+}
+
+# True once a voice of the server can answer (Kafka, or her Piper voice), or there is no point waiting.
+function Test-Answers($h) {
+    if (-not $h) { return $false }
+    $v = Get-Field $h 'voice'
+    if ($null -eq $v) { return "$($h.state)" -ne 'loading' }   # a server without a Piper voice
+    return "$v" -ne 'none'
+}
+
+# Waits (showing how long) until $Until says enough, or $Seconds pass. Returns the last health.
+function Wait-Until([scriptblock]$Until, [int]$Seconds, [string]$What) {
+    $started = Get-Date
+    $shown = [datetime]::MinValue
+    while ($true) {
+        $h = Get-Health
+        if (& $Until $h) { return $h }
+        $elapsed = ((Get-Date) - $started).TotalSeconds
+        if ($elapsed -ge $Seconds) { return $h }
+        if (((Get-Date) - $shown).TotalSeconds -ge 15) {
+            $state = if ($h) { "$($h.state)" } else { 'not answering yet' }
+            $detail = if ($state -eq 'loading') { Get-Countdown $h } elseif ($state -eq 'error') { "$($h.error)" } else { $state }
+            Write-Host "  ... $What - $detail"
+            $shown = Get-Date
+        }
+        Start-Sleep -Seconds 2
+    }
+}
+
+function Test-QwenSettled($h) {
+    if (-not $h) { return $false }
+    $state = "$($h.state)"
+    if ($state -eq 'ready' -or $state -eq 'idle') { return $true }
+    if ($state -eq 'error' -and $h.error -notmatch 'starting it again in|trying again at') { return $true }
+    $w = Get-Field $h 'worker'
+    # A worker that keeps stopping before it ever loads (a crash at start) will not get there.
+    return ($state -eq 'error' -and $w -and [int](Get-Field $w 'starts') -ge 3)
+}
+
+# What spoke: the server counts its lines by voice; the bridge logs each line (a Windows-voice line too).
+function Get-BridgeLines {
+    if (-not (Test-Path -LiteralPath $bridgeLog)) { return @() }
+    return @(Get-Content -LiteralPath $bridgeLog -Tail 400 -ErrorAction SilentlyContinue | Where-Object { $_.Contains("[$PID]") })
+}
+function Get-Count($h, [string]$v) {
+    $by = Get-Field $h 'lines_by_voice'
+    if ($by -and $by.PSObject.Properties[$v]) { return [int]$by.$v }
+    return 0
+}
+
+# Says a line (to a WAV first, timed, then out loud). Returns @{ Code; Who; Why; Fix; FirstMs; Seconds }.
+function Say([string]$Line) {
+    $before = Get-Health
+    $bridgeBefore = @(Get-BridgeLines).Count
+    $sapi.Voice = $token
+    $sapi.Rate = $Rate
+    $stream = New-Object -ComObject SAPI.SpFileStream
+    $format = New-Object -ComObject SAPI.SpAudioFormat
+    $format.Type = 26  # SAFT24kHz16BitMono
+    $stream.Format = $format
+    $stream.Open($Wav, 3)  # SSFMCreateForWrite
+    $sapi.AudioOutputStream = $stream
+    $started = Get-Date
+    [void]$sapi.Speak($Line, 0)
+    $stream.Close()
+    $ms = [int]((Get-Date) - $started).TotalMilliseconds
+    $seconds = ((Get-Item $Wav).Length - 44) / 48000.0
+    $after = Get-Health
+    $new = @(Get-BridgeLines | Select-Object -Skip $bridgeBefore) -join ' | '
+    $first = $null
+    if ($new -match 'first audio after ([\d.]+)(ms|s)\b') { $first = if ($Matches[2] -eq 's') { [double]$Matches[1] * 1000 } else { [double]$Matches[1] } }
+    $state = if ($after) { "$($after.state)" } else { 'not running' }
+    $why = if ($after -and $after.error) { "$($after.error)" } elseif ($state -eq 'loading') { "Kafka's real voice is still loading" } else { "the server is $state" }
+    $r = @{ Code = 0; Who = ''; Why = ''; Fix = ''; FirstMs = $first; TotalMs = $ms; Seconds = $seconds }
+    if ($seconds -lt 0.2) {
+        $r.Code = 4; $r.Who = 'nobody: nothing was heard'; $r.Why = "$why. bridge.log: $new"
+        $r.Fix = "double-click 'Kafka Doctor' on the desktop: it finds the cause and saves KafkaDoctor.txt (send that file)"
+    } elseif ($new -match 'with the fallback voice') {
+        $r.Code = 3; $r.Who = 'the WINDOWS BACKUP voice, not Kafka'; $r.Why = "the Kafka server is not running ($why)"
+        $r.Fix = "right-click the Kafka tray icon > Start server; if it stays red, double-click 'Kafka Doctor'"
+    } elseif ((Get-Count $after 'piper') -gt (Get-Count $before 'piper')) {
+        $r.Code = 2; $r.Who = 'KAFKA (PIPER FALLBACK), her backup voice on the CPU'; $r.Why = $why
+        $r.Fix = "wait for the tray icon to turn green and test again; if it does not within 10 minutes, double-click 'Kafka Doctor'"
+    } elseif ((Get-Count $after 'qwen') -gt (Get-Count $before 'qwen') -or ($new -match 'said ' -and $state -eq 'ready')) {
+        $r.Code = 0; $r.Who = 'KAFKA, her real voice'
+    } else {
+        $r.Code = 2; $r.Who = 'a voice spoke, but the logs do not say which'; $r.Why = "server: $why; bridge.log: $new"
+        $r.Fix = "double-click 'Kafka Doctor' on the desktop"
+    }
+    if (-not $NoPlay -and $seconds -ge 0.2) {
+        $player = New-Object -ComObject SAPI.SpVoice  # a new voice plays to the speakers
+        $player.Voice = $token
+        $player.Rate = $Rate
+        [void]$player.Speak($Line, 0)
+    }
+    return $r
+}
+
+# The report after a line: installed, server, startup, who spoke, speed.
+function Show-Report($r) {
+    $h = Get-Health
+    Write-Host ''
+    Write-Host '  //==[ TRUE KAFKA TTS :: VOICE TELEMETRY // BY TJX ]====================//' -ForegroundColor Magenta
+    # Installed: the voice where WoW looks (common.ps1's checks, as the installer and Doctor run them),
+    # the server's scheduled task, and the files.
+    $problems = @(Get-VoiceChecks -TokenKey $tokenKey | Where-Object { $_.Level -eq 'problem' })
+    $dir = Get-RegValue $SettingsKey 'InstallDir'
+    if ($dir) {
+        foreach ($f in 'kafka_sapi.dll', 'server\kafka_server.py', 'venv\Scripts\pythonw.exe', 'start-server.cmd', 'piper\en_US-kafka-medium.onnx') {
+            if (-not (Test-Path -LiteralPath (Join-Path $dir $f))) {
+                $problems += [pscustomobject]@{ Name = 'files'; Detail = "$dir\$f is missing"; Fix = "run 'Install Kafka' from the kit again" }
+            }
+        }
+        $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        if (-not $task) {
+            $problems += [pscustomobject]@{ Name = 'start at logon'; Detail = "the scheduled task '$TaskName' is missing"; Fix = "run 'Install Kafka' from the kit again" }
+        } elseif ("$($task.State)" -eq 'Disabled') {
+            $problems += [pscustomobject]@{ Name = 'start at logon'; Detail = "the scheduled task '$TaskName' is disabled (a startup cleaner?)"; Fix = "double-click 'Kafka Doctor' (it enables it again)" }
+        }
+    }
+    if ($problems.Count -eq 0) {
+        $what = if ($dir) { 'voice registered where WoW looks, engine signed (Valid) and trusted, starts at logon' } else { 'voice registered where WoW looks, engine signed (Valid) and trusted' }
+        Write-Line 'Installed' 'OK' $what
+    } else {
+        foreach ($p in $problems) { Write-Line 'Installed' 'PROBLEM' "$($p.Name): $($p.Detail)" $p.Fix }
+    }
+    # Server, and how long until it is fully started.
+    if (-not $h) {
+        Write-Line 'Server' 'PROBLEM' 'not running' "right-click the Kafka tray icon > Start server (or wait: it starts by itself within 5 minutes)"
+    } else {
+        $state = "$($h.state)"
+        $piper = Get-Field $h 'piper'
+        $piperNote = if ($piper -and "$($piper.state)" -eq 'ready') { "; her Piper voice is ready" } elseif ($piper) { "; her Piper voice is $($piper.state)" } else { '' }
+        switch ($state) {
+            'ready' {
+                Write-Line 'Server' 'OK' "running$piperNote"
+                $took = Get-Field $h 'last_load_s'
+                $tookText = if ($took) { " (starting took $(Format-Duration $took))" } else { '' }
+                Write-Line 'Startup' 'OK' "fully started: Kafka's real voice is loaded and warm$tookText"
+            }
+            'idle' {
+                Write-Line 'Server' 'OK' "running$piperNote"
+                Write-Line 'Startup' 'OK' "Kafka's real voice sleeps after idle time; the next line wakes it"
+            }
+            'loading' {
+                Write-Line 'Server' 'OK' "running$piperNote"
+                Write-Line 'Startup' 'WAIT' "loading Kafka's real voice: $(Get-Countdown $h)"
+            }
+            default {
+                Write-Line 'Server' 'OK' "running$piperNote"
+                Write-Line 'Startup' 'PROBLEM' "Kafka's real voice did not start: $($h.error)" "double-click 'Kafka Doctor' on the desktop and send KafkaDoctor.txt"
+            }
+        }
+    }
+    # Who spoke, and how fast.
+    $mark = switch ($r.Code) { 0 { 'OK' } 2 { 'WAIT' } default { 'PROBLEM' } }
+    $who = $r.Who + $(if ($r.Why) { " - because $($r.Why)" } else { '' })
+    Write-Line 'Who spoke' $mark $who $(if ($r.Code -ne 0) { $r.Fix } else { '' })
+    if ($null -ne $r.FirstMs) {
+        $fast = if ($r.FirstMs -le 1000) { 'OK' } else { 'WAIT' }
+        Write-Line 'Speed' $fast ("first audio after {0:N2} s" -f ($r.FirstMs / 1000.0)) $(if ($fast -ne 'OK') { 'the first line after a start is slower; test again' } else { '' })
+    } elseif ($r.Seconds -ge 0.2) {
+        Write-Line 'Speed' 'OK' ("{0:N1} s of speech, said in {1:N1} s" -f $r.Seconds, ($r.TotalMs / 1000.0))
+    }
+    Write-Host '  //=====================================================================//' -ForegroundColor DarkMagenta
+    Write-Host ''
+    $headline = switch ($r.Code) { 0 { 'KAFKA spoke the test line: the voice works.' } 2 { 'Her PIPER fallback voice spoke: Kafka''s real voice is not ready yet.' } 3 { 'The WINDOWS BACKUP voice spoke, not Kafka.' } 4 { 'Nothing was heard.' } default { 'A voice spoke, but the logs do not say which.' } }
+    Write-Host "  RESULT: $headline" -ForegroundColor $(switch ($r.Code) { 0 { 'Green' } 2 { 'Yellow' } default { 'Red' } })
+    Save-Result $(switch ($r.Code) { 0 { 'kafka' } 2 { 'piper' } 3 { 'windows' } 4 { 'silent' } default { 'unknown' } }) $headline $r.Why $r.Fix
+}
+
+if ($Interactive) {
+    try { $Host.UI.RawUI.WindowTitle = 'True Kafka TTS by TJX - Voice Test Console' } catch { }
+    Show-GlitchBanner 'VOICE TEST CONSOLE // SPOKEN PLAYERS SAPI-5'
+}
+
+if ($StartServer) {
+    Write-Host "Checking Kafka's voice server (127.0.0.1:$port)"
+    $health = Get-Health
+    if ($health -and "$($health.state)" -eq 'error') {
+        # A failed server waits before trying again (earlier failed tries): start it afresh now, so
+        # that this test shows what happens today.
+        Write-Host "  it had failed: $($health.error)" -ForegroundColor Yellow
+        Write-Host '  starting it again'
+        Clear-LoadTries -User $player
+        Stop-KafkaServer
+        $health = $null
+    }
+    if (-not $health) {
+        Clear-LoadTries -User $player   # it loads at once, without waiting after earlier failed tries
+        Start-VoiceServer
+        [void](Wait-Until ${function:Test-Answers} 90 'starting the server')
+    }
+}
+
+$lineToSay = if ($Text) { $Text } else { Get-LouieTestLine (Get-Health) ([bool]$StartServer) $PlayerName }
+Write-Host ''
+Write-Host "Kafka says: `"$lineToSay`" (turn your speakers up)"
+$result = Say $lineToSay
+Show-Report $result
+$h = Get-Health
+if ($StartServer -and $result.Code -eq 2 -and $h -and ("$($h.state)" -in @('loading', 'error')) -and -not (Test-QwenSettled $h)) {
+    # Her Piper voice spoke while the real one loads: wait for it, then say the ready line in her real voice.
+    Write-Host ''
+    Write-Host "  Kafka's real voice is still loading: this window will say the line again in her real voice once it is warm." -ForegroundColor Yellow
+    $h = Wait-Until ${function:Test-QwenSettled} $WaitSeconds "loading Kafka's real voice"
+    if ($h -and "$($h.state)" -eq 'ready') {
+        $readyLine = if ($Text) { $Text } else { Get-LouieTestLine $h $true $PlayerName }
+        Write-Host ''
+        Write-Host "Kafka's real voice is warm. Kafka says: `"$readyLine`""
+        $result = Say $readyLine
+        Show-Report $result
+    }
+}
+if ($Interactive) {
+    Write-GlitchBox 'VOICE PLAYGROUND // TYPE A LINE OR PICK A PRESET' @(
+        '[1] Speak live status line'
+        '[2] WoW raid callout  (Kill {skull} first, then {cross}. Louis, tank adds.)'
+        '[3] WoW item link     ([Thunderfury, Blessed Blade of the Windseeker])'
+        '[4] Open Setup Guide (tutorial.html)'
+        '    Or type any custom line and press Enter (blank Enter to close)'
+        "    GitHub: $ProjectGitHub"
+    ) 'Cyan'
+    while ($true) {
+        Write-Host ''
+        Write-Host '  >> Say (1/2/3/4 or custom text, Enter to exit): ' -ForegroundColor Cyan -NoNewline
+        $line = Read-Host
+        if ($null -eq $line -or -not $line.Trim()) { break }
+        $trimmed = $line.Trim()
+        if ($trimmed -eq '1') {
+            $trimmed = Get-LouieTestLine (Get-Health) $false $PlayerName
+        } elseif ($trimmed -eq '2') {
+            $trimmed = 'Kill {skull} first, then {cross}. Louis, you tank the adds.'
+        } elseif ($trimmed -eq '3') {
+            $trimmed = '|cffa335ee|Hitem:19019::::::::60:::::|h[Thunderfury, Blessed Blade of the Windseeker]|h|r, anyone need it?'
+        } elseif ($trimmed -eq '4') {
+            $guide = Join-Path $PSScriptRoot 'tutorial.html'
+            if (Test-Path -LiteralPath $guide) { Start-Process $guide }
+            else { Write-Host '  tutorial.html not found next to test-voice.ps1.' -ForegroundColor Yellow }
+            continue
+        }
+        Write-Host "  Kafka says: `"$trimmed`"" -ForegroundColor Magenta
+        $result = Say $trimmed
+        Show-Report $result
+    }
+}
+exit $result.Code

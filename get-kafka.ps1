@@ -1,0 +1,334 @@
+# True Kafka TTS by TJX: downloads the newest kit, checks it, unpacks it and installs it.
+# In PowerShell (Start menu > type PowerShell > Enter), paste this line and press Enter:
+#
+#     irm https://raw.githubusercontent.com/T-J-X/True-Kafka-TTS/main/get-kafka.ps1 | iex
+#
+# The same line updates an older install, and after a stop (a closed window, a lost connection) it
+# carries on where it was: finished downloads are kept, a part cut short is resumed.
+# Options, set before the line:  $env:KAFKA_KIT_VERSION = 'v1'   a given kit instead of the newest
+#                                $env:KAFKA_KIT_DIR = 'D:\KafkaKit'   where the kit goes (default: %LOCALAPPDATA%\KafkaKit)
+# Needs Windows 10 or 11 and Windows PowerShell 5.1 (built in); no git, no GitHub account.
+
+& {
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest's own progress bar is very slow in 5.1
+$Repo = 'T-J-X/True-Kafka-TTS'
+$Api = if ($env:KAFKA_KIT_API) { $env:KAFKA_KIT_API.TrimEnd('/') } else { 'https://api.github.com' }   # tests: a local mock
+$SettingsKey = if ($env:KAFKA_KIT_SETTINGS_KEY) { $env:KAFKA_KIT_SETTINGS_KEY } else { 'HKLM:\SOFTWARE\KafkaTTS' }   # what the installer writes
+$Root = if ($env:KAFKA_KIT_DIR) { $env:KAFKA_KIT_DIR } else { Join-Path $env:LOCALAPPDATA 'KafkaKit' }
+$Unattended = $env:KAFKA_KIT_NONINTERACTIVE -eq '1'   # tests: no questions, no pauses
+$Again = 'Then paste the same line into PowerShell again: it carries on where it stopped.'
+
+function Say([string]$Text, [string]$Color = 'Gray') { Write-Host $Text -ForegroundColor $Color }
+function Step([string]$Text) {
+    Write-Host ''
+    Write-Host '  //----------------------------------------------------------------------//' -ForegroundColor DarkMagenta
+    Write-Host "  >> $Text" -ForegroundColor Cyan
+}
+# Stops with what failed and the one thing to do.
+function Fail([string]$What, [string]$Fix) { throw "$What`n  Do this: $Fix" }
+function GB([double]$Bytes) { return [Math]::Round($Bytes / 1GB, 1) }
+
+function Show-BootstrapBanner {
+    $art = @(
+        '   _____ ____  _   _ _____   _  __    _    _____ _  __    _     _____ _____ ____  ',
+        '  |_   _|  _ \| | | | ____| | |/ /   / \  |  ___| |/ /   / \   |_   _|_   _/ ___| ',
+        '    | | | |_) | | | |  _|   | '' /   / _ \ | |_  | '' /   / _ \    | |   | | \___ \ ',
+        '    | | |  _ <| |_| | |___  | . \  / ___ \|  _| | . \  / ___ \   | |   | |  ___) |',
+        '    |_| |_| \_\\___/|_____| |_|\_\/_/   \_\_|   |_|\_\/_/   \_\  |_|   |_| |____/ '
+    )
+    $interactive = (-not $Unattended)
+    try { if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { $interactive = $false } } catch { $interactive = $false }
+    if ($interactive) {
+        try { $Host.UI.RawUI.WindowTitle = 'True Kafka TTS by TJX - One-Line Installer'; $Host.UI.RawUI.BackgroundColor = 'Black'; Clear-Host } catch { }
+        $noise = @('#', '@', '%', '/', '\', '*', '=', '~', '^', '!', ':')
+        $rng = New-Object Random
+        foreach ($f in @(@{ C = 'DarkMagenta'; R = 36 }, @{ C = 'Cyan'; R = 16 }, @{ C = 'Red'; R = 6 })) {
+            try { [Console]::SetCursorPosition(0, 0) } catch { }
+            Write-Host ''
+            Write-Host '  // [SYNCING SIGNAL :: TRUE KAFKA TTS // BY TJX] //' -ForegroundColor $f.C
+            foreach ($row in $art) {
+                $ch = $row.ToCharArray()
+                for ($k = 0; $k -lt $ch.Length; $k++) { if ($ch[$k] -ne ' ' -and $rng.Next(100) -lt $f.R) { $ch[$k] = $noise[$rng.Next($noise.Length)] } }
+                Write-Host (New-Object string (,$ch)) -ForegroundColor $f.C
+            }
+            Start-Sleep -Milliseconds 100
+        }
+        try { [Console]::SetCursorPosition(0, 0) } catch { }
+    }
+    Write-Host ''
+    Write-Host '  [PLAY >]  SP   //   HI-FI STEREO   //   24KHZ NEURAL' -ForegroundColor Green
+    Write-Host '  =================================================================================' -ForegroundColor DarkMagenta
+    $cols = @('Magenta', 'Magenta', 'White', 'Cyan', 'DarkCyan')
+    for ($k = 0; $k -lt $art.Count; $k++) { Write-Host $art[$k] -ForegroundColor $cols[$k] }
+    Write-Host '  =================================================================================' -ForegroundColor DarkMagenta
+    Write-Host '    True Kafka TTS   //   by TJX   //   https://github.com/T-J-X/True-Kafka-TTS' -ForegroundColor White
+    Write-Host '    >> One-Line Downloader & Installer for World of Warcraft' -ForegroundColor Cyan
+    Write-Host '  =================================================================================' -ForegroundColor DarkMagenta
+    Write-Host ''
+}
+
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    Show-BootstrapBanner
+    if (-not [Environment]::Is64BitOperatingSystem) { Fail 'This Windows is 32-bit.' 'the Kafka voice needs 64-bit Windows 10 or 11.' }
+
+    # ---- 1. Which kit ----------------------------------------------------------------------------
+    Step 'Finding the newest Kafka kit'
+    $headers = @{ 'User-Agent' = 'kafka-kit-installer'; 'Accept' = 'application/vnd.github+json' }
+    try {
+        if ($env:KAFKA_KIT_VERSION) {
+            $release = Invoke-RestMethod -Uri "$Api/repos/$Repo/releases/tags/kit-$($env:KAFKA_KIT_VERSION)" -Headers $headers -TimeoutSec 30
+        } else {
+            $all = @(Invoke-RestMethod -Uri "$Api/repos/$Repo/releases?per_page=50" -Headers $headers -TimeoutSec 30)
+            $release = @($all | ForEach-Object { $_ } | Where-Object { -not $_.draft -and $_.tag_name -like 'kit-*' } |
+                Sort-Object { [datetime]$_.published_at } -Descending)[0]
+        }
+    } catch {
+        $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }
+        if ($code -eq 404) { Fail "No Kafka kit $(if ($env:KAFKA_KIT_VERSION) { "'$($env:KAFKA_KIT_VERSION)' " })was found on GitHub ($Repo)." 'ask whoever sent you this line: the kit may not be published yet, or the repository may still be private.' }
+        if ($code -eq 403) { Fail 'GitHub refused to answer (too many tries from this network in the last hour).' "wait an hour. $Again" }
+        Fail "Could not reach GitHub: $($_.Exception.Message)" "check the internet connection. $Again"
+    }
+    if (-not $release) { Fail "No Kafka kit was found on GitHub ($Repo)." 'ask whoever sent you this line: the kit may not be published yet.' }
+    $tag = "$($release.tag_name)"
+    $assets = @($release.assets)
+    $parts = @($assets | Where-Object { $_.name -match '\.zip\.\d{3}$' } | Sort-Object name)
+    if ($parts.Count -eq 0) { Fail "The kit $tag has no parts on GitHub." 'ask whoever sent you this line to publish the kit again.' }
+    $zipName = $parts[0].name -replace '\.\d{3}$', ''
+    $zipSize = [int64]0; foreach ($p in $parts) { $zipSize += [int64]$p.size }
+    # The hashes: kit.json (sizes and SHA-256 of the zip and of each part), else SHA256SUMS.txt.
+    $sha = @{}; $zipSha = $null; $unpacked = [int64]($zipSize * 1.05)
+    $info = $assets | Where-Object { $_.name -eq 'kit.json' } | Select-Object -First 1
+    $sums = $assets | Where-Object { $_.name -eq 'SHA256SUMS.txt' } | Select-Object -First 1
+    if ($info) {
+        $kit = Invoke-RestMethod -Uri $info.browser_download_url -Headers @{ 'User-Agent' = 'kafka-kit-installer' } -TimeoutSec 60
+        $zipSha = "$($kit.sha256)"
+        if ($kit.unpacked) { $unpacked = [int64]$kit.unpacked }
+        foreach ($p in @($kit.parts)) { $sha[$p.name] = "$($p.sha256)" }
+    } elseif ($sums) {
+        $text = [Text.Encoding]::UTF8.GetString((Invoke-WebRequest -Uri $sums.browser_download_url -UseBasicParsing -Headers @{ 'User-Agent' = 'kafka-kit-installer' } -TimeoutSec 60).Content)
+        foreach ($line in $text -split "`r?`n") {
+            if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+)$') {
+                if ($Matches[2] -eq $zipName) { $zipSha = $Matches[1] } else { $sha[$Matches[2]] = $Matches[1] }
+            }
+        }
+    }
+    if (-not $zipSha) { Fail "The kit $tag has no SHA-256 to check it against." 'ask whoever sent you this line to publish the kit again.' }
+    Say "  kit $tag : $($parts.Count) parts, $(GB $zipSize) GB in all"
+
+    # ---- 2. Already there? -----------------------------------------------------------------------
+    New-Item -ItemType Directory -Force -Path $Root | Out-Null
+    $installedFile = Join-Path $Root 'installed.txt'
+    $installedTag = if (Test-Path -LiteralPath $installedFile) { (Get-Content -LiteralPath $installedFile -TotalCount 1).Trim() } else { '' }
+    $hasVoice = Test-Path $SettingsKey
+    if ($installedTag -eq $tag -and $hasVoice) {
+        Say "  The Kafka voice from kit $tag is already installed: nothing to download." 'Green'
+        $answer = if ($Unattended) { 'n' } else { Read-Host '  Install it again anyway (it repairs a broken install)? (y/n)' }
+        if ($answer -notmatch '^[yY]') {
+            Say "  To hear her: right-click the Kafka tray icon > Test voice. Problems: 'Kafka Doctor' on the desktop."
+            return
+        }
+    } elseif ($installedTag -and $hasVoice) {
+        Say "  kit $installedTag is installed: this updates it to $tag."
+    }
+
+    $downloads = Join-Path $Root "download-$tag"
+    $kitDir = Join-Path $Root 'kit'
+    $zip = Join-Path $downloads $zipName
+    $unpackedMark = Join-Path $Root "unpacked-$tag.txt"
+    $kitFolder = Join-Path $kitDir ($zipName -replace '\.zip$', '')
+    $haveKit = (Test-Path -LiteralPath $unpackedMark) -and (Test-Path -LiteralPath (Join-Path $kitFolder 'install\install.ps1'))
+
+    if (-not $haveKit) {
+        # ---- 3. Room on the disk -----------------------------------------------------------------
+        New-Item -ItemType Directory -Force -Path $downloads | Out-Null
+        $have = [int64]0
+        foreach ($p in $parts) {
+            foreach ($f in (Join-Path $downloads $p.name), (Join-Path $downloads "$($p.name).partial")) {
+                if (Test-Path -LiteralPath $f) { $have += (Get-Item -LiteralPath $f).Length }
+            }
+        }
+        if (Test-Path -LiteralPath $zip) { $have += (Get-Item -LiteralPath $zip).Length }
+        $drive = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($Root))
+        $need = [Math]::Max([int64]0, $zipSize - $have) + $unpacked + 1GB
+        $installDrive = [IO.Path]::GetPathRoot($env:ProgramFiles)
+        if ($drive -ieq $installDrive -and -not $hasVoice) { $need += 13GB }   # the install itself, Program Files
+        $free = (New-Object IO.DriveInfo $drive).AvailableFreeSpace
+        Say "  disk $drive : $(GB $free) GB free, about $(GB $need) GB needed"
+        if ($free -lt $need) {
+            Fail "Not enough room on $drive : the kit needs about $(GB $need) GB free and there is $(GB $free) GB." "empty the Recycle Bin and delete what you do not need (Settings > System > Storage shows what is big). $Again"
+        }
+        if (-not $Unattended) {
+            Write-Host ''
+            Write-Host '  +======================================================================+' -ForegroundColor Magenta
+            Write-Host '  |  :: READY TO DOWNLOAD TRUE KAFKA TTS BY TJX                          |' -ForegroundColor Cyan
+            Write-Host '  +----------------------------------------------------------------------+' -ForegroundColor DarkMagenta
+            Write-Host ("  |  Release : $tag ($($parts.Count) parts, $(GB $zipSize) GB total)".PadRight(72) + '|') -ForegroundColor Gray
+            Write-Host ('  |  Includes: Qwen3-TTS 1.7B, Piper ONNX, Python 3.12, PyTorch, Rust    |' ) -ForegroundColor Gray
+            Write-Host ("  |  GitHub  : https://github.com/T-J-X/True-Kafka-TTS".PadRight(72) + '|') -ForegroundColor Gray
+            Write-Host '  +======================================================================+' -ForegroundColor Magenta
+            $go = Read-Host '  Press Enter to start downloading (or type Q to cancel)'
+            if ($go -match '^[qQ]') { Say '  Cancelled.' 'Yellow'; return }
+        }
+
+        # ---- 4. Download, resuming what is there -------------------------------------------------
+        $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+        $i = 0
+        foreach ($p in $parts) {
+            $i++
+            $file = Join-Path $downloads $p.name
+            $partial = "$file.partial"
+            $want = [int64]$p.size
+            if ((Test-Path -LiteralPath $zip) -and (Get-Item -LiteralPath $zip).Length -eq $zipSize) { break }   # joined already
+            if ((Test-Path -LiteralPath $file) -and (Get-Item -LiteralPath $file).Length -eq $want) {
+                Say "  part $i of $($parts.Count) ($($p.name)): downloaded already"
+                continue
+            }
+            for ($try = 1; $try -le 2; $try++) {
+                Step "Downloading part $i of $($parts.Count): $($p.name), $(GB $want) GB"
+                if ((Test-Path -LiteralPath $partial) -and (Get-Item -LiteralPath $partial).Length -gt $want) { Remove-Item -LiteralPath $partial -Force }
+                $got = if (Test-Path -LiteralPath $partial) { (Get-Item -LiteralPath $partial).Length } else { 0 }
+                if ($got -gt 0 -and $got -lt $want) { Say "  carrying on from $(GB $got) GB" }
+                $why = ''
+                # curl.exe (Windows 10 1803 and later): -C - carries on from the end of the file, so a dropped
+                # connection costs nothing; tried again while it gets further. Else BITS.
+                for ($round = 1; $got -lt $want -and $round -le 6; $round++) {
+                    if (Test-Path -LiteralPath $curl) {
+                        & $curl -L --fail --retry 5 --retry-delay 5 --connect-timeout 30 -C - -o $partial $p.browser_download_url
+                        $why = "curl exit code $LASTEXITCODE"
+                    } else {
+                        try { Start-BitsTransfer -Source $p.browser_download_url -Destination $partial -DisplayName "Kafka kit $($p.name)"; $why = '' }
+                        catch { $why = $_.Exception.Message }
+                    }
+                    $before = $got
+                    $got = if (Test-Path -LiteralPath $partial) { (Get-Item -LiteralPath $partial).Length } else { 0 }
+                    if ($got -lt $want -and $got -le $before) { break }   # no further: the connection is down
+                    if ($got -lt $want) { Say "  the connection dropped at $(GB $got) GB: carrying on" 'Yellow'; Start-Sleep -Seconds 5 }
+                }
+                if ($got -ne $want) {
+                    Fail "Downloading $($p.name) stopped at $(GB $got) of $(GB $want) GB ($why)." "check the internet connection. $Again"
+                }
+                if ($sha[$p.name]) {
+                    Say '  checking it'
+                    if ((Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash -ne $sha[$p.name].ToUpper()) {
+                        Remove-Item -LiteralPath $partial -Force
+                        if ($try -eq 1) { Say "  $($p.name) came down damaged: downloading it again" 'Yellow'; continue }
+                        Fail "$($p.name) came down damaged twice (its SHA-256 does not match)." "check the internet connection; if antivirus or a firewall inspects downloads, pause it for this. $Again"
+                    }
+                }
+                Move-Item -LiteralPath $partial -Destination $file -Force
+                break
+            }
+        }
+
+        # ---- 5. Join and check -------------------------------------------------------------------
+        if (-not ((Test-Path -LiteralPath $zip) -and (Get-Item -LiteralPath $zip).Length -eq $zipSize)) {
+            Step "Joining the $($parts.Count) parts into $zipName"
+            $out = [IO.File]::Open($zip, 'Create', 'Write', 'None')
+            try {
+                $buffer = New-Object byte[] (4MB)
+                foreach ($p in $parts) {
+                    $in = [IO.File]::OpenRead((Join-Path $downloads $p.name))
+                    try { while (($n = $in.Read($buffer, 0, $buffer.Length)) -gt 0) { $out.Write($buffer, 0, $n) } } finally { $in.Dispose() }
+                    Say "  added $($p.name)"
+                }
+            } finally { $out.Dispose() }
+        }
+        Step 'Checking the kit (a minute or two)'
+        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $zipSha.ToUpper()) {
+            Remove-Item -LiteralPath $zip -Force
+            foreach ($p in $parts) { Remove-Item -LiteralPath (Join-Path $downloads $p.name) -Force -ErrorAction SilentlyContinue }
+            Fail 'The joined kit is damaged (its SHA-256 does not match), so the parts were deleted.' $Again
+        }
+        Say '  the kit is complete and checked' 'Green'
+        foreach ($p in $parts) { Remove-Item -LiteralPath (Join-Path $downloads $p.name) -Force -ErrorAction SilentlyContinue }
+
+        # ---- 6. Unpack ---------------------------------------------------------------------------
+        Step 'Unpacking the kit (a few minutes)'
+        $fresh = Join-Path $Root 'kit.new'
+        if (Test-Path -LiteralPath $fresh) { Remove-Item -LiteralPath $fresh -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $fresh | Out-Null
+        $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+        $unzipped = $false
+        if (Test-Path -LiteralPath $tar) {
+            & $tar -xf $zip -C $fresh
+            $unzipped = $LASTEXITCODE -eq 0
+        }
+        if (-not $unzipped) {
+            Remove-Item -LiteralPath $fresh -Recurse -Force -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Force -Path $fresh | Out-Null
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [IO.Compression.ZipFile]::ExtractToDirectory($zip, $fresh)
+        }
+        # Every file the kit lists, at its size (kit-manifest.txt): an unpack that stopped is caught here.
+        $top = Join-Path $fresh ($zipName -replace '\.zip$', '')
+        $manifest = Join-Path $top 'kit-manifest.txt'
+        if (-not (Test-Path -LiteralPath $manifest)) { Fail 'The unpacked kit has no kit-manifest.txt.' $Again }
+        foreach ($line in Get-Content -LiteralPath $manifest) {
+            if ($line -notmatch '^(\d+) (.+)$') { continue }
+            $f = Get-Item -LiteralPath (Join-Path $top ($Matches[2] -replace '/', '\')) -ErrorAction SilentlyContinue
+            if (-not $f -or $f.Length -ne [int64]$Matches[1]) {
+                Remove-Item -LiteralPath $fresh -Recurse -Force -ErrorAction SilentlyContinue
+                Fail "Unpacking the kit failed at $($Matches[2]) (antivirus, or the disk is full)." "make room on the disk, and if Windows Security > Protection history lists a Kafka file, allow it. $Again"
+            }
+        }
+        if (Test-Path -LiteralPath $kitDir) { Remove-Item -LiteralPath $kitDir -Recurse -Force }
+        Move-Item -LiteralPath $fresh -Destination $kitDir
+        Set-Content -LiteralPath $unpackedMark -Value $tag
+        Remove-Item -LiteralPath $downloads -Recurse -Force -ErrorAction SilentlyContinue
+        Say "  unpacked to $kitFolder" 'Green'
+    } else {
+        Say "  kit $tag is downloaded and unpacked already ($kitFolder)"
+    }
+    # Older downloads and their marks.
+    Get-ChildItem -LiteralPath $Root -Filter 'download-*' -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne "download-$tag" } |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $Root -Filter 'unpacked-*.txt' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne "unpacked-$tag.txt" } |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+
+    # ---- 7. Install (one "allow changes" question from Windows) --------------------------------------
+    while (Get-Process -Name 'Wow', 'WowT', 'WowB', 'WowClassic', 'WowClassicT', 'WowClassicB' -ErrorAction SilentlyContinue) {
+        if ($Unattended) { break }
+        Read-Host '  World of Warcraft is running: close it completely, then press Enter here' | Out-Null
+    }
+    Step 'Installing: click Yes when Windows asks to allow changes. The True Kafka TTS installer opens its own window.'
+    $uiScript = Join-Path $kitFolder 'install\installer-ui.ps1'
+    if (-not $Unattended -and (Test-Path -LiteralPath $uiScript)) {
+        try {
+            $run = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -Verb RunAs -WindowStyle Hidden -Wait -PassThru `
+                -ArgumentList '-STA', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$uiScript`""
+        } catch {
+            Fail 'The installer needs administrator rights, and Windows did not give them (No was clicked?).' "$Again Click Yes when Windows asks (on an account that is not an administrator, the PC's owner types their password there)."
+        }
+    } else {
+        $script = (Join-Path $kitFolder 'install\install.ps1').Replace("'", "''")
+        $pause = if ($Unattended) { '' } else { "Write-Host ''; Read-Host 'Press Enter to close this window' | Out-Null; " }
+        # Encoded, so that no path (spaces, apostrophes) is broken on the way. A stop is shown, and kept.
+        $command = "`$Host.UI.RawUI.WindowTitle = 'True Kafka TTS by TJX - Installer'; `$code = 0; " +
+                   "try { & '$script' } catch { Write-Host ''; Write-Host `$_ -ForegroundColor Red; `$code = 1 }; " +
+                   "$pause exit `$code"
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+        try {
+            $run = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -Verb RunAs -Wait -PassThru `
+                -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded
+        } catch {
+            Fail 'The installer needs administrator rights, and Windows did not give them (No was clicked?).' "$Again Click Yes when Windows asks (on an account that is not an administrator, the PC's owner types their password there)."
+        }
+    }
+    if ($run.ExitCode -ne 0) {
+        Fail 'The installer stopped (its window said why, in red).' "do what it said. $Again"
+    }
+    Set-Content -LiteralPath $installedFile -Value $tag
+    Step 'TRUE KAFKA TTS // DONE'
+    Say "  True Kafka TTS ($tag) by TJX is installed. Start WoW, type /sp and pick 'Spoken Players Kafka'." 'Green'
+    Say "  Kafka's avatar icon by the clock shows live status (Red = offline, Amber = Piper backup, Green/Blue/Purple = full Kafka); click it to open the Helper."
+    Say '  GitHub: https://github.com/T-J-X/True-Kafka-TTS' 'Cyan'
+    Say "  The kit stays in $kitFolder (about $(GB $unpacked) GB); you can delete that folder if you need the room."
+} catch {
+    Say ''
+    Say "  STOPPED: $($_.Exception.Message)" 'Red'
+    Say ''
+    if ($Unattended) { exit 1 }   # tests: run as a file, the exit code tells
+}
+}

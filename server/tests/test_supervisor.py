@@ -1,0 +1,259 @@
+"""The supervisor: Kafka's Piper voice speaks whenever Qwen3-TTS cannot, and the Qwen3-TTS worker (a
+real child process, the stub backend) is started again when it stops, without the port going down."""
+
+import json
+import os
+import socket
+import struct
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from kafkatts import supervisor
+from kafkatts.supervisor import FrameEnd, PiperFallback, Supervisor, Worker, make_supervisor_server, worker_command
+from kafkatts.textnorm import LexiconFile
+
+ROOT = Path(__file__).resolve().parents[2]
+SERVER = ROOT / "server" / "kafka_server.py"
+VOICE = ROOT / "piper" / "en_US-kafka-medium.onnx"
+
+try:
+    supervisor._import_piper()
+    HAVE_PIPER = VOICE.is_file()
+except ImportError:
+    HAVE_PIPER = False
+need_piper = pytest.mark.skipif(not HAVE_PIPER and not os.environ.get("KAFKA_TTS_REQUIRE_PIPER"),
+                                reason="piper-tts or the voice is missing")
+
+
+def speak(port, text, rate=0):
+    """Returns (status, voice header, seconds of audio, whether the end frame came)."""
+    body = json.dumps({"text": text, "rate": rate}).encode()
+    sock = socket.create_connection(("127.0.0.1", port), timeout=30)
+    sock.sendall(f"POST /speak HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body)
+    data = b""
+    while True:
+        chunk = sock.recv(65536)
+        if not chunk:
+            break
+        data += chunk
+    sock.close()
+    head, _, rest = data.partition(b"\r\n\r\n")
+    lines = head.decode().split("\r\n")
+    headers = {k.lower(): v.strip() for k, v in (line.split(":", 1) for line in lines[1:])}
+    samples, pos, ended = 0, 0, False
+    while pos + 4 <= len(rest):
+        (n,) = struct.unpack_from("<I", rest, pos)
+        pos += 4
+        if n == 0:
+            ended = True
+            break
+        samples += n // 2
+        pos += n
+    return int(lines[0].split()[1]), headers.get("x-kafka-voice"), samples / 24000, ended
+
+
+def health(port):
+    return supervisor.get_health(port, timeout=5)
+
+
+def wait_for(check, seconds, what):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        value = check()
+        if value:
+            return value
+        time.sleep(0.2)
+    raise AssertionError(f"timed out waiting for {what}")
+
+
+@pytest.fixture()
+def run(tmp_path, monkeypatch):
+    monkeypatch.setattr(supervisor, "POLL_S", 0.2)
+    monkeypatch.setattr(supervisor, "RESTART_AGAIN_S", 0.5)
+    monkeypatch.setattr(supervisor, "RESTART_FIRST_S", 0.5)
+    started = []
+
+    def start(*stub_options, piper=True):
+        command = [sys.executable, str(SERVER), "--worker", "--stub", "--stub-speed", "20",
+                   "--log", str(tmp_path / "qwen.log"), *stub_options]
+        sup = Supervisor(Worker(command, cwd=str(SERVER.parent)),
+                         PiperFallback(str(VOICE) if piper else None), LexiconFile(tmp_path / "lexicon.txt"))
+        server = make_supervisor_server(sup, "127.0.0.1", 0)
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        sup.start()
+        started.append((sup, server))
+        return server.server_address[1], sup
+
+    yield start
+    for sup, server in started:
+        sup.worker.stop()
+        server.shutdown()
+        server.server_close()
+
+
+@need_piper
+def test_piper_speaks_while_qwen_loads_then_qwen_takes_over(run):
+    port, sup = run("--stub-load-s", "12")   # long enough that Piper is surely ready first, on a busy runner too
+    wait_for(lambda: sup.piper.state == "ready", 30, "Piper")
+    h = health(port)
+    assert h["state"] == "loading" and h["voice"] == "piper"
+    status, voice, seconds, ended = speak(port, "Hello Louis, Qwen is still loading.")
+    assert (status, voice, ended) == (200, "piper", True)
+    assert 1.0 < seconds < 6.0
+    assert health(port)["loading_s"] is not None  # Test Kafka Voice counts down with it
+    wait_for(lambda: health(port)["state"] == "ready", 40, "Qwen (stub) ready")
+    assert health(port)["last_load_s"] is not None
+    status, voice, seconds, ended = speak(port, "Now Qwen says this.")
+    assert (status, voice, ended) == (200, "qwen", True)
+    h = health(port)
+    assert h["voice"] == "qwen" and h["lines_by_voice"] == {"qwen": 1, "piper": 1}
+    assert h["last_line"]["voice"] == "qwen"
+
+
+@need_piper
+def test_rate_makes_piper_faster(run):
+    port, sup = run("--stub-load-s", "60")
+    wait_for(lambda: sup.piper.state == "ready", 30, "Piper")
+    _, _, normal, _ = speak(port, "The quick brown fox jumps over the lazy dog.")
+    _, _, fast, _ = speak(port, "The quick brown fox jumps over the lazy dog.", rate=10)
+    assert fast < normal * 0.7
+
+
+@need_piper
+def test_a_failed_load_leaves_piper_speaking_and_the_worker_is_started_again(run):
+    port, sup = run("--stub-fail")
+    wait_for(lambda: sup.piper.state == "ready", 30, "Piper")
+    h = wait_for(lambda: (lambda x: x if x and x["state"] == "error" else None)(health(port)), 30, "the load to fail")
+    assert "told to fail" in h["error"]
+    status, voice, _, ended = speak(port, "Qwen failed, Piper speaks.")
+    assert (status, voice, ended) == (200, "piper", True)
+    # The worker exits 15 s after the failed load (httpd.EXIT_AFTER_FAILURE_S) and is started again.
+    wait_for(lambda: sup.worker.starts >= 2, 40, "a second worker")
+    assert "exit code 3" in (sup.worker.last_error or "") or sup.worker.proc is not None
+    status, voice, _, ended = speak(port, "Still Piper.")
+    assert (status, voice, ended) == (200, "piper", True)
+
+
+@need_piper
+def test_a_killed_worker_is_replaced_and_lines_go_on(run):
+    port, sup = run()
+    wait_for(lambda: health(port)["state"] == "ready" and sup.piper.state == "ready", 30, "Qwen (stub) and Piper ready")
+    first = sup.worker.proc.pid
+    sup.worker.proc.kill()
+    status, voice, _, ended = speak(port, "The worker died just now.")
+    assert status == 200 and ended and voice in ("piper", "qwen")
+    wait_for(lambda: sup.worker.proc is not None and sup.worker.proc.pid != first and health(port)["state"] == "ready",
+             30, "a new worker ready")
+    assert speak(port, "Back on Qwen.")[1] == "qwen"
+
+
+def test_without_piper_lines_wait_for_qwen(run):
+    port, sup = run("--stub-load-s", "60", piper=False)
+    wait_for(lambda: health(port) is not None, 10, "the port")
+    status, _, _, _ = speak(port, "Nobody can say this yet.")
+    assert status == 503  # the bridge then uses its Windows fallback voice
+    assert health(port)["piper"]["state"] == "off"
+
+
+def test_a_worker_that_dies_at_once_is_started_again_later_and_later(tmp_path, monkeypatch):
+    monkeypatch.setattr(supervisor, "RESTART_FIRST_S", 10.0)
+    w = Worker([sys.executable, "-c", "raise SystemExit(7)"])
+    w.start()
+    w.proc.wait(10)
+    w.tick()
+    first_wait = w.next_start - time.monotonic()
+    assert 8 < first_wait <= 10 and "exit code 7" in w.last_error
+    assert w.health()["state"] == "error" and "starting it again in" in w.health()["error"]
+    w.next_start = 0
+    w.tick()   # starts it
+    w.proc.wait(10)
+    w.tick()
+    assert 18 < w.next_start - time.monotonic() <= 20
+
+
+def test_worker_command_drops_the_supervisors_options():
+    argv = ["--checkpoint", "C:\\m", "--piper", "p.onnx", "--port", "41729", "--log=x.log", "--ref-audio", "r.wav"]
+    assert worker_command(argv, "kafka_server.py", "pythonw.exe") == [
+        "pythonw.exe", "kafka_server.py", "--worker", "--checkpoint", "C:\\m", "--ref-audio", "r.wav"]
+
+
+def test_frame_end_is_found_across_chunks():
+    data = struct.pack("<I", 3) + b"abc" + struct.pack("<I", 2) + b"de" + struct.pack("<I", 0)
+    for cut in range(len(data)):
+        end = FrameEnd()
+        end.feed(data[:cut])
+        assert not end.done
+        end.feed(data[cut:])
+        assert end.done
+
+
+def test_resample_keeps_the_length_in_time():
+    import numpy as np
+    out = supervisor.resample(np.zeros(22050, dtype=np.float32), 22050)
+    assert abs(len(out) - 24000) <= 1
+
+
+class _StalledWorker:
+    """A worker that answers 200 and then gives its audio only after `delay` seconds."""
+
+    def __init__(self, delay):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        class H(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(200)
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.flush()
+                time.sleep(delay)
+                try:
+                    self.wfile.write(struct.pack("<I", 4) + b"\0\0\0\0" + struct.pack("<I", 0))
+                except OSError:
+                    pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+class _Alive:
+    pid = 1
+    killed = False
+
+    def poll(self):
+        return None
+
+    def kill(self):
+        self.killed = True
+
+
+@need_piper
+def test_a_worker_with_no_audio_in_time_leaves_the_line_to_piper_before_the_bridge_gives_up(tmp_path):
+    fake = _StalledWorker(delay=20)
+    w = Worker(["unused"])
+    w.proc, w.port, w.snapshot = _Alive(), fake.server.server_address[1], {"state": "ready"}
+    piper = PiperFallback(str(VOICE))
+    piper.load()
+    sup = Supervisor(w, piper, LexiconFile(tmp_path / "lexicon.txt"))
+    server = make_supervisor_server(sup, "127.0.0.1", 0)
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+    try:
+        for n in range(supervisor.SLOW_LINES_TO_RESTART):
+            started = time.monotonic()
+            status, voice, seconds, ended = speak(server.server_address[1], "Hello there.")
+            assert (status, voice, ended) == (200, "piper", True) and seconds > 0.3
+            assert time.monotonic() - started < 6.0  # the bridge's FirstAudioMs
+        assert w.proc.killed  # three slow lines in a row: the stuck worker is ended
+    finally:
+        server.shutdown()
+        server.server_close()
+        fake.server.shutdown()

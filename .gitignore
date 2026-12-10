@@ -1,0 +1,18 @@
+﻿# Excluded project archive, virtual environment, and model cache
+Current stack.zip
+.venv/
+hf_cache/
+
+# Python / PyTorch / OS clutter
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.DS_Store
+Thumbs.db
+
+# Kit zip (tools/make_kit.sh)
+KafkaTTS_kit.zip
+
+# Kafka TTS bridge build output (the prebuilt DLL in bridge/dist/ is committed)
+bridge/target/

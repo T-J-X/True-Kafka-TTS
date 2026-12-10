@@ -1,0 +1,634 @@
+"""The server that is always there: it owns the port, speaks with Kafka's Piper voice (CPU) whenever
+Qwen3-TTS cannot, and runs Qwen3-TTS in a child process (the worker) that it starts again when it
+stops.
+
+    bridge ──HTTP 127.0.0.1:41729──▶ supervisor ──▶ worker (kafka_server.py --worker, Qwen on the GPU)
+                                        └──▶ Piper (in this process, CPU)
+
+Why a child process: a failed or hung load, or a lost GPU, is cured only by a fresh process (a new
+CUDA context). The worker keeps every rule it had as the whole server (it exits after a failed load,
+after a load that hangs for 20 minutes, after losing the GPU; it waits before loading while earlier
+tries keep failing, a record forgotten at a new logon or boot), and this process starts it again,
+backing off when it dies at once. Lines go to the worker when it is ready, to Piper otherwise,
+and to Piper too when the worker fails before a line's first audio. The bridge's own fallback (a
+Windows voice) is left for when this process is not running at all.
+
+GET /health answers for both: "state" and "error" are Qwen's (what the installer and Doctor wait
+for), "voice" is who speaks the next line ("qwen", "piper" or "none"), "piper" is the fallback's
+state, and "lines_by_voice" and "last_line" say who spoke.
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import select
+import logging
+import os
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+from typing import Callable, Optional
+
+import numpy as np
+
+from .httpd import END, MAX_BODY, Server, Writer, frame, to_pcm16
+from .pacing import SAMPLE_RATE, Cancelled
+from .stretch import rate_to_speed
+from .textnorm import LexiconFile, normalize
+
+log = logging.getLogger("kafkatts")
+
+# How often the worker's /health is read (also how soon a ready worker takes lines).
+POLL_S = 1.0
+# A worker that is alive but has not answered /health for this long is stuck: it is ended.
+UNANSWERED_S = 90.0
+# A worker that stops within this time of starting, never ready, died at once (a package that will
+# not import, a crash at start): it is started again after RESTART_FIRST_S, doubling up to RESTART_MAX_S.
+# One that ran longer (a failed load, which takes minutes) is started again after RESTART_AGAIN_S: its
+# own record of failed tries (restarts.txt) makes it wait before loading.
+DIED_AT_ONCE_S = 60.0
+RESTART_FIRST_S = 10.0
+RESTART_MAX_S = 600.0
+RESTART_AGAIN_S = 2.0
+# The worker's reply. Its first audio is due 4.5 s after the line came (httpd.FIRST_AUDIO_BY_S); the
+# bridge gives up at 6 s and speaks with the Windows voice. So without audio from the worker by
+# FIRST_AUDIO_S, Piper says the line, in time. Once audio flows, a gap of STALL_S ends the line (the
+# bridge waits 10 s). After SLOW_LINES_TO_RESTART such lines in a row the worker is stuck: it is ended.
+FIRST_AUDIO_S = 4.8
+STALL_S = 10.0
+SLOW_LINES_TO_RESTART = 3
+# How often a line waiting on the worker looks whether the bridge hung up (a skipped line frees the GPU).
+LOOK_S = 0.25
+
+
+# ---- Piper ----------------------------------------------------------------------------------------
+
+def _import_piper():
+    try:
+        import piper_tts as piper  # newer piper-tts
+    except ImportError:
+        import piper  # piper-tts 1.9 ('piper', renamed 'piper_tts' later)
+    return piper
+
+
+def resample(samples: np.ndarray, rate_in: int, rate_out: int = SAMPLE_RATE) -> np.ndarray:
+    """Piper speaks at 22050 Hz, the bridge takes 24000 Hz."""
+    if rate_in == rate_out or not len(samples):
+        return samples.astype(np.float32)
+    try:
+        from math import gcd
+
+        from scipy.signal import resample_poly
+        g = gcd(rate_out, rate_in)
+        return resample_poly(samples, rate_out // g, rate_in // g).astype(np.float32)
+    except ImportError:  # without scipy: linear, still clean at these rates
+        n = int(round(len(samples) * rate_out / rate_in))
+        x = np.linspace(0, len(samples) - 1, n)
+        return np.interp(x, np.arange(len(samples)), samples).astype(np.float32)
+
+
+class PiperFallback:
+    """Kafka's Piper voice: loads in about half a second, runs on the CPU, many times real time."""
+
+    name = "piper"
+
+    def __init__(self, model: Optional[str]):
+        self.model = model
+        self.state = "idle" if model else "off"
+        self.error: Optional[str] = None if model else "no Piper voice given (--piper)"
+        self.voice = None
+        self.lock = threading.Lock()
+
+    def load(self) -> None:
+        if not self.model:
+            return
+        self.state = "loading"
+        try:
+            piper = _import_piper()
+            started = time.perf_counter()
+            self.voice = piper.PiperVoice.load(self.model)
+            self.config_cls = piper.SynthesisConfig
+            self.state = "ready"
+            log.info("Piper fallback voice ready in %.1f s (%s)", time.perf_counter() - started, self.model)
+            # The first line runs onnxruntime's set-up: do it now, not while someone waits.
+            self.say("Ready.", 1.0, lambda _pcm: None)
+        except BaseException as exc:  # noqa: BLE001 - reported through /health
+            log.exception("the Piper fallback voice did not load")
+            self.state, self.error = "error", f"{type(exc).__name__}: {exc}"
+
+    def say(self, text: str, speed: float, write: Callable[[bytes], None],
+            alive: Optional[Callable[[], bool]] = None) -> int:
+        """Speaks cleaned text, a sentence at a time, as 24 kHz frames through `write`. Returns samples sent."""
+        voice = self.voice
+        base = voice.config.length_scale or 1.0
+        cfg = self.config_cls(length_scale=base / max(0.4, speed))
+        sent = 0
+        with self.lock:
+            for chunk in voice.synthesize(text, syn_config=cfg):
+                if alive is not None and not alive():
+                    raise Cancelled()
+                samples = resample(chunk.audio_float_array.astype(np.float32), chunk.sample_rate)
+                if len(samples):
+                    write(frame(to_pcm16(samples)))
+                    sent += len(samples)
+        return sent
+
+
+# ---- the worker (Qwen3-TTS in a child process) ----------------------------------------------------
+
+def free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def get_health(port: int, timeout: float = 2.0) -> Optional[dict]:
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+        try:
+            conn.request("GET", "/health")
+            reply = conn.getresponse()
+            return json.loads(reply.read().decode("utf-8")) if reply.status == 200 else None
+        finally:
+            conn.close()
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+
+
+class KillWithMe:
+    """On Windows, a job object that ends the worker when this process ends however it ends (a crash
+    too): an orphaned worker would hold a second copy of the model on the GPU. The worker also watches
+    this process itself (--parent-pid), which covers other systems."""
+
+    def __init__(self) -> None:
+        self.job = None
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class IoCounters(ctypes.Structure):
+                _fields_ = [(n, ctypes.c_ulonglong) for n in ("r", "w", "o", "rb", "wb", "ob")]
+
+            class Basic(ctypes.Structure):
+                _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                            ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                            ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                            ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                            ("SchedulingClass", wintypes.DWORD)]
+
+            class Extended(ctypes.Structure):
+                _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", IoCounters),
+                            ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                            ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateJobObjectW.restype = wintypes.HANDLE
+            k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+            k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+            job = k32.CreateJobObjectW(None, None)
+            info = Extended()
+            info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if job and k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):  # Extended info
+                self.job, self.k32 = job, k32
+        except Exception:  # noqa: BLE001 - the worker's own watch still ends it
+            log.exception("no job object for the worker")
+
+    def add(self, proc: subprocess.Popen) -> None:
+        if self.job is not None:
+            try:
+                self.k32.AssignProcessToJobObject(self.job, int(proc._handle))  # noqa: SLF001
+            except Exception:  # noqa: BLE001
+                log.exception("could not tie the worker to this process")
+
+
+class Worker:
+    """Starts the worker, watches it, and starts it again when it stops."""
+
+    def __init__(self, argv: list[str], cwd: Optional[str] = None, console: Optional[Path] = None):
+        self.argv = argv           # the command, without --port and --parent-pid
+        self.cwd = cwd
+        self.console = console     # what the worker and its libraries print, and where it crashed
+        self.proc: Optional[subprocess.Popen] = None
+        self.port = 0
+        self.started_at = 0.0
+        self.answered_at = 0.0
+        self.snapshot: Optional[dict] = None   # its last /health
+        self.last_error: Optional[str] = None  # the last error it reported, or how it stopped
+        self.last_cause: Optional[str] = None  # the last error it reported itself
+        self.slow_lines = 0                    # lines in a row it gave no audio for in time
+        self.next_start = 0.0                  # time.monotonic() of the next start, while it is down
+        self.quick_deaths = 0
+        self.starts = 0
+        self.ever_ready = False
+        self.stopping = False
+        self.kill_with_me = KillWithMe()
+        self.lock = threading.Lock()
+
+    @property
+    def ready(self) -> bool:
+        """Lines go to it: loaded, or unloaded after idle time (the line it is sent loads it again, and
+        Piper says that one)."""
+        s = self.snapshot
+        return bool(self.proc is not None and self.proc.poll() is None and s and s.get("state") in ("ready", "idle"))
+
+    def line_was_slow(self, slow: bool) -> None:
+        self.slow_lines = self.slow_lines + 1 if slow else 0
+        if self.slow_lines >= SLOW_LINES_TO_RESTART:
+            proc = self.proc
+            log.error("Qwen3-TTS gave no audio in time for %d lines in a row: ending it", self.slow_lines)
+            self.slow_lines = 0
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+
+    def start(self) -> None:
+        self.port = free_port()
+        command = self.argv + ["--port", str(self.port), "--parent-pid", str(os.getpid())]
+        flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
+        out = subprocess.DEVNULL
+        if self.console is not None:
+            try:
+                if self.console.exists() and self.console.stat().st_size > 2_000_000:
+                    self.console.unlink()
+                out = open(self.console, "ab")
+            except OSError:
+                out = subprocess.DEVNULL
+        try:
+            self.proc = subprocess.Popen(command, cwd=self.cwd, creationflags=flags,
+                                         stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+        finally:
+            if out is not subprocess.DEVNULL:
+                out.close()  # the child has its own handle
+        self.kill_with_me.add(self.proc)
+        self.started_at = self.answered_at = time.monotonic()
+        self.snapshot = None
+        self.slow_lines = 0
+        self.ever_ready = False
+        self.starts += 1
+        log.info("started the Qwen3-TTS worker (pid %d, port %d)", self.proc.pid, self.port)
+
+    def stop(self) -> None:
+        self.stopping = True
+        proc = self.proc
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            try:
+                proc.wait(10)
+            except subprocess.TimeoutExpired:
+                pass
+
+    def run(self) -> None:
+        """The watch loop (a thread of its own)."""
+        while not self.stopping:
+            try:
+                self.tick()
+            except Exception:  # noqa: BLE001 - the watch must go on
+                log.exception("watching the worker failed")
+            time.sleep(POLL_S)
+
+    def tick(self) -> None:
+        now = time.monotonic()
+        proc = self.proc
+        if proc is None:
+            if now >= self.next_start:
+                self.start()
+            return
+        code = proc.poll()
+        if code is not None:
+            lived = now - self.started_at
+            if not self.ever_ready and lived < DIED_AT_ONCE_S:
+                wait = min(RESTART_FIRST_S * 2 ** self.quick_deaths, RESTART_MAX_S)
+                self.quick_deaths += 1
+            else:
+                wait = RESTART_AGAIN_S
+            why = (self.snapshot or {}).get("error") or self.last_cause
+            self.last_error = (f"{why}; " if why else "") + f"the Qwen3-TTS process stopped (exit code {code})"
+            log.warning("%s after %.0f s: starting it again in %.0f s", self.last_error, lived, wait)
+            self.proc, self.snapshot = None, None
+            self.next_start = now + wait
+            return
+        health = get_health(self.port)
+        if health is not None:
+            self.snapshot, self.answered_at = health, now
+            if health.get("state") == "ready":
+                if not self.ever_ready:
+                    log.info("Qwen3-TTS is ready: lines go to it now")
+                self.ever_ready, self.quick_deaths = True, 0
+            if health.get("error"):
+                self.last_error = self.last_cause = str(health["error"])[:300]
+        elif now - self.answered_at > UNANSWERED_S:
+            log.error("the Qwen3-TTS process has not answered for %.0f s: ending it", now - self.answered_at)
+            proc.kill()
+
+    def health(self) -> dict:
+        """Qwen's part of /health."""
+        now = time.monotonic()
+        proc, snap = self.proc, self.snapshot
+        info = {"pid": proc.pid if proc is not None else None, "starts": self.starts}
+        if proc is None:
+            wait = max(0, int(self.next_start - now))
+            return {"state": "error", "error": f"{self.last_error or 'not started yet'}; starting it again in {wait} s",
+                    "worker": info}
+        if snap is None:
+            return {"state": "loading", "error": None, "loading_s": round(now - self.started_at),
+                    "worker": {**info, "status": "starting"}}
+        return {**snap, "worker": info}
+
+
+# ---- the HTTP side ---------------------------------------------------------------------------------
+
+class FrameEnd:
+    """Follows the frames a reply carries, to tell whether its end frame came."""
+
+    def __init__(self) -> None:
+        self.buf = b""
+        self.left = 0      # bytes of the current frame's payload still to come
+        self.done = False
+
+    def feed(self, data: bytes) -> None:
+        i = 0
+        while i < len(data) and not self.done:
+            if self.left:
+                take = min(self.left, len(data) - i)
+                self.left -= take
+                i += take
+                continue
+            need = 4 - len(self.buf)
+            self.buf += data[i:i + need]
+            i += need
+            if len(self.buf) == 4:
+                (length,) = struct.unpack("<I", self.buf)
+                self.buf = b""
+                if length == 0:
+                    self.done = True
+                self.left = length
+
+
+class Supervisor:
+    def __init__(self, worker: Worker, piper: PiperFallback, lexicon: LexiconFile):
+        self.worker = worker
+        self.piper = piper
+        self.lexicon = lexicon
+        self.started = time.time()
+        self.lines_by_voice = {"qwen": 0, "piper": 0}
+        self.last_line: Optional[dict] = None
+        self.lock = threading.Lock()
+
+    def start(self) -> None:
+        threading.Thread(target=self.piper.load, name="kafkatts-piper", daemon=True).start()
+        threading.Thread(target=self.worker.run, name="kafkatts-worker", daemon=True).start()
+
+    def voice(self) -> str:
+        if self.worker.ready:
+            return "qwen"
+        return "piper" if self.piper.state == "ready" else "none"
+
+    def health(self) -> dict:
+        qwen = self.worker.health()
+        return {**qwen, "sample_rate": SAMPLE_RATE, "voice": self.voice(),
+                "piper": {"state": self.piper.state, "error": self.piper.error},
+                "lines_by_voice": dict(self.lines_by_voice), "last_line": self.last_line,
+                "supervisor": {"pid": os.getpid(), "since": int(self.started)}}
+
+    def said(self, voice: str, text: str) -> None:
+        with self.lock:
+            self.lines_by_voice[voice] = self.lines_by_voice.get(voice, 0) + 1
+            self.last_line = {"voice": voice, "at": round(time.time(), 1), "text": text[:60]}
+
+
+class SupervisorHandler(BaseHTTPRequestHandler):
+    server_version = "KafkaTTS/2.0"
+    protocol_version = "HTTP/1.1"
+    sup: Supervisor  # set on the class by make_supervisor_server
+
+    def log_message(self, fmt, *args):
+        log.debug("%s - %s", self.address_string(), fmt % args)
+
+    def _json(self, status: int, body: dict, cors: bool = False) -> None:
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        if cors:
+            self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(data)
+        self.close_connection = True
+
+    def _audio_headers(self, voice: str) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-kafka-pcm")
+        self.send_header("X-Sample-Rate", str(SAMPLE_RATE))
+        self.send_header("X-Kafka-Voice", voice)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+
+    def do_GET(self):
+        if self.path.split("?")[0] == "/health":
+            self._json(200, self.sup.health(), cors=True)
+        else:
+            self._json(404, {"error": "not found"})
+
+    def do_POST(self):
+        if self.path.split("?")[0] != "/speak":
+            self._json(404, {"error": "not found"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = -1
+        if not 0 < length <= MAX_BODY:
+            self._json(400, {"error": "bad Content-Length"})
+            return
+        body = self.rfile.read(length)
+        try:
+            request = json.loads(body.decode("utf-8"))
+            text = str(request.get("text", ""))
+            rate = int(request.get("rate", 0))
+        except (ValueError, UnicodeDecodeError, AttributeError):
+            self._json(400, {"error": "bad JSON"})
+            return
+        sup = self.sup
+        voice = sup.voice()
+        if voice == "none":
+            self._json(503, {"error": "no voice ready yet", **sup.health()})
+            return
+        started = time.perf_counter()
+        headers_sent = False
+        if voice == "qwen":
+            outcome, headers_sent = self._relay(body, time.monotonic())
+            if outcome == "said":
+                sup.said("qwen", text)
+                log.info("line %r: qwen, %.0f ms", text[:80], (time.perf_counter() - started) * 1000)
+                return
+            if outcome in ("stopped", "broken"):
+                return
+            if sup.piper.state != "ready":  # Qwen failed before any audio, and no Piper to take it
+                if not headers_sent:
+                    self._json(503, {"error": "Qwen3-TTS failed and the Piper voice is not ready", **sup.health()})
+                return
+            log.warning("line %r: Qwen3-TTS failed before its first audio (%s): Piper says it", text[:80], outcome)
+        if not headers_sent:
+            self._audio_headers("piper")
+        writer = Writer(self.wfile, self.connection)
+        try:
+            clean = normalize(text, sup.lexicon.get())
+            seconds = 0.0
+            if clean:
+                seconds = sup.piper.say(clean, rate_to_speed(rate), writer.write, writer.alive) / SAMPLE_RATE
+            writer.write(END)
+            sup.said("piper", text)
+            log.info("line %r: piper, %.1f s of speech in %.0f ms", text[:80], seconds,
+                     (time.perf_counter() - started) * 1000)
+        except (Cancelled, BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            log.info("line %r stopped by the client", text[:80])
+        except Exception:  # noqa: BLE001 - the client sees a line without its end frame
+            log.exception("line %r failed in Piper", text[:80])
+        finally:
+            writer.finish()
+
+    def _client_gone(self) -> bool:
+        """Whether the bridge hung up (it sends nothing after its request: readable means closed)."""
+        try:
+            readable, _, _ = select.select([self.connection], [], [], 0)
+            return bool(readable) and self.connection.recv(1, socket.MSG_PEEK) == b""
+        except (BlockingIOError, InterruptedError):
+            return False
+        except (OSError, ValueError):
+            return True
+
+    def _relay(self, body: bytes, started: float) -> tuple[str, bool]:
+        """Passes the line to the worker and its audio back as it comes. Our reply's headers go out with
+        the first audio, so until then Piper can still take the line. Returns (outcome, whether the
+        headers went out): "said"; "stopped" (the bridge hung up); "broken" (the worker failed after
+        audio had gone out); or why it failed before any audio."""
+        worker = self.sup.worker
+        try:
+            sock = socket.create_connection(("127.0.0.1", worker.port), timeout=2)
+        except OSError as exc:
+            return f"no answer: {exc}", False
+        writer: Optional[Writer] = None
+        try:
+            sock.sendall(b"POST /speak HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+                         + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
+            head, data = b"", b""
+            end = FrameEnd()
+            last = time.monotonic()
+            while True:
+                now = time.monotonic()
+                if writer is None and now - started > FIRST_AUDIO_S:
+                    worker.line_was_slow(True)
+                    return f"no audio within {FIRST_AUDIO_S:.0f} s", False
+                if writer is not None and now - last > STALL_S:
+                    log.error("Qwen3-TTS stalled for %.0f s in a line", STALL_S)
+                    return "broken", True
+                if (not writer.alive()) if writer is not None else self._client_gone():
+                    return "stopped", writer is not None
+                readable, _, _ = select.select([sock], [], [], LOOK_S)
+                if not readable:
+                    continue
+                try:
+                    chunk = sock.recv(65536)
+                except OSError as exc:
+                    chunk, why = b"", str(exc)
+                else:
+                    why = "it closed the line"
+                if not chunk:
+                    if writer is not None:
+                        log.error("Qwen3-TTS ended a line without its end (%s)", why)
+                        return "broken", True
+                    return f"no audio: {why}", False
+                last = time.monotonic()
+                if not head:
+                    data += chunk
+                    if b"\r\n\r\n" not in data:
+                        continue
+                    head, _, data = data.partition(b"\r\n\r\n")
+                    status = head.split(b" ", 2)[1] if head.count(b" ") >= 1 else b"?"
+                    if status != b"200":
+                        return f"it answered {status.decode('ascii', 'replace')}", False
+                    if not data:
+                        continue
+                    chunk = data
+                if writer is None:
+                    self._audio_headers("qwen")
+                    writer = Writer(self.wfile, self.connection)
+                    worker.line_was_slow(False)
+                end.feed(chunk)
+                writer.write(chunk)
+                if end.done:
+                    return "said", True
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return "stopped", writer is not None
+        finally:
+            if writer is not None:
+                writer.finish()
+            sock.close()
+
+
+def make_supervisor_server(sup: Supervisor, host: str, port: int) -> Server:
+    handler = type("BoundSupervisorHandler", (SupervisorHandler,), {"sup": sup})
+    return Server((host, port), handler)
+
+
+def watch_parent(pid: int, on_gone: Callable[[], None], interval: float = 2.0) -> None:
+    """For the worker: ends it when the supervisor that started it is gone."""
+    def alive() -> bool:
+        if sys.platform == "win32":
+            import ctypes
+            k32 = ctypes.WinDLL("kernel32")
+            handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                return False
+            try:
+                code = ctypes.c_ulong()
+                return bool(k32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259  # STILL_ACTIVE
+            finally:
+                k32.CloseHandle(handle)
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+
+    def loop() -> None:
+        while True:
+            time.sleep(interval)
+            if not alive():
+                log.error("the server that started this worker has gone: the worker exits")
+                on_gone()
+                return
+
+    threading.Thread(target=loop, name="kafkatts-parent", daemon=True).start()
+
+
+def worker_command(argv: list[str], script: str, python: str) -> list[str]:
+    """The worker's command line: this server's own options, without those that are the supervisor's."""
+    drop = {"--piper", "--port", "--log", "--parent-pid", "--host"}
+    out, skip = [], False
+    for arg in argv:
+        if skip:
+            skip = False
+            continue
+        name = arg.split("=", 1)[0]
+        if name in drop:
+            skip = "=" not in arg
+            continue
+        if name == "--worker":
+            continue
+        out.append(arg)
+    return [python, script, "--worker"] + out
+
+
+def worker_log_path(server_log: Path) -> Path:
+    return Path(server_log).with_name("qwen.log")
