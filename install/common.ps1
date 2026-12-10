@@ -904,7 +904,7 @@ function Get-VoiceStudioProcesses {
 
 function Stop-VoiceStudio {
     # $true when a Voice Studio was open (it is closed now).
-    $open = Get-VoiceStudioProcesses
+    $open = @(Get-VoiceStudioProcesses)
     if ($open.Count -eq 0) { return $false }
     foreach ($p in $open) {
         try { [void](Get-Process -Id $p.ProcessId -ErrorAction Stop).CloseMainWindow() } catch { }
