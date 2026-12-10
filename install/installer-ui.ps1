@@ -20,7 +20,7 @@ if (-not $PreviewOnly) {
     Assert-Admin
 }
 
-Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
 
 $Kit = Split-Path $PSScriptRoot -Parent
 $Assets = Join-Path $PSScriptRoot 'assets'
@@ -70,32 +70,65 @@ $xamlRaw = @'
       <Setter Property="Background">
         <Setter.Value>
           <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#C82E86" Offset="0"/>
-            <GradientStop Color="#9E246A" Offset="1"/>
+            <GradientStop Color="#EC45A6" Offset="0"/>
+            <GradientStop Color="#C82E86" Offset="0.52"/>
+            <GradientStop Color="#891D62" Offset="1"/>
           </LinearGradientBrush>
         </Setter.Value>
       </Setter>
       <Setter Property="Foreground" Value="#F2F5F9"/>
-      <Setter Property="FontWeight" Value="Bold"/>
-      <Setter Property="FontSize" Value="12"/>
-      <Setter Property="Padding" Value="18,10"/>
-      <Setter Property="BorderBrush" Value="#55F2F5F9"/>
-      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
+      <Setter Property="FontWeight" Value="ExtraBold"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="Padding" Value="20,10"/>
+      <Setter Property="BorderThickness" Value="1.2"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="BorderBrush">
+        <Setter.Value>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#AA3EE6FF" Offset="0"/>
+            <GradientStop Color="#AAFFFFFF" Offset="0.5"/>
+            <GradientStop Color="#CCFF70C6" Offset="1"/>
+          </LinearGradientBrush>
+        </Setter.Value>
+      </Setter>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" SnapsToDevicePixels="True">
+              <Border.Effect>
+                <DropShadowEffect x:Name="glow" Color="#C82E86" BlurRadius="18" ShadowDepth="0" Opacity="0.58"/>
+              </Border.Effect>
+              <Border.RenderTransform>
+                <TranslateTransform x:Name="tx" Y="0"/>
+              </Border.RenderTransform>
+              <Grid>
+                <Border Height="1" VerticalAlignment="Top" Margin="8,1,8,0" Background="#66FFFFFF" CornerRadius="1" IsHitTestVisible="False"/>
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+              </Grid>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#E246A0"/>
+                <Setter TargetName="bd" Property="Background">
+                  <Setter.Value>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                      <GradientStop Color="#FF5CBE" Offset="0"/>
+                      <GradientStop Color="#E2399A" Offset="0.55"/>
+                      <GradientStop Color="#A82479" Offset="1"/>
+                    </LinearGradientBrush>
+                  </Setter.Value>
+                </Setter>
                 <Setter TargetName="bd" Property="BorderBrush" Value="#3EE6FF"/>
+                <Setter TargetName="glow" Property="Color" Value="#3EE6FF"/>
+                <Setter TargetName="glow" Property="BlurRadius" Value="22"/>
+                <Setter TargetName="glow" Property="Opacity" Value="0.78"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="tx" Property="Y" Value="1"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="bd" Property="Opacity" Value="0.45"/>
+                <Setter TargetName="bd" Property="Opacity" Value="0.42"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -104,28 +137,58 @@ $xamlRaw = @'
     </Style>
 
     <Style x:Key="GhostBtn" TargetType="Button">
-      <Setter Property="Background" Value="#253047"/>
+      <Setter Property="Background">
+        <Setter.Value>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#2B3856" Offset="0"/>
+            <GradientStop Color="#192236" Offset="1"/>
+          </LinearGradientBrush>
+        </Setter.Value>
+      </Setter>
       <Setter Property="Foreground" Value="#3EE6FF"/>
+      <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
       <Setter Property="FontWeight" Value="Bold"/>
       <Setter Property="FontSize" Value="11.5"/>
-      <Setter Property="Padding" Value="14,9"/>
-      <Setter Property="BorderBrush" Value="#553EE6FF"/>
-      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="15,9"/>
+      <Setter Property="BorderBrush" Value="#663EE6FF"/>
+      <Setter Property="BorderThickness" Value="1.1"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" SnapsToDevicePixels="True">
+              <Border.Effect>
+                <DropShadowEffect x:Name="glow" Color="#3EE6FF" BlurRadius="10" ShadowDepth="0" Opacity="0.16"/>
+              </Border.Effect>
+              <Border.RenderTransform>
+                <TranslateTransform x:Name="tx" Y="0"/>
+              </Border.RenderTransform>
+              <Grid>
+                <Border Height="1" VerticalAlignment="Top" Margin="8,1,8,0" Background="#30F2F5F9" CornerRadius="1" IsHitTestVisible="False"/>
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+              </Grid>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#2E3C59"/>
+                <Setter TargetName="bd" Property="Background">
+                  <Setter.Value>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                      <GradientStop Color="#35466B" Offset="0"/>
+                      <GradientStop Color="#212D47" Offset="1"/>
+                    </LinearGradientBrush>
+                  </Setter.Value>
+                </Setter>
                 <Setter TargetName="bd" Property="BorderBrush" Value="#3EE6FF"/>
+                <Setter Property="Foreground" Value="#F2F5F9"/>
+                <Setter TargetName="glow" Property="BlurRadius" Value="18"/>
+                <Setter TargetName="glow" Property="Opacity" Value="0.52"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="tx" Property="Y" Value="1"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="bd" Property="Opacity" Value="0.45"/>
+                <Setter TargetName="bd" Property="Opacity" Value="0.42"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -133,10 +196,61 @@ $xamlRaw = @'
       </Setter>
     </Style>
 
-    <Style x:Key="RustBtn" TargetType="Button" BasedOn="{StaticResource GhostBtn}">
-      <Setter Property="Background" Value="#9B5334"/>
+    <Style x:Key="RustBtn" TargetType="Button">
+      <Setter Property="Background">
+        <Setter.Value>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#C2663F" Offset="0"/>
+            <GradientStop Color="#8C4225" Offset="0.58"/>
+            <GradientStop Color="#692F19" Offset="1"/>
+          </LinearGradientBrush>
+        </Setter.Value>
+      </Setter>
       <Setter Property="Foreground" Value="#F2F5F9"/>
-      <Setter Property="BorderBrush" Value="#66F4B99D"/>
+      <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="Padding" Value="16,9"/>
+      <Setter Property="BorderBrush" Value="#99F4B99D"/>
+      <Setter Property="BorderThickness" Value="1.1"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" SnapsToDevicePixels="True">
+              <Border.Effect>
+                <DropShadowEffect x:Name="glow" Color="#C2663F" BlurRadius="12" ShadowDepth="0" Opacity="0.30"/>
+              </Border.Effect>
+              <Border.RenderTransform>
+                <TranslateTransform x:Name="tx" Y="0"/>
+              </Border.RenderTransform>
+              <Grid>
+                <Border Height="1" VerticalAlignment="Top" Margin="8,1,8,0" Background="#55FFD8C2" CornerRadius="1" IsHitTestVisible="False"/>
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background">
+                  <Setter.Value>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                      <GradientStop Color="#D9784E" Offset="0"/>
+                      <GradientStop Color="#A85230" Offset="1"/>
+                    </LinearGradientBrush>
+                  </Setter.Value>
+                </Setter>
+                <Setter TargetName="bd" Property="BorderBrush" Value="#FFD8C2"/>
+                <Setter TargetName="glow" Property="BlurRadius" Value="18"/>
+                <Setter TargetName="glow" Property="Opacity" Value="0.62"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="tx" Property="Y" Value="1"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
 
     <Style x:Key="WinCtrlBtn" TargetType="Button">
@@ -342,8 +456,15 @@ $xamlRaw = @'
                 <TextBox x:Name="PlayerNameBox" Style="{StaticResource HudTextBox}" Margin="0,0,0,4"/>
                 <TextBlock Text="Used in voice tests &amp; warmup alerts (e.g. 'Louis' is spoken as 'Louie')." Foreground="#9BA8C2" FontSize="9.5" Margin="0,0,0,12"/>
 
-                <TextBlock Text="INSTALL FOLDER" Foreground="#9BA8C2" FontSize="10" Margin="0,0,0,4"/>
-                <TextBox x:Name="InstallDirBox" Style="{StaticResource HudTextBox}" Margin="0,0,0,10"/>
+                <TextBlock Text="INSTALL FOLDER (CLICK BROWSE TO CHANGE)" Foreground="#9BA8C2" FontSize="10" Margin="0,0,0,4"/>
+                <Grid Margin="0,0,0,10">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBox x:Name="InstallDirBox" Grid.Column="0" Style="{StaticResource HudTextBox}" Margin="0,0,8,0"/>
+                  <Button x:Name="BrowseDirBtn" Grid.Column="1" Content="BROWSE..." Style="{StaticResource GhostBtn}" Padding="12,6" FontSize="10.5"/>
+                </Grid>
               </StackPanel>
 
               <!-- Right: Startup & Plain-English Summary -->
@@ -499,6 +620,37 @@ if ($logoBmp) {
 (Find-El 'DoneCloseBtn').Add_Click({ $window.Close() })
 (Find-El 'TjxBadge').Add_MouseLeftButtonUp({ Start-Process $ProjectGitHub })
 (Find-El 'FooterGh').Add_MouseLeftButtonUp({ Start-Process $ProjectGitHub })
+
+function Update-DirTelemetry([string]$dirPath) {
+    if (-not $dirPath -or -not $dirPath.Trim()) { return }
+    $cleanDir = $dirPath.Trim().TrimEnd('\')
+    $drv = try { [IO.Path]::GetPathRoot($cleanDir) } catch { $drive }
+    $gb = try { [Math]::Floor((New-Object IO.DriveInfo $drv).AvailableFreeSpace / 1GB) } catch { 0 }
+    $ex = Test-Path -LiteralPath (Join-Path $cleanDir 'server\kafka_server.py')
+    (Find-El 'ModeBadge').Text = if ($ex) { 'UPGRADE EXISTING INSTALL' } else { 'FRESH INSTALL' }
+    (Find-El 'DiskLabel').Text = "DISK $drv : $gb GB FREE  //  TARGET USER: $(Get-PlayingUser)"
+}
+
+(Find-El 'BrowseDirBtn').Add_Click({
+    $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dlg.Description = 'Choose where to install True Kafka TTS'
+    $dlg.ShowNewFolderButton = $true
+    $cur = (Find-El 'InstallDirBox').Text.Trim()
+    if ($cur -and (Test-Path -LiteralPath $cur)) {
+        $dlg.SelectedPath = $cur
+    } else {
+        $parent = try { Split-Path $cur -Parent } catch { $env:ProgramFiles }
+        if ($parent -and (Test-Path -LiteralPath $parent)) { $dlg.SelectedPath = $parent }
+    }
+    if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK -and $dlg.SelectedPath) {
+        $picked = $dlg.SelectedPath.TrimEnd('\')
+        if ((Split-Path $picked -Leaf) -ine 'KafkaTTS') { $picked = Join-Path $picked 'KafkaTTS' }
+        (Find-El 'InstallDirBox').Text = $picked
+        Update-DirTelemetry $picked
+    }
+    $dlg.Dispose()
+})
+(Find-El 'InstallDirBox').Add_LostFocus({ Update-DirTelemetry (Find-El 'InstallDirBox').Text })
 
 (Find-El 'GuidePreviewBtn').Add_Click({
     $g = Join-Path $PSScriptRoot 'tutorial.html'

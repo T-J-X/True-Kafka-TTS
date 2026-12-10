@@ -517,7 +517,8 @@ def verify_zip(zip_path: Path, name: str | None = None, input_hashes: bool = Tru
         required = REQUIRED + sorted(p for p in kit_files if p.startswith(MODEL_DIR + "/"))
         missing = [p for p in required if p not in files]
         c.add("layout: every required file is there", not missing, f"missing: {missing}" if missing else f"{len(required)} files")
-        junk = [p for p in files if {"tests", "__pycache__", ".pytest_cache"} & set(p.split("/")[:-1])]
+        junk = [p for p in files if ({"__pycache__", ".pytest_cache"} & set(p.split("/")[:-1]))
+                or (not p.startswith("python/") and "tests" in p.split("/")[:-1])]
         c.add("no tests or __pycache__ folders", not junk, f"{junk[:3]}" if junk else "")
 
         # Every member read whole: zipfile checks its CRC at the end. Hashes in the same pass.

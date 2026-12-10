@@ -90,32 +90,65 @@ $xamlRaw = @'
       <Setter Property="Background">
         <Setter.Value>
           <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#C82E86" Offset="0"/>
-            <GradientStop Color="#9E246A" Offset="1"/>
+            <GradientStop Color="#EC45A6" Offset="0"/>
+            <GradientStop Color="#C82E86" Offset="0.52"/>
+            <GradientStop Color="#891D62" Offset="1"/>
           </LinearGradientBrush>
         </Setter.Value>
       </Setter>
       <Setter Property="Foreground" Value="#F2F5F9"/>
-      <Setter Property="FontWeight" Value="Bold"/>
-      <Setter Property="FontSize" Value="11.5"/>
-      <Setter Property="Padding" Value="16,9"/>
-      <Setter Property="BorderBrush" Value="#55F2F5F9"/>
-      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
+      <Setter Property="FontWeight" Value="ExtraBold"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Padding" Value="18,9"/>
+      <Setter Property="BorderThickness" Value="1.2"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="BorderBrush">
+        <Setter.Value>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#AA3EE6FF" Offset="0"/>
+            <GradientStop Color="#AAFFFFFF" Offset="0.5"/>
+            <GradientStop Color="#CCFF70C6" Offset="1"/>
+          </LinearGradientBrush>
+        </Setter.Value>
+      </Setter>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" SnapsToDevicePixels="True">
+              <Border.Effect>
+                <DropShadowEffect x:Name="glow" Color="#C82E86" BlurRadius="16" ShadowDepth="0" Opacity="0.56"/>
+              </Border.Effect>
+              <Border.RenderTransform>
+                <TranslateTransform x:Name="tx" Y="0"/>
+              </Border.RenderTransform>
+              <Grid>
+                <Border Height="1" VerticalAlignment="Top" Margin="8,1,8,0" Background="#66FFFFFF" CornerRadius="1" IsHitTestVisible="False"/>
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+              </Grid>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#E246A0"/>
+                <Setter TargetName="bd" Property="Background">
+                  <Setter.Value>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                      <GradientStop Color="#FF5CBE" Offset="0"/>
+                      <GradientStop Color="#E2399A" Offset="0.55"/>
+                      <GradientStop Color="#A82479" Offset="1"/>
+                    </LinearGradientBrush>
+                  </Setter.Value>
+                </Setter>
                 <Setter TargetName="bd" Property="BorderBrush" Value="#3EE6FF"/>
+                <Setter TargetName="glow" Property="Color" Value="#3EE6FF"/>
+                <Setter TargetName="glow" Property="BlurRadius" Value="20"/>
+                <Setter TargetName="glow" Property="Opacity" Value="0.76"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="tx" Property="Y" Value="1"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="bd" Property="Opacity" Value="0.45"/>
+                <Setter TargetName="bd" Property="Opacity" Value="0.42"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -124,28 +157,58 @@ $xamlRaw = @'
     </Style>
 
     <Style x:Key="GhostBtn" TargetType="Button">
-      <Setter Property="Background" Value="#253047"/>
+      <Setter Property="Background">
+        <Setter.Value>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#2B3856" Offset="0"/>
+            <GradientStop Color="#192236" Offset="1"/>
+          </LinearGradientBrush>
+        </Setter.Value>
+      </Setter>
       <Setter Property="Foreground" Value="#3EE6FF"/>
+      <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
       <Setter Property="FontWeight" Value="Bold"/>
       <Setter Property="FontSize" Value="11"/>
-      <Setter Property="Padding" Value="13,8"/>
-      <Setter Property="BorderBrush" Value="#553EE6FF"/>
-      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="14,8"/>
+      <Setter Property="BorderBrush" Value="#663EE6FF"/>
+      <Setter Property="BorderThickness" Value="1.1"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" SnapsToDevicePixels="True">
+              <Border.Effect>
+                <DropShadowEffect x:Name="glow" Color="#3EE6FF" BlurRadius="10" ShadowDepth="0" Opacity="0.16"/>
+              </Border.Effect>
+              <Border.RenderTransform>
+                <TranslateTransform x:Name="tx" Y="0"/>
+              </Border.RenderTransform>
+              <Grid>
+                <Border Height="1" VerticalAlignment="Top" Margin="8,1,8,0" Background="#30F2F5F9" CornerRadius="1" IsHitTestVisible="False"/>
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+              </Grid>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#2E3C59"/>
+                <Setter TargetName="bd" Property="Background">
+                  <Setter.Value>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                      <GradientStop Color="#35466B" Offset="0"/>
+                      <GradientStop Color="#212D47" Offset="1"/>
+                    </LinearGradientBrush>
+                  </Setter.Value>
+                </Setter>
                 <Setter TargetName="bd" Property="BorderBrush" Value="#3EE6FF"/>
+                <Setter Property="Foreground" Value="#F2F5F9"/>
+                <Setter TargetName="glow" Property="BlurRadius" Value="18"/>
+                <Setter TargetName="glow" Property="Opacity" Value="0.52"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="tx" Property="Y" Value="1"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="bd" Property="Opacity" Value="0.45"/>
+                <Setter TargetName="bd" Property="Opacity" Value="0.42"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -180,10 +243,61 @@ $xamlRaw = @'
       </Setter>
     </Style>
 
-    <Style x:Key="RustBtn" TargetType="Button" BasedOn="{StaticResource GhostBtn}">
-      <Setter Property="Background" Value="#9B5334"/>
+    <Style x:Key="RustBtn" TargetType="Button">
+      <Setter Property="Background">
+        <Setter.Value>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#C2663F" Offset="0"/>
+            <GradientStop Color="#8C4225" Offset="0.58"/>
+            <GradientStop Color="#692F19" Offset="1"/>
+          </LinearGradientBrush>
+        </Setter.Value>
+      </Setter>
       <Setter Property="Foreground" Value="#F2F5F9"/>
-      <Setter Property="BorderBrush" Value="#66F4B99D"/>
+      <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="Padding" Value="14,8"/>
+      <Setter Property="BorderBrush" Value="#99F4B99D"/>
+      <Setter Property="BorderThickness" Value="1.1"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" SnapsToDevicePixels="True">
+              <Border.Effect>
+                <DropShadowEffect x:Name="glow" Color="#C2663F" BlurRadius="12" ShadowDepth="0" Opacity="0.30"/>
+              </Border.Effect>
+              <Border.RenderTransform>
+                <TranslateTransform x:Name="tx" Y="0"/>
+              </Border.RenderTransform>
+              <Grid>
+                <Border Height="1" VerticalAlignment="Top" Margin="8,1,8,0" Background="#55FFD8C2" CornerRadius="1" IsHitTestVisible="False"/>
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background">
+                  <Setter.Value>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                      <GradientStop Color="#D9784E" Offset="0"/>
+                      <GradientStop Color="#A85230" Offset="1"/>
+                    </LinearGradientBrush>
+                  </Setter.Value>
+                </Setter>
+                <Setter TargetName="bd" Property="BorderBrush" Value="#FFD8C2"/>
+                <Setter TargetName="glow" Property="BlurRadius" Value="18"/>
+                <Setter TargetName="glow" Property="Opacity" Value="0.62"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="tx" Property="Y" Value="1"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
 
     <Style x:Key="TabBtn" TargetType="Button">
