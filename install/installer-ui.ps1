@@ -1,9 +1,11 @@
 <#
 .SYNOPSIS
-  True Kafka TTS by TJX - Graphical Installer (WPF).
-  Matches tutorial.html's Deep Storm Slate / Electric Magenta / Neon Cyan / Industrial Rust HUD,
-  runs install.ps1 -Yes cleanly in the background with live 7-step progress and terminal telemetry,
-  and finishes with an interactive launchpad.
+  True Kafka TTS by TJX - Graphical Installer (Windows 11 Full-Bleed 2027 Glassy Anime WPF).
+  Matches helper-ui.ps1, download-ui.ps1, and tutorial.html with a full 16:9 uncropped
+  Kafka backdrop, animated glowing Electric Blue & Neon Purple orbital rings, signature
+  bottom-right frosted-glass BY TJX lockup with multi-slice VHS chromatic glitching,
+  auto-detected WoW & Spoken Players Addon guidance, liquid-glass capsule buttons, and
+  live 7-step background install streaming.
 #>
 [CmdletBinding()]
 param(
@@ -31,84 +33,174 @@ public static extern int SetCurrentProcessExplicitAppUserModelID(string AppID);
 
 $Kit = Split-Path $PSScriptRoot -Parent
 $Assets = Join-Path $PSScriptRoot 'assets'
-$HeroPath = Join-Path $Assets 'kafka_hero.png'
+$HeroPath = Join-Path $Assets 'kafka_install_hero.jpg'
+if (-not (Test-Path -LiteralPath $HeroPath)) { $HeroPath = Join-Path $Assets 'kafka_hero.png' }
 $LogoPath = Join-Path $Assets 'tjx_logo.png'
 $AvatarPath = Join-Path $Assets 'kafka_avatar.png'
 $FontsDir = Join-Path $Assets 'fonts'
 $FontUri = if (Test-Path -LiteralPath $FontsDir) { (New-Object Uri(($FontsDir.TrimEnd('\') + '\'))).AbsoluteUri } else { '' }
-$DisplayFontSpec = if ($FontUri) { "$FontUri#Exo 2, Exo 2, Segoe UI" } else { 'Exo 2, Segoe UI' }
+$DisplayFontSpec = if ($FontUri) { "$FontUri#Exo 2, Exo 2, Segoe UI Variable Display, Segoe UI" } else { 'Exo 2, Segoe UI Variable Display, Segoe UI' }
 $MonoFontSpec    = if ($FontUri) { "$FontUri#JetBrains Mono, JetBrains Mono, Cascadia Code, Consolas" } else { 'JetBrains Mono, Cascadia Code, Consolas' }
 
-# Pre-flight hardware telemetry (fast, read-only)
+# Pre-flight hardware + WoW Spoken Players addon telemetry (fast, read-only)
 $gpus = @(Get-NvidiaGpus)
 $gpuText = if ($gpus.Count -gt 0) {
     $f = @($gpus[0].Split(',') | ForEach-Object { $_.Trim() })
     $mib = 0.0
     if ($f.Count -ge 3 -and [double]::TryParse($f[2], [ref]$mib) -and $mib -gt 0) {
-        "$($f[0]) ($([Math]::Round($mib / 1024, 1)) GB VRAM, driver $($f[1]))"
+        "$($f[0]) ($([Math]::Round($mib / 1024, 1)) GB VRAM)"
     } else { $gpus[0] }
-} else { 'No NVIDIA GPU detected (requires RTX 20-series or newer)' }
+} else { 'No NVIDIA GPU detected (requires RTX 20-series+)' }
 
 $drive = [IO.Path]::GetPathRoot($InstallDir)
 $freeGB = try { [Math]::Floor((New-Object IO.DriveInfo $drive).AvailableFreeSpace / 1GB) } catch { 0 }
 $existingInstall = Test-Path (Join-Path $InstallDir 'server\kafka_server.py')
-$existingVenv = Test-Path (Join-Path $InstallDir 'venv\Scripts\python.exe')
 $hasOfflineKit = Test-Path (Join-Path $Kit 'wheels\torch-*.whl')
-$savedPlayer = Get-RegValue $SettingsKey 'PlayerName'
+$savedPlayer = Get-RegValue 'HKCU:\SOFTWARE\KafkaTTS' 'PlayerName'
+if (-not $savedPlayer) { $savedPlayer = Get-RegValue $SettingsKey 'PlayerName' }
 if ($savedPlayer -and -not $PSBoundParameters.ContainsKey('PlayerName')) { $PlayerName = "$savedPlayer" }
-$modeText = if ($existingInstall) { 'UPGRADE EXISTING INSTALL' } else { 'FRESH INSTALL' }
-$sourceText = if ($hasOfflineKit) { 'ALL-IN-ONE OFFLINE KIT (NOTHING EXTRA DOWNLOADED)' } else { 'AUTO-SETUP (DOWNLOADS MODEL & RUNTIME AUTOMATICALLY IF NEEDED)' }
+$modeText = if ($existingInstall) { 'UPGRADE READY' } else { 'FRESH INSTALL' }
+$sourceText = if ($hasOfflineKit) { 'Offline Kit Ready' } else { 'Auto-Download Mode' }
+
+function Find-WowAddonStatus {
+    $wowRoots = New-Object System.Collections.Generic.List[string]
+    foreach ($rk in @('HKLM:\SOFTWARE\WOW6432Node\Blizzard Entertainment\World of Warcraft', 'HKLM:\SOFTWARE\Blizzard Entertainment\World of Warcraft')) {
+        try {
+            $p = Get-RegValue $rk 'InstallPath'
+            if ($p -and (Test-Path -LiteralPath $p)) {
+                $norm = ("$p").TrimEnd('\')
+                if ((Split-Path $norm -Leaf) -match '^_.*_$') { $norm = Split-Path $norm -Parent }
+                if (-not $wowRoots.Contains($norm)) { [void]$wowRoots.Add($norm) }
+            }
+        } catch { }
+    }
+    foreach ($drv in @('C:', 'D:', 'E:', 'F:')) {
+        foreach ($rel in @('Program Files (x86)\World of Warcraft', 'Program Files\World of Warcraft', 'World of Warcraft', 'Games\World of Warcraft', 'Battle.net\World of Warcraft')) {
+            $cand = Join-Path $drv $rel
+            if ((Test-Path -LiteralPath $cand) -and (-not $wowRoots.Contains($cand))) { [void]$wowRoots.Add($cand) }
+        }
+    }
+    $wowFl = @(); $addFl = @()
+    foreach ($r in $wowRoots) {
+        foreach ($fl in @('_retail_', '_classic_', '_classic_era_', '_cata_', '_anniversary_')) {
+            $d = Join-Path $r $fl
+            if (-not (Test-Path -LiteralPath $d)) { continue }
+            $lbl = $fl.Trim('_'); if ($wowFl -notcontains $lbl) { $wowFl += $lbl }
+            $ad = Join-Path $d 'Interface\AddOns'
+            if (Test-Path -LiteralPath $ad) {
+                $hit = Get-ChildItem -LiteralPath $ad -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Spoken.*Player|SpokenPlayers' } | Select-Object -First 1
+                if ($hit -and ($addFl -notcontains $lbl)) { $addFl += $lbl }
+            }
+        }
+    }
+    if ($addFl.Count -gt 0) {
+        return "Spoken Players addon already installed ($($addFl -join ', ')) - right next to WoW! Re-run this installer after any Voicepack update."
+    } elseif ($wowFl.Count -gt 0) {
+        return "WoW ($($wowFl -join ', ')) detected - install Spoken Players from CurseForge (Voicepack first if used), then restart WoW."
+    }
+    return "Works with WoW Spoken Players - Chat TTS (if you use the Voicepack, install it first; re-run this after Voicepack updates)."
+}
+$wowAddonHint = Find-WowAddonStatus
 
 $xamlRaw = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="True Kafka TTS by TJX // Installer"
-        Width="940" Height="765"
+        Width="1224" Height="700"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
-        ResizeMode="NoResize"
+        ResizeMode="CanMinimize"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        RenderOptions.BitmapScalingMode="HighQuality"
         FontFamily="__MONO_FONT__">
   <Window.Resources>
     <FontFamily x:Key="DisplayFont">__DISPLAY_FONT__</FontFamily>
     <FontFamily x:Key="MonoFont">__MONO_FONT__</FontFamily>
-    <Style x:Key="PrimaryBtn" TargetType="Button">
+
+    <!-- Custom Slim Frosted ScrollBar -->
+    <Style x:Key="DarkScrollThumb" TargetType="Thumb">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Thumb">
+            <Border x:Name="thumbBd" Background="#558BA8E0" CornerRadius="3" Margin="2,1"/>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="thumbBd" Property="Background" Value="#AA3EE6FF"/>
+              </Trigger>
+              <Trigger Property="IsDragging" Value="True">
+                <Setter TargetName="thumbBd" Property="Background" Value="#3EE6FF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="ScrollTrackBtn" TargetType="RepeatButton">
+      <Setter Property="OverridesDefaultStyle" Value="True"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="IsTabStop" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RepeatButton"><Rectangle Fill="Transparent"/></ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="8"/>
+      <Setter Property="MinWidth" Value="8"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Grid Background="Transparent" Margin="0,4">
+              <Track x:Name="PART_Track" IsDirectionReversed="True">
+                <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource ScrollTrackBtn}" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
+                <Track.Thumb><Thumb Style="{StaticResource DarkScrollThumb}" MinHeight="28"/></Track.Thumb>
+                <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource ScrollTrackBtn}" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Luminous Neon-Glass Primary Pill CTA (Magenta -> Violet -> Electric Blue) -->
+    <Style x:Key="LuminousPrimaryPill" TargetType="Button">
       <Setter Property="Background">
         <Setter.Value>
           <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#EC45A6" Offset="0"/>
-            <GradientStop Color="#C82E86" Offset="0.52"/>
-            <GradientStop Color="#891D62" Offset="1"/>
+            <GradientStop Color="#E03B9D" Offset="0"/>
+            <GradientStop Color="#9A3CF5" Offset="0.55"/>
+            <GradientStop Color="#2B9BFF" Offset="1"/>
           </LinearGradientBrush>
         </Setter.Value>
       </Setter>
-      <Setter Property="Foreground" Value="#F2F5F9"/>
+      <Setter Property="Foreground" Value="#F8FAFC"/>
       <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
       <Setter Property="FontWeight" Value="ExtraBold"/>
       <Setter Property="FontSize" Value="12.5"/>
-      <Setter Property="Padding" Value="20,10"/>
-      <Setter Property="BorderThickness" Value="1.2"/>
+      <Setter Property="Padding" Value="22,10"/>
+      <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="BorderBrush">
-        <Setter.Value>
-          <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#AA3EE6FF" Offset="0"/>
-            <GradientStop Color="#AAFFFFFF" Offset="0.5"/>
-            <GradientStop Color="#CCFF70C6" Offset="1"/>
-          </LinearGradientBrush>
-        </Setter.Value>
-      </Setter>
+      <Setter Property="BorderBrush" Value="#AAFFFFFF"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" SnapsToDevicePixels="True">
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="19"
+                    RenderTransformOrigin="0.5,0.5" SnapsToDevicePixels="True">
               <Border.Effect>
-                <DropShadowEffect Color="#C82E86" BlurRadius="18" ShadowDepth="0" Opacity="0.58"/>
+                <DropShadowEffect Color="#9A3CF5" BlurRadius="18" ShadowDepth="2" Direction="270" Opacity="0.60"/>
               </Border.Effect>
               <Grid>
-                <Border Height="1" VerticalAlignment="Top" Margin="8,1,8,0" Background="#66FFFFFF" CornerRadius="1" IsHitTestVisible="False"/>
+                <Border Height="1" VerticalAlignment="Top" Margin="14,1,14,0" Background="#77FFFFFF" CornerRadius="1" IsHitTestVisible="False"/>
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
               </Grid>
             </Border>
@@ -117,28 +209,23 @@ $xamlRaw = @'
                 <Setter TargetName="bd" Property="Background">
                   <Setter.Value>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                      <GradientStop Color="#FF5CBE" Offset="0"/>
-                      <GradientStop Color="#E2399A" Offset="0.55"/>
-                      <GradientStop Color="#A82479" Offset="1"/>
+                      <GradientStop Color="#F252B1" Offset="0"/>
+                      <GradientStop Color="#B159FF" Offset="0.52"/>
+                      <GradientStop Color="#47C2FF" Offset="1"/>
                     </LinearGradientBrush>
                   </Setter.Value>
                 </Setter>
                 <Setter TargetName="bd" Property="BorderBrush" Value="#3EE6FF"/>
                 <Setter TargetName="bd" Property="Effect">
                   <Setter.Value>
-                    <DropShadowEffect Color="#3EE6FF" BlurRadius="22" ShadowDepth="0" Opacity="0.78"/>
+                    <DropShadowEffect Color="#3EE6FF" BlurRadius="22" ShadowDepth="0" Opacity="0.72"/>
                   </Setter.Value>
                 </Setter>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
                 <Setter TargetName="bd" Property="RenderTransform">
-                  <Setter.Value>
-                    <TranslateTransform Y="1"/>
-                  </Setter.Value>
+                  <Setter.Value><ScaleTransform ScaleX="0.965" ScaleY="0.965"/></Setter.Value>
                 </Setter>
-              </Trigger>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="bd" Property="Opacity" Value="0.42"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -146,123 +233,40 @@ $xamlRaw = @'
       </Setter>
     </Style>
 
-    <Style x:Key="GhostBtn" TargetType="Button">
-      <Setter Property="Background">
-        <Setter.Value>
-          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#2B3856" Offset="0"/>
-            <GradientStop Color="#192236" Offset="1"/>
-          </LinearGradientBrush>
-        </Setter.Value>
-      </Setter>
-      <Setter Property="Foreground" Value="#3EE6FF"/>
-      <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
-      <Setter Property="FontWeight" Value="Bold"/>
-      <Setter Property="FontSize" Value="11.5"/>
-      <Setter Property="Padding" Value="15,9"/>
-      <Setter Property="BorderBrush" Value="#663EE6FF"/>
-      <Setter Property="BorderThickness" Value="1.1"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" SnapsToDevicePixels="True">
-              <Border.Effect>
-                <DropShadowEffect Color="#3EE6FF" BlurRadius="10" ShadowDepth="0" Opacity="0.16"/>
-              </Border.Effect>
-              <Grid>
-                <Border Height="1" VerticalAlignment="Top" Margin="8,1,8,0" Background="#30F2F5F9" CornerRadius="1" IsHitTestVisible="False"/>
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
-              </Grid>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background">
-                  <Setter.Value>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                      <GradientStop Color="#35466B" Offset="0"/>
-                      <GradientStop Color="#212D47" Offset="1"/>
-                    </LinearGradientBrush>
-                  </Setter.Value>
-                </Setter>
-                <Setter TargetName="bd" Property="BorderBrush" Value="#3EE6FF"/>
-                <Setter Property="Foreground" Value="#F2F5F9"/>
-                <Setter TargetName="bd" Property="Effect">
-                  <Setter.Value>
-                    <DropShadowEffect Color="#3EE6FF" BlurRadius="18" ShadowDepth="0" Opacity="0.52"/>
-                  </Setter.Value>
-                </Setter>
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="bd" Property="RenderTransform">
-                  <Setter.Value>
-                    <TranslateTransform Y="1"/>
-                  </Setter.Value>
-                </Setter>
-              </Trigger>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="bd" Property="Opacity" Value="0.42"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <Style x:Key="RustBtn" TargetType="Button">
-      <Setter Property="Background">
-        <Setter.Value>
-          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#C2663F" Offset="0"/>
-            <GradientStop Color="#8C4225" Offset="0.58"/>
-            <GradientStop Color="#692F19" Offset="1"/>
-          </LinearGradientBrush>
-        </Setter.Value>
-      </Setter>
-      <Setter Property="Foreground" Value="#F2F5F9"/>
+    <!-- Frosted Smoked-Glass Pill Button -->
+    <Style x:Key="GlassPillBtn" TargetType="Button">
+      <Setter Property="Background" Value="#78141C30"/>
+      <Setter Property="Foreground" Value="#E8F0FC"/>
       <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
       <Setter Property="FontWeight" Value="Bold"/>
       <Setter Property="FontSize" Value="11.5"/>
       <Setter Property="Padding" Value="16,9"/>
-      <Setter Property="BorderBrush" Value="#99F4B99D"/>
-      <Setter Property="BorderThickness" Value="1.1"/>
+      <Setter Property="BorderBrush" Value="#34FFFFFF"/>
+      <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" SnapsToDevicePixels="True">
-              <Border.Effect>
-                <DropShadowEffect Color="#C2663F" BlurRadius="12" ShadowDepth="0" Opacity="0.30"/>
-              </Border.Effect>
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="18"
+                    RenderTransformOrigin="0.5,0.5" SnapsToDevicePixels="True">
               <Grid>
-                <Border Height="1" VerticalAlignment="Top" Margin="8,1,8,0" Background="#55FFD8C2" CornerRadius="1" IsHitTestVisible="False"/>
+                <Border Height="1" VerticalAlignment="Top" Margin="12,1,12,0" Background="#28FFFFFF" CornerRadius="1" IsHitTestVisible="False"/>
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
               </Grid>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background">
-                  <Setter.Value>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                      <GradientStop Color="#D9784E" Offset="0"/>
-                      <GradientStop Color="#A85230" Offset="1"/>
-                    </LinearGradientBrush>
-                  </Setter.Value>
-                </Setter>
-                <Setter TargetName="bd" Property="BorderBrush" Value="#FFD8C2"/>
+                <Setter TargetName="bd" Property="Background" Value="#A81E2B4A"/>
+                <Setter TargetName="bd" Property="BorderBrush" Value="#AA3EE6FF"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
                 <Setter TargetName="bd" Property="Effect">
-                  <Setter.Value>
-                    <DropShadowEffect Color="#C2663F" BlurRadius="18" ShadowDepth="0" Opacity="0.62"/>
-                  </Setter.Value>
+                  <Setter.Value><DropShadowEffect Color="#3EE6FF" BlurRadius="14" ShadowDepth="0" Opacity="0.38"/></Setter.Value>
                 </Setter>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
                 <Setter TargetName="bd" Property="RenderTransform">
-                  <Setter.Value>
-                    <TranslateTransform Y="1"/>
-                  </Setter.Value>
+                  <Setter.Value><ScaleTransform ScaleX="0.97" ScaleY="0.97"/></Setter.Value>
                 </Setter>
               </Trigger>
             </ControlTemplate.Triggers>
@@ -271,25 +275,35 @@ $xamlRaw = @'
       </Setter>
     </Style>
 
-    <Style x:Key="WinCtrlBtn" TargetType="Button">
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="Foreground" Value="#9BA8C2"/>
-      <Setter Property="FontSize" Value="13"/>
-      <Setter Property="FontWeight" Value="Bold"/>
-      <Setter Property="Width" Value="32"/>
-      <Setter Property="Height" Value="26"/>
-      <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="Cursor" Value="Hand"/>
+    <!-- Frosted Glass Input Capsule -->
+    <Style x:Key="GlassInputBox" TargetType="TextBox">
+      <Setter Property="Background" Value="#9E090E1C"/>
+      <Setter Property="Foreground" Value="#F4F7FC"/>
+      <Setter Property="CaretBrush" Value="#3EE6FF"/>
+      <Setter Property="SelectionBrush" Value="#889B4DFF"/>
+      <Setter Property="BorderBrush" Value="#34FFFFFF"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="13,8"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="Template">
         <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="5">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          <ControlTemplate TargetType="TextBox">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="13"
+                    Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+              <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Margin="0"
+                            HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#33C82E86"/>
-                <Setter Property="Foreground" Value="#F2F5F9"/>
+                <Setter TargetName="bd" Property="BorderBrush" Value="#773EE6FF"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="#3EE6FF"/>
+                <Setter TargetName="bd" Property="Effect">
+                  <Setter.Value><DropShadowEffect Color="#3EE6FF" BlurRadius="12" ShadowDepth="0" Opacity="0.35"/></Setter.Value>
+                </Setter>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -297,304 +311,415 @@ $xamlRaw = @'
       </Setter>
     </Style>
 
-    <Style x:Key="HudTextBox" TargetType="TextBox">
-      <Setter Property="Background" Value="#121826"/>
-      <Setter Property="Foreground" Value="#F2F5F9"/>
-      <Setter Property="CaretBrush" Value="#3EE6FF"/>
-      <Setter Property="BorderBrush" Value="#3A4A6B"/>
+    <!-- Translucent Floating Window Controls -->
+    <Style x:Key="WinCtrlBtn" TargetType="Button">
+      <Setter Property="Background" Value="#550C111D"/>
+      <Setter Property="Foreground" Value="#D6E0F2"/>
+      <Setter Property="Width" Value="32"/>
+      <Setter Property="Height" Value="28"/>
+      <Setter Property="BorderBrush" Value="#26FFFFFF"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Padding" Value="9,6"/>
-      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#AA1E2A44"/>
+                <Setter TargetName="bd" Property="BorderBrush" Value="#AA3EE6FF"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="WinCloseBtn" TargetType="Button" BasedOn="{StaticResource WinCtrlBtn}">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#E03850"/>
+                <Setter TargetName="bd" Property="BorderBrush" Value="#FF8599"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
   </Window.Resources>
 
-  <!-- Outer frame with Storm Slate + Cyan/Magenta drop shadow -->
-  <Border CornerRadius="16" Background="#141A28" BorderBrush="#443EE6FF" BorderThickness="1.2" Margin="10">
+  <!-- Outer Full-Bleed 16:9 Cinematic Storm Glass Shell (1200x676 inner matches kafka_hero.png 1:1) -->
+  <Border CornerRadius="20" Background="#0C111D" BorderBrush="#483EE6FF" BorderThickness="1.1" Margin="12">
     <Border.Effect>
-      <DropShadowEffect Color="#000000" BlurRadius="28" ShadowDepth="6" Opacity="0.72"/>
+      <DropShadowEffect Color="#000000" BlurRadius="28" ShadowDepth="6" Direction="270" Opacity="0.78"/>
     </Border.Effect>
 
-    <Grid>
-      <Grid.RowDefinitions>
-        <RowDefinition Height="315"/>
-        <RowDefinition Height="*"/>
-        <RowDefinition Height="50"/>
-      </Grid.RowDefinitions>
+    <Border CornerRadius="19" ClipToBounds="True">
+      <Grid>
+        <!-- LAYER 0: FULL-BLEED BESPOKE KAFKA INSTALLER HERO + LEFT FROSTED BLUR LENS -->
+        <Image x:Name="HeroImage" Stretch="UniformToFill" HorizontalAlignment="Right" VerticalAlignment="Center"/>
 
-      <!-- ==================== ROW 0: CINEMATIC HERO ==================== -->
-      <Border Grid.Row="0" CornerRadius="15,15,0,0" ClipToBounds="True" Background="#121826">
-        <Grid>
-          <!-- Hero artwork aligned to TOP so 100% of Kafka's face, sunglasses, smirk & conduit pipe show cleanly -->
-          <Image x:Name="HeroImage" Stretch="UniformToFill" HorizontalAlignment="Right" VerticalAlignment="Top"/>
+        <Border HorizontalAlignment="Left" Width="676" Margin="12,12,0,12" CornerRadius="18" ClipToBounds="True" Opacity="0.78" IsHitTestVisible="False">
+          <Image x:Name="HeroBlurImage" Width="1200" Height="676" HorizontalAlignment="Left" VerticalAlignment="Center" Stretch="UniformToFill" Margin="-12,-12,0,0">
+            <Image.Effect><BlurEffect Radius="26" RenderingBias="Performance"/></Image.Effect>
+          </Image>
+        </Border>
 
-          <!-- Storm Slate directional scrim (keeps left HUD legible while leaving Kafka crisp & bright) -->
-          <Rectangle>
-            <Rectangle.Fill>
-              <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
-                <GradientStop Color="#CC121826" Offset="0.0"/>
-                <GradientStop Color="#77182033" Offset="0.44"/>
-                <GradientStop Color="#141E2638" Offset="0.68"/>
-                <GradientStop Color="#00121826" Offset="1.0"/>
+        <Rectangle IsHitTestVisible="False">
+          <Rectangle.Fill>
+            <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+              <GradientStop Color="#C20A1022" Offset="0.00"/>
+              <GradientStop Color="#AA0E162E" Offset="0.46"/>
+              <GradientStop Color="#54121B36" Offset="0.56"/>
+              <GradientStop Color="#000C111D" Offset="0.65"/>
+              <GradientStop Color="#000C111D" Offset="1.00"/>
+            </LinearGradientBrush>
+          </Rectangle.Fill>
+        </Rectangle>
+
+        <!-- LAYER 1: GLOWING BLUE & PURPLE ORBITAL ENERGY RINGS AROUND KAFKA -->
+        <Canvas IsHitTestVisible="False" HorizontalAlignment="Right" VerticalAlignment="Center" Width="560" Height="640" Margin="0,0,-10,0">
+          <Ellipse Canvas.Left="95" Canvas.Top="18" Width="455" Height="455"
+                   StrokeThickness="2.2" StrokeDashArray="24 8 6 10" Opacity="0.46" RenderTransformOrigin="0.5,0.5">
+            <Ellipse.Stroke>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#3EE6FF" Offset="0"/>
+                <GradientStop Color="#6378FF" Offset="0.42"/>
+                <GradientStop Color="#A855F7" Offset="0.75"/>
+                <GradientStop Color="#C82E86" Offset="1"/>
               </LinearGradientBrush>
-            </Rectangle.Fill>
-          </Rectangle>
-          <Rectangle>
-            <Rectangle.Fill>
-              <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
-                <GradientStop Color="#660D121D" Offset="0.0"/>
-                <GradientStop Color="#00121826" Offset="0.22"/>
-                <GradientStop Color="#BB141A28" Offset="1.0"/>
+            </Ellipse.Stroke>
+            <Ellipse.Effect><DropShadowEffect Color="#3EE6FF" BlurRadius="22" ShadowDepth="0" Opacity="0.85"/></Ellipse.Effect>
+            <Ellipse.RenderTransform><RotateTransform x:Name="StageOuterRot" Angle="0"/></Ellipse.RenderTransform>
+          </Ellipse>
+          <Ellipse Canvas.Left="138" Canvas.Top="61" Width="369" Height="369"
+                   StrokeThickness="1.8" StrokeDashArray="12 10 3 8" Opacity="0.42" RenderTransformOrigin="0.5,0.5">
+            <Ellipse.Stroke>
+              <LinearGradientBrush StartPoint="1,0" EndPoint="0,1">
+                <GradientStop Color="#B44CFF" Offset="0"/>
+                <GradientStop Color="#3EE6FF" Offset="0.55"/>
+                <GradientStop Color="#C82E86" Offset="1"/>
               </LinearGradientBrush>
-            </Rectangle.Fill>
-          </Rectangle>
+            </Ellipse.Stroke>
+            <Ellipse.Effect><DropShadowEffect Color="#A855F7" BlurRadius="20" ShadowDepth="0" Opacity="0.85"/></Ellipse.Effect>
+            <Ellipse.RenderTransform><RotateTransform x:Name="StageInnerRot" Angle="45"/></Ellipse.RenderTransform>
+          </Ellipse>
+        </Canvas>
 
-          <!-- Animated VHS tracking bar -->
-          <Rectangle x:Name="VhsTrackBar" Height="22" VerticalAlignment="Top" IsHitTestVisible="False" Opacity="0.18">
-            <Rectangle.Fill>
-              <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                <GradientStop Color="#003EE6FF" Offset="0"/>
-                <GradientStop Color="#AA3EE6FF" Offset="0.45"/>
-                <GradientStop Color="#CCC82E86" Offset="0.55"/>
-                <GradientStop Color="#00C82E86" Offset="1"/>
-              </LinearGradientBrush>
-            </Rectangle.Fill>
-            <Rectangle.RenderTransform>
-              <TranslateTransform x:Name="VhsTrackY" Y="-26"/>
-            </Rectangle.RenderTransform>
-          </Rectangle>
+        <!-- Sweeping storm-light beam -->
+        <Rectangle Height="14" VerticalAlignment="Top" IsHitTestVisible="False" Opacity="0.11">
+          <Rectangle.Fill>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+              <GradientStop Color="#003EE6FF" Offset="0"/>
+              <GradientStop Color="#AA3EE6FF" Offset="0.5"/>
+              <GradientStop Color="#AA9B4DFF" Offset="0.6"/>
+              <GradientStop Color="#00C82E86" Offset="1"/>
+            </LinearGradientBrush>
+          </Rectangle.Fill>
+          <Rectangle.RenderTransform><TranslateTransform x:Name="VhsTrackY" Y="-24"/></Rectangle.RenderTransform>
+        </Rectangle>
 
-          <!-- Top draggable VHS OSD titlebar -->
-          <Border x:Name="DragBar" VerticalAlignment="Top" Height="36" Background="#660D121D" Padding="16,0,10,0">
-            <Grid>
+        <!-- MINIMAL 2027 LIQUID-GLASS TOP BAR (Zero VCR/PLAY clutter!) -->
+        <Border x:Name="DragBar" VerticalAlignment="Top" Height="44" Background="Transparent" Padding="24,10,16,0">
+          <Grid>
+            <Border HorizontalAlignment="Left" VerticalAlignment="Center" Background="#5210182E" BorderBrush="#34FFFFFF" BorderThickness="1" CornerRadius="12" Padding="11,4">
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="&#x25B6;" Foreground="#3EE6FF" FontSize="11" FontWeight="Bold" Margin="0,0,7,0"/>
-                <TextBlock x:Name="OsdClock" Text="PLAY  SP // 24KHZ HI-FI  00:00:00" Foreground="#F2F5F9" FontSize="11" FontWeight="Bold"/>
-                <Border Background="#389B5334" BorderBrush="#AA9B5334" BorderThickness="1" CornerRadius="4" Padding="7,1" Margin="14,0,0,0">
-                  <TextBlock Text="CH-03 // SPOKEN PLAYERS" Foreground="#F4B99D" FontSize="10" FontWeight="Bold"/>
-                </Border>
+                <Ellipse Width="6" Height="6" Fill="#A855F7" Margin="0,0,8,0"/>
+                <TextBlock Text="INSTALLER  &#x00B7;  SPOKEN PLAYERS SAPI-5" Foreground="#D4E2FA" FontSize="9.5" FontWeight="Bold"/>
               </StackPanel>
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <Button x:Name="MinBtn" Content="&#x2014;" Style="{StaticResource WinCtrlBtn}" ToolTip="Minimize"/>
-                <Button x:Name="CloseBtn" Content="&#x2715;" Style="{StaticResource WinCtrlBtn}" ToolTip="Close"/>
-              </StackPanel>
-            </Grid>
-          </Border>
-
-          <!-- HUD bracketed title card (mid-left) -->
-          <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="22,0,0,18"
-                  Background="#AA141A28" BorderBrush="#443EE6FF" BorderThickness="1" CornerRadius="10" Padding="18,12">
-            <StackPanel>
-              <TextBlock Text="POWERED BY QWEN 1.7B TTS // CUSTOM RUST SAPI-5 BRIDGE" Foreground="#3EE6FF" FontSize="10" FontWeight="Bold"/>
-              <TextBlock x:Name="HeroTitle" Text="TRUE KAFKA TTS" Foreground="#F2F5F9"
-                         FontFamily="{StaticResource DisplayFont}" FontSize="30" FontWeight="ExtraBold" Margin="0,2,0,4"/>
-              <Border Height="2" Margin="0,0,0,6">
-                <Border.Background>
-                  <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                    <GradientStop Color="#C82E86" Offset="0"/>
-                    <GradientStop Color="#3EE6FF" Offset="0.7"/>
-                    <GradientStop Color="#003EE6FF" Offset="1"/>
-                  </LinearGradientBrush>
-                </Border.Background>
-              </Border>
-              <TextBlock Text="WOW ADDON: SPOKEN PLAYERS CHAT TTS  &#x00B7;  PIPER CPU FALLBACK  &#x00B7;  PC-SIGNED" Foreground="#CBD5E7" FontSize="10.5"/>
+            </Border>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+              <Button x:Name="MinBtn" Style="{StaticResource WinCtrlBtn}" ToolTip="Minimize" Margin="0,0,6,0">
+                <Path Width="10" Height="2" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M0,0 H10 V1.5 H0 Z"/>
+              </Button>
+              <Button x:Name="CloseBtn" Style="{StaticResource WinCloseBtn}" ToolTip="Close">
+                <Path Width="10" Height="10" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" Data="M1,1 L9,9 M9,1 L1,9"/>
+              </Button>
             </StackPanel>
-          </Border>
+          </Grid>
+        </Border>
 
-          <!-- Floating Animated Chromatic BY TJX Chrome Logo (matches tutorial.html) -->
-          <StackPanel x:Name="TjxBadge" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                      Margin="0,0,22,14" Cursor="Hand" ToolTip="Open https://github.com/T-J-X/True-Kafka-TTS" Background="Transparent">
-            <TextBlock Text="BY" Foreground="#F2F5F9" FontFamily="{StaticResource DisplayFont}" FontSize="12" FontWeight="ExtraBold"
-                       VerticalAlignment="Center" Margin="0,0,8,0">
-              <TextBlock.Effect><DropShadowEffect Color="#000000" BlurRadius="8" ShadowDepth="0" Opacity="0.95"/></TextBlock.Effect>
-            </TextBlock>
-            <Grid Width="168" Height="72">
-              <Image x:Name="LogoCyan" Stretch="Uniform" Opacity="0" RenderOptions.BitmapScalingMode="HighQuality">
-                <Image.RenderTransform><TranslateTransform x:Name="LogoCyanTx" X="-5" Y="-1"/></Image.RenderTransform>
+        <!-- LEFT FROSTED GLASS INSTALLER STUDIO (648px wide, leaving Kafka 100% open on right) -->
+        <Grid HorizontalAlignment="Left" Width="648" Margin="24,44,0,16">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+
+          <!-- HEADER: GLOWING BLUE-PURPLE AVATAR RINGS + TITLE -->
+          <Grid Grid.Row="0" Margin="0,4,0,14">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid Grid.Column="0" Width="96" Height="96" Margin="0,0,16,0" VerticalAlignment="Center">
+              <Ellipse Width="94" Height="94" StrokeThickness="2.6" StrokeDashArray="18 5 4 5" RenderTransformOrigin="0.5,0.5">
+                <Ellipse.Stroke>
+                  <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#3EE6FF" Offset="0"/>
+                    <GradientStop Color="#6378FF" Offset="0.45"/>
+                    <GradientStop Color="#A855F7" Offset="0.8"/>
+                    <GradientStop Color="#E03B9D" Offset="1"/>
+                  </LinearGradientBrush>
+                </Ellipse.Stroke>
+                <Ellipse.Effect><DropShadowEffect Color="#3EE6FF" BlurRadius="18" ShadowDepth="0" Opacity="0.85"/></Ellipse.Effect>
+                <Ellipse.RenderTransform><RotateTransform x:Name="AvOuterRot" Angle="0"/></Ellipse.RenderTransform>
+              </Ellipse>
+              <Ellipse Width="82" Height="82" StrokeThickness="1.8" StrokeDashArray="10 6" RenderTransformOrigin="0.5,0.5">
+                <Ellipse.Stroke>
+                  <LinearGradientBrush StartPoint="1,0" EndPoint="0,1">
+                    <GradientStop Color="#C084FC" Offset="0"/>
+                    <GradientStop Color="#3EE6FF" Offset="0.55"/>
+                    <GradientStop Color="#9A3CF5" Offset="1"/>
+                  </LinearGradientBrush>
+                </Ellipse.Stroke>
+                <Ellipse.RenderTransform><RotateTransform x:Name="AvInnerRot" Angle="90"/></Ellipse.RenderTransform>
+              </Ellipse>
+              <Grid Width="72" Height="72">
+                <Grid.Clip><EllipseGeometry Center="36,36" RadiusX="36" RadiusY="36"/></Grid.Clip>
+                <Image x:Name="AvatarImg" Width="88" Height="88" Margin="-8" Stretch="UniformToFill"/>
+              </Grid>
+            </Grid>
+
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+              <TextBlock x:Name="HeroTitle" Text="TRUE KAFKA TTS" Foreground="#F8FAFC"
+                         FontFamily="{StaticResource DisplayFont}" FontSize="26" FontWeight="Black">
+                <TextBlock.Effect><DropShadowEffect Color="#060912" BlurRadius="18" ShadowDepth="2" Direction="270" Opacity="0.95"/></TextBlock.Effect>
+              </TextBlock>
+              <StackPanel Orientation="Horizontal" Margin="0,3,0,5">
+                <TextBlock x:Name="ModeBadge" Text="FRESH INSTALL" Foreground="#7CEBFF" FontFamily="{StaticResource DisplayFont}" FontSize="12" FontWeight="ExtraBold"/>
+                <TextBlock Text="  &#x00B7;  " Foreground="#607294" FontSize="12"/>
+                <TextBlock x:Name="GpuLabel" Text="Scanning GPU..." Foreground="#D8E4FA" FontSize="11" VerticalAlignment="Center"/>
+              </StackPanel>
+              <TextBlock x:Name="DiskLabel" Text="Checking disk..." Foreground="#8FA3C8" FontSize="10"/>
+            </StackPanel>
+          </Grid>
+
+          <!-- ==================== PANEL A: PERSONALIZE & INSTALL ==================== -->
+          <Grid x:Name="SetupPanel" Grid.Row="1" Visibility="Visible">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Auto-detected WoW & Spoken Players Addon Tinted Liquid-Glass Strip -->
+            <Border Grid.Row="0" BorderThickness="1.1" CornerRadius="18" Margin="0,0,0,12" ClipToBounds="True">
+              <Border.BorderBrush>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                  <GradientStop Color="#72FFFFFF" Offset="0"/>
+                  <GradientStop Color="#3A3EE6FF" Offset="0.5"/>
+                  <GradientStop Color="#30A855F7" Offset="1"/>
+                </LinearGradientBrush>
+              </Border.BorderBrush>
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                  <GradientStop Color="#8C182442" Offset="0"/>
+                  <GradientStop Color="#74101830" Offset="1"/>
+                </LinearGradientBrush>
+              </Border.Background>
+              <Grid>
+                <Rectangle IsHitTestVisible="False">
+                  <Rectangle.Fill>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0.6,1">
+                      <GradientStop Color="#22FFFFFF" Offset="0"/>
+                      <GradientStop Color="#00FFFFFF" Offset="0.6"/>
+                    </LinearGradientBrush>
+                  </Rectangle.Fill>
+                </Rectangle>
+                <StackPanel Margin="16,11">
+                  <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                    <TextBlock Text="WORLD OF WARCRAFT &amp; ADDON CHECK" Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontSize="10.5" FontWeight="ExtraBold"/>
+                    <TextBlock Text="  &#x00B7;  " Foreground="#607294" FontSize="10.5"/>
+                    <TextBlock x:Name="SourceLabel" Text="Offline Kit Ready" Foreground="#C084FC" FontSize="10" FontWeight="Bold" VerticalAlignment="Center"/>
+                  </StackPanel>
+                  <TextBlock x:Name="WowHintLabel" Text="Checking WoW..." Foreground="#E8F0FC" FontSize="10.5" LineHeight="15.5" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <!-- Tinted Liquid-Glass Configuration Card -->
+            <Border Grid.Row="1" BorderThickness="1.1" CornerRadius="20" Margin="0,0,0,14" ClipToBounds="True">
+              <Border.BorderBrush>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                  <GradientStop Color="#5EFFFFFF" Offset="0"/>
+                  <GradientStop Color="#283EE6FF" Offset="0.5"/>
+                  <GradientStop Color="#24A855F7" Offset="1"/>
+                </LinearGradientBrush>
+              </Border.BorderBrush>
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0.5,1">
+                  <GradientStop Color="#88121B34" Offset="0"/>
+                  <GradientStop Color="#780C1225" Offset="1"/>
+                </LinearGradientBrush>
+              </Border.Background>
+              <Grid>
+                <Rectangle IsHitTestVisible="False">
+                  <Rectangle.Fill>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0.5,0.8">
+                      <GradientStop Color="#1AFFFFFF" Offset="0"/>
+                      <GradientStop Color="#00FFFFFF" Offset="0.5"/>
+                    </LinearGradientBrush>
+                  </Rectangle.Fill>
+                </Rectangle>
+                <StackPanel Margin="18,15">
+                  <TextBlock Text="YOUR NAME (HOW KAFKA GREETS YOU)" Foreground="#8FA3C8" FontSize="9.5" FontWeight="Bold" Margin="2,0,0,5"/>
+                  <TextBox x:Name="PlayerNameBox" Style="{StaticResource GlassInputBox}" Text="Louie" Margin="0,0,0,4"/>
+                  <TextBlock Text="Used in voice tests &amp; greetings (e.g. Louis is automatically spoken as Louie; editable anytime)." Foreground="#6F82A8" FontSize="9.5" Margin="2,0,0,13"/>
+
+                  <TextBlock Text="INSTALL FOLDER" Foreground="#8FA3C8" FontSize="9.5" FontWeight="Bold" Margin="2,0,0,5"/>
+                  <Grid Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="InstallDirBox" Grid.Column="0" Style="{StaticResource GlassInputBox}" Margin="0,0,8,0"/>
+                    <Button x:Name="BrowseDirBtn" Grid.Column="1" Content="BROWSE..." Style="{StaticResource GlassPillBtn}" Padding="15,8" FontSize="10.5"/>
+                  </Grid>
+
+                  <CheckBox x:Name="ChkTasks" IsChecked="True" Foreground="#F2F6FC" FontSize="11.5" Margin="2,0,0,12">
+                    <TextBlock Text="Start Kafka voice server &amp; glowing tray icon automatically when Windows boots (recommended)" TextWrapping="Wrap"/>
+                  </CheckBox>
+
+                  <Border Background="#700B1120" BorderBrush="#22FFFFFF" BorderThickness="1" CornerRadius="12" Padding="13,10">
+                    <TextBlock Foreground="#CBD5E7" FontSize="10" LineHeight="15.5" TextWrapping="Wrap"
+                               Text="Includes Qwen3-TTS 1.7B GPU voice + instant Kafka Piper CPU fallback + per-PC signed 64-bit Rust SAPI 5 bridge ('Spoken Players Kafka') + live Voice Studio chatbox."/>
+                  </Border>
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <!-- Action Capsule Row -->
+            <Grid Grid.Row="2">
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <Button x:Name="InstallBtn" Style="{StaticResource LuminousPrimaryPill}" Margin="0,0,9,0">
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Path Width="9" Height="10" Stretch="Uniform" Fill="#FFFFFF" Data="M1,0 L10,5.5 L1,11 Z" Margin="1,0,8,0"/>
+                    <TextBlock Text="INSTALL TRUE KAFKA TTS" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+                <Button x:Name="GuidePreviewBtn" Content="SETUP GUIDE" Style="{StaticResource GlassPillBtn}" Margin="0,0,8,0"/>
+                <Button x:Name="HelperPreviewBtn" Content="VOICE STUDIO" Style="{StaticResource GlassPillBtn}"/>
+              </StackPanel>
+              <Button x:Name="CancelBtn" Content="CANCEL" Style="{StaticResource GlassPillBtn}" Foreground="#F4B99D" HorizontalAlignment="Right"/>
+            </Grid>
+          </Grid>
+
+          <!-- ==================== PANEL B: LIVE 7-STEP PROGRESS ==================== -->
+          <Grid x:Name="ProgressPanel" Grid.Row="1" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Background="#A211192E" BorderBrush="#3E58A6FF" BorderThickness="1" CornerRadius="16" Padding="16,12" Margin="0,0,0,10">
+              <StackPanel>
+                <Grid>
+                  <TextBlock x:Name="StepTitle" Text="INITIALIZING TRUE KAFKA TTS..." Foreground="#F8FAFC"
+                             FontFamily="{StaticResource DisplayFont}" FontSize="14.5" FontWeight="ExtraBold"/>
+                  <TextBlock x:Name="StepPct" Text="0%" Foreground="#7CEBFF" FontFamily="{StaticResource DisplayFont}" FontSize="15.5" FontWeight="ExtraBold" HorizontalAlignment="Right"/>
+                </Grid>
+                <Border x:Name="ProgTrack" Height="10" Background="#90080D18" CornerRadius="5" Margin="0,9,0,6" ClipToBounds="True">
+                  <Border x:Name="ProgressFill" HorizontalAlignment="Left" Width="20" CornerRadius="5">
+                    <Border.Background>
+                      <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#E03B9D" Offset="0"/>
+                        <GradientStop Color="#9A3CF5" Offset="0.5"/>
+                        <GradientStop Color="#3EE6FF" Offset="1"/>
+                      </LinearGradientBrush>
+                    </Border.Background>
+                  </Border>
+                </Border>
+                <TextBlock x:Name="StepSub" Text="Hands-free setup running... keep this window open." Foreground="#96AAD0" FontSize="10"/>
+              </StackPanel>
+            </Border>
+
+            <UniformGrid Grid.Row="1" Columns="7" Margin="0,0,0,10">
+              <Border x:Name="Chip1" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="0,0,3,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="01 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip1T" Text="CHECK" Foreground="#96AAD0" FontSize="9" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip2" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="02 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip2T" Text="SIGN" Foreground="#96AAD0" FontSize="9" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip3" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="03 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip3T" Text="PYTHON" Foreground="#96AAD0" FontSize="9" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip4" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="04 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip4T" Text="SERVER" Foreground="#96AAD0" FontSize="9" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip5" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="05 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip5T" Text="SAPI-5" Foreground="#96AAD0" FontSize="9" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip6" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="06 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip6T" Text="TRAY" Foreground="#96AAD0" FontSize="9" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip7" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="3,0,0,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="07 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip7T" Text="TEST" Foreground="#96AAD0" FontSize="9" VerticalAlignment="Center"/></StackPanel></Border>
+            </UniformGrid>
+
+            <Border Grid.Row="2" Background="#A6090E1B" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="16" Padding="10">
+              <TextBox x:Name="LogBox" Background="Transparent" Foreground="#DCE6F8" BorderThickness="0"
+                       IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontSize="10.5"/>
+            </Border>
+
+            <Grid x:Name="DoneDock" Grid.Row="3" Margin="0,12,0,0" Visibility="Collapsed">
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <Button x:Name="DoneHelperBtn" Content="OPEN VOICE STUDIO" Style="{StaticResource LuminousPrimaryPill}" Margin="0,0,8,0"/>
+                <Button x:Name="DoneGuideBtn" Content="SETUP GUIDE" Style="{StaticResource GlassPillBtn}" Margin="0,0,8,0"/>
+                <Button x:Name="DoneTestBtn" Content="TEST VOICE" Style="{StaticResource GlassPillBtn}" Margin="0,0,8,0"/>
+                <Button x:Name="DoneSimBtn" Content="SIMULATE WOW" Style="{StaticResource GlassPillBtn}"/>
+              </StackPanel>
+              <Button x:Name="DoneCloseBtn" Content="FINISH" Style="{StaticResource GlassPillBtn}" Foreground="#7CEBFF" HorizontalAlignment="Right"/>
+            </Grid>
+          </Grid>
+
+          <!-- FOOTER TELEMETRY -->
+          <Grid Grid.Row="2" Margin="4,10,4,0">
+            <TextBlock Text="QWEN3-TTS 1.7B GPU  &#x00B7;  PIPER CPU BACKUP  &#x00B7;  SIGNED RUST SAPI-5" Foreground="#7387AD" FontSize="9.5"/>
+            <TextBlock x:Name="FooterGh" Text="github.com/T-J-X/True-Kafka-TTS" Foreground="#3EE6FF" FontSize="9.5" HorizontalAlignment="Right" Cursor="Hand"/>
+          </Grid>
+        </Grid>
+
+        <!-- SIGNATURE BOTTOM-RIGHT FROSTED-GLASS BY TJX LOCKUP -->
+        <Border x:Name="TjxBadge" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,22,16"
+                Background="#9E090E1C" BorderBrush="#38FFFFFF" BorderThickness="1" CornerRadius="15" Padding="13,5"
+                Cursor="Hand" ToolTip="Open https://github.com/T-J-X/True-Kafka-TTS">
+          <Border.Effect><DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="3" Direction="270" Opacity="0.72"/></Border.Effect>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock Text="BY" Foreground="#D4E2FA" FontFamily="{StaticResource DisplayFont}" FontSize="10.5" FontWeight="ExtraBold"
+                       VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <Grid Width="134" Height="54" ClipToBounds="False">
+              <Image x:Name="LogoCyan" Width="134" Height="54" Stretch="Uniform" Opacity="0">
+                <Image.RenderTransform>
+                  <TransformGroup><SkewTransform x:Name="LogoCyanSkew" AngleX="0"/><TranslateTransform x:Name="LogoCyanTx" X="0" Y="0"/></TransformGroup>
+                </Image.RenderTransform>
               </Image>
-              <Image x:Name="LogoMag" Stretch="Uniform" Opacity="0" RenderOptions.BitmapScalingMode="HighQuality">
-                <Image.RenderTransform><TranslateTransform x:Name="LogoMagTx" X="5" Y="1"/></Image.RenderTransform>
+              <Image x:Name="LogoMag" Width="134" Height="54" Stretch="Uniform" Opacity="0">
+                <Image.RenderTransform>
+                  <TransformGroup><SkewTransform x:Name="LogoMagSkew" AngleX="0"/><TranslateTransform x:Name="LogoMagTx" X="0" Y="0"/></TransformGroup>
+                </Image.RenderTransform>
               </Image>
-              <Image x:Name="LogoBase" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality">
-                <Image.Effect><DropShadowEffect Color="#3EE6FF" BlurRadius="18" ShadowDepth="0" Opacity="0.62"/></Image.Effect>
-                <Image.RenderTransform><TranslateTransform x:Name="LogoBaseTx" X="0" Y="0"/></Image.RenderTransform>
+              <Image x:Name="LogoBase" Width="134" Height="54" Stretch="Uniform">
+                <Image.Effect><DropShadowEffect Color="#7C6BFF" BlurRadius="16" ShadowDepth="0" Opacity="0.72"/></Image.Effect>
+                <Image.RenderTransform>
+                  <TransformGroup><SkewTransform x:Name="LogoBaseSkew" AngleX="0"/><TranslateTransform x:Name="LogoBaseTx" X="0" Y="0"/></TransformGroup>
+                </Image.RenderTransform>
+              </Image>
+              <Image x:Name="LogoTear" Width="134" Height="54" Stretch="Uniform" Opacity="0">
+                <Image.RenderTransform><TranslateTransform x:Name="LogoTearTx" X="0" Y="0"/></Image.RenderTransform>
               </Image>
             </Grid>
           </StackPanel>
-        </Grid>
-      </Border>
-
-      <!-- ==================== ROW 1: DYNAMIC CONTENT BODY ==================== -->
-      <Grid Grid.Row="1" Margin="20,16,20,10">
-
-        <!-- VIEW 1: SETUP & OPTIONS -->
-        <Grid x:Name="SetupPanel" Visibility="Visible">
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-          </Grid.RowDefinitions>
-
-          <!-- Hardware Telemetry Card -->
-          <Border Grid.Row="0" Background="#1E2638" BorderBrush="#33415E" BorderThickness="1" CornerRadius="12" Padding="14,11" Margin="0,0,0,12">
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-              </Grid.ColumnDefinitions>
-              <Border Width="54" Height="54" CornerRadius="27" BorderBrush="#3EE6FF" BorderThickness="2" Margin="0,0,14,0" ClipToBounds="True">
-                <Image x:Name="AvatarImg" Stretch="UniformToFill"/>
-              </Border>
-              <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal">
-                  <Border Background="#2EC82E86" BorderBrush="#C82E86" BorderThickness="1" CornerRadius="4" Padding="7,1" Margin="0,0,8,0">
-                    <TextBlock x:Name="ModeBadge" Text="FRESH INSTALL" Foreground="#F2F5F9" FontSize="10" FontWeight="Bold"/>
-                  </Border>
-                  <TextBlock x:Name="GpuLabel" Text="NVIDIA GPU" Foreground="#3EE6FF" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/>
-                </StackPanel>
-                <TextBlock x:Name="SourceLabel" Text="" Foreground="#CBD5E7" FontSize="10.5" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
-                <TextBlock x:Name="DiskLabel" Text="" Foreground="#9BA8C2" FontSize="10.5" Margin="0,2,0,0"/>
-              </StackPanel>
-            </Grid>
-          </Border>
-
-          <!-- Options Grid -->
-          <Border Grid.Row="1" Background="#1A2233" BorderBrush="#2C3954" BorderThickness="1" CornerRadius="12" Padding="16,14">
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="18"/>
-                <ColumnDefinition Width="*"/>
-              </Grid.ColumnDefinitions>
-
-              <!-- Left: Personalize & Location -->
-              <StackPanel Grid.Column="0">
-                <TextBlock Text="PERSONALIZE YOUR SETUP" Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontSize="14" FontWeight="Bold" Margin="0,0,0,10"/>
-                <TextBlock Text="YOUR NAME (HOW KAFKA GREETS YOU)" Foreground="#9BA8C2" FontSize="10" Margin="0,0,0,4"/>
-                <TextBox x:Name="PlayerNameBox" Style="{StaticResource HudTextBox}" Margin="0,0,0,4"/>
-                <TextBlock Text="Used in voice tests &amp; warmup alerts (e.g. 'Louis' is spoken as 'Louie')." Foreground="#9BA8C2" FontSize="9.5" Margin="0,0,0,12"/>
-
-                <TextBlock Text="INSTALL FOLDER (CLICK BROWSE TO CHANGE)" Foreground="#9BA8C2" FontSize="10" Margin="0,0,0,4"/>
-                <Grid Margin="0,0,0,10">
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                  </Grid.ColumnDefinitions>
-                  <TextBox x:Name="InstallDirBox" Grid.Column="0" Style="{StaticResource HudTextBox}" Margin="0,0,8,0"/>
-                  <Button x:Name="BrowseDirBtn" Grid.Column="1" Content="BROWSE..." Style="{StaticResource GhostBtn}" Padding="12,6" FontSize="10.5"/>
-                </Grid>
-              </StackPanel>
-
-              <!-- Right: Startup & Plain-English Summary -->
-              <StackPanel Grid.Column="2">
-                <TextBlock Text="STARTUP &amp; WHAT'S INCLUDED" Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontSize="14" FontWeight="Bold" Margin="0,0,0,10"/>
-
-                <CheckBox x:Name="ChkTasks" IsChecked="True" Foreground="#F2F5F9" FontSize="11.5" Margin="0,2,0,12">
-                  <TextBlock Text="Start automatically when Windows boots (recommended)" TextWrapping="Wrap"/>
-                </CheckBox>
-
-                <Border Background="#253047" BorderBrush="#33415E" BorderThickness="1" CornerRadius="8" Padding="12,10">
-                  <StackPanel>
-                    <TextBlock Foreground="#F2F5F9" FontSize="10.5" TextWrapping="Wrap" Margin="0,0,0,6"
-                               Text="&#x2022; True Kafka Voice: fast neural voice on your NVIDIA card, with an instant CPU backup while it warms up."/>
-                    <TextBlock Foreground="#CBD5E7" FontSize="10.5" TextWrapping="Wrap" Margin="0,0,0,6"
-                               Text="&#x2022; WoW Ready: installs &amp; signs 'Spoken Players Kafka' so World of Warcraft and Spoken Players work right away."/>
-                    <TextBlock Foreground="#F4B99D" FontSize="10.5" TextWrapping="Wrap"
-                               Text="&#x2022; Avatar Tray Icon: Red = offline, Amber = Piper backup, Green/Blue/Purple = full Kafka ready."/>
-                  </StackPanel>
-                </Border>
-              </StackPanel>
-            </Grid>
-          </Border>
-
-          <!-- Action Buttons -->
-          <Grid Grid.Row="2" Margin="0,12,0,0">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-              <Button x:Name="InstallBtn" Content="&#x25B6;  INSTALL TRUE KAFKA TTS" Style="{StaticResource PrimaryBtn}" Margin="0,0,10,0"/>
-              <Button x:Name="GuidePreviewBtn" Content="&#x25C8;  OPEN SETUP GUIDE" Style="{StaticResource GhostBtn}" Margin="0,0,10,0"/>
-              <Button x:Name="HelperPreviewBtn" Content="PREVIEW TRAY HELPER" Style="{StaticResource GhostBtn}"/>
-            </StackPanel>
-            <Button x:Name="CancelBtn" Content="CANCEL" Style="{StaticResource RustBtn}" HorizontalAlignment="Right"/>
-          </Grid>
-        </Grid>
-
-        <!-- VIEW 2: LIVE INSTALLATION PROGRESS -->
-        <Grid x:Name="ProgressPanel" Visibility="Collapsed">
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-          </Grid.RowDefinitions>
-
-          <!-- Active step + gradient bar -->
-          <Border Grid.Row="0" Background="#1E2638" BorderBrush="#3EE6FF" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,10">
-            <StackPanel>
-              <Grid>
-                <TextBlock x:Name="StepTitle" Text="INITIALIZING TRUE KAFKA TTS INSTALLER..." Foreground="#F2F5F9"
-                           FontFamily="{StaticResource DisplayFont}" FontSize="15.5" FontWeight="ExtraBold"/>
-                <TextBlock x:Name="StepPct" Text="0%" Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontSize="16" FontWeight="ExtraBold" HorizontalAlignment="Right"/>
-              </Grid>
-              <Border Height="12" Background="#121826" CornerRadius="6" Margin="0,9,0,4" ClipToBounds="True">
-                <Border x:Name="ProgressFill" HorizontalAlignment="Left" Width="20" CornerRadius="6">
-                  <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                      <GradientStop Color="#C82E86" Offset="0"/>
-                      <GradientStop Color="#3EE6FF" Offset="1"/>
-                    </LinearGradientBrush>
-                  </Border.Background>
-                </Border>
-              </Border>
-              <TextBlock x:Name="StepSub" Text="Hands-free installation running... please keep this window open." Foreground="#9BA8C2" FontSize="10.5"/>
-            </StackPanel>
-          </Border>
-
-          <!-- 7-Step compact status chips (Exo 2 ExtraBold index numerals) -->
-          <UniformGrid Grid.Row="1" Columns="7" Margin="0,0,0,10">
-            <Border x:Name="Chip1" Background="#1E2638" BorderBrush="#33415E" BorderThickness="1" CornerRadius="6" Padding="6,5" Margin="0,0,4,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="01 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10.5"/><TextBlock x:Name="Chip1T" Text="CHECK" Foreground="#9BA8C2" FontSize="9.5" VerticalAlignment="Center"/></StackPanel></Border>
-            <Border x:Name="Chip2" Background="#1E2638" BorderBrush="#33415E" BorderThickness="1" CornerRadius="6" Padding="6,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="02 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10.5"/><TextBlock x:Name="Chip2T" Text="SIGN" Foreground="#9BA8C2" FontSize="9.5" VerticalAlignment="Center"/></StackPanel></Border>
-            <Border x:Name="Chip3" Background="#1E2638" BorderBrush="#33415E" BorderThickness="1" CornerRadius="6" Padding="6,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="03 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10.5"/><TextBlock x:Name="Chip3T" Text="PYTHON" Foreground="#9BA8C2" FontSize="9.5" VerticalAlignment="Center"/></StackPanel></Border>
-            <Border x:Name="Chip4" Background="#1E2638" BorderBrush="#33415E" BorderThickness="1" CornerRadius="6" Padding="6,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="04 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10.5"/><TextBlock x:Name="Chip4T" Text="SERVER" Foreground="#9BA8C2" FontSize="9.5" VerticalAlignment="Center"/></StackPanel></Border>
-            <Border x:Name="Chip5" Background="#1E2638" BorderBrush="#33415E" BorderThickness="1" CornerRadius="6" Padding="6,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="05 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10.5"/><TextBlock x:Name="Chip5T" Text="SAPI-5" Foreground="#9BA8C2" FontSize="9.5" VerticalAlignment="Center"/></StackPanel></Border>
-            <Border x:Name="Chip6" Background="#1E2638" BorderBrush="#33415E" BorderThickness="1" CornerRadius="6" Padding="6,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="06 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10.5"/><TextBlock x:Name="Chip6T" Text="TRAY" Foreground="#9BA8C2" FontSize="9.5" VerticalAlignment="Center"/></StackPanel></Border>
-            <Border x:Name="Chip7" Background="#1E2638" BorderBrush="#33415E" BorderThickness="1" CornerRadius="6" Padding="6,5" Margin="4,0,0,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="07 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10.5"/><TextBlock x:Name="Chip7T" Text="TEST" Foreground="#9BA8C2" FontSize="9.5" VerticalAlignment="Center"/></StackPanel></Border>
-          </UniformGrid>
-
-          <!-- Live VHS terminal log feed -->
-          <Border Grid.Row="2" Background="#0D121D" BorderBrush="#2C3954" BorderThickness="1" CornerRadius="10" Padding="8">
-            <TextBox x:Name="LogBox" Background="Transparent" Foreground="#D7E2F4" BorderThickness="0"
-                     IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontSize="11"/>
-          </Border>
-
-          <!-- Post-install action dock (enabled once finished) -->
-          <Grid x:Name="DoneDock" Grid.Row="3" Margin="0,12,0,0" Visibility="Collapsed">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-              <Button x:Name="DoneGuideBtn" Content="OPEN SETUP GUIDE" Style="{StaticResource PrimaryBtn}" Margin="0,0,8,0"/>
-              <Button x:Name="DoneHelperBtn" Content="OPEN TRAY HELPER" Style="{StaticResource GhostBtn}" Margin="0,0,8,0"/>
-              <Button x:Name="DoneTestBtn" Content="TEST VOICE" Style="{StaticResource GhostBtn}" Margin="0,0,8,0"/>
-              <Button x:Name="DoneSimBtn" Content="SIMULATE WOW" Style="{StaticResource GhostBtn}"/>
-            </StackPanel>
-            <Button x:Name="DoneCloseBtn" Content="FINISH" Style="{StaticResource RustBtn}" HorizontalAlignment="Right"/>
-          </Grid>
-        </Grid>
-
+        </Border>
       </Grid>
-
-      <!-- ==================== ROW 2: FOOTER BAR ==================== -->
-      <Border Grid.Row="2" Background="#0F1420" BorderBrush="#263149" BorderThickness="0,1,0,0" CornerRadius="0,0,15,15" Padding="20,0">
-        <Grid>
-          <TextBlock Text="TRUE KAFKA TTS // BY TJX // QWEN3-TTS 1.7B + PIPER CPU FALLBACK" Foreground="#9BA8C2" FontSize="10.5" VerticalAlignment="Center"/>
-          <TextBlock x:Name="FooterGh" Text="https://github.com/T-J-X/True-Kafka-TTS" Foreground="#3EE6FF" FontSize="10.5"
-                     HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" TextDecorations="Underline"/>
-        </Grid>
-      </Border>
-    </Grid>
+    </Border>
   </Border>
 </Window>
 '@
-[xml]$xaml = $xamlRaw.Replace('__DISPLAY_FONT__', $DisplayFontSpec).Replace('__MONO_FONT__', $MonoFontSpec)
-$reader = New-Object System.Xml.XmlNodeReader $xaml
-$window = [Windows.Markup.XamlReader]::Load($reader)
+$xamlResolved = $xamlRaw.Replace('__DISPLAY_FONT__', $DisplayFontSpec).Replace('__MONO_FONT__', $MonoFontSpec)
+$window = [Windows.Markup.XamlReader]::Parse($xamlResolved)
 
 function Find-El([string]$name) { return $window.FindName($name) }
 
@@ -610,30 +735,46 @@ function Load-Bitmap([string]$path) {
 }
 
 $heroBmp = Load-Bitmap $HeroPath
-if ($heroBmp) { (Find-El 'HeroImage').Source = $heroBmp }
+if ($heroBmp) {
+    (Find-El 'HeroImage').Source = $heroBmp
+    (Find-El 'HeroBlurImage').Source = $heroBmp
+}
 $avBmp = Load-Bitmap $AvatarPath
 if ($avBmp) { (Find-El 'AvatarImg').Source = $avBmp }
 $icoBmp = Load-Bitmap (Join-Path $Assets 'kafka_app.ico')
 if (-not $icoBmp) { $icoBmp = Load-Bitmap (Join-Path $Assets 'kafka_ring_green.png') }
 if ($icoBmp) { $window.Icon = $icoBmp }
-$logoBmp = Load-Bitmap $LogoPath
+$logoBmp     = Load-Bitmap $LogoPath
 $logoCyanBmp = Load-Bitmap (Join-Path $Assets 'tjx_logo_cyan.png')
 $logoMagBmp  = Load-Bitmap (Join-Path $Assets 'tjx_logo_mag.png')
 if ($logoBmp) {
     (Find-El 'LogoBase').Source = $logoBmp
+    (Find-El 'LogoTear').Source = $logoBmp
     (Find-El 'LogoCyan').Source = if ($logoCyanBmp) { $logoCyanBmp } else { $logoBmp }
     (Find-El 'LogoMag').Source  = if ($logoMagBmp)  { $logoMagBmp }  else { $logoBmp }
 }
 
-# Populate telemetry & defaults
+function Start-RingSpin([string]$rotName, [double]$from, [double]$to, [double]$seconds) {
+    try {
+        $anim = New-Object Windows.Media.Animation.DoubleAnimation($from, $to, [TimeSpan]::FromSeconds($seconds))
+        $anim.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever
+        (Find-El $rotName).BeginAnimation([Windows.Media.RotateTransform]::AngleProperty, $anim)
+    } catch { }
+}
+Start-RingSpin 'AvOuterRot'    0   360  16
+Start-RingSpin 'AvInnerRot'    360 0    11
+Start-RingSpin 'StageOuterRot' 0   360  38
+Start-RingSpin 'StageInnerRot' 360 0    26
+
+$dot = [char]0x00B7
 (Find-El 'ModeBadge').Text = $modeText
 (Find-El 'GpuLabel').Text = $gpuText
 (Find-El 'SourceLabel').Text = $sourceText
-(Find-El 'DiskLabel').Text = "DISK $drive : $freeGB GB FREE  //  TARGET USER: $(Get-PlayingUser)"
+(Find-El 'DiskLabel').Text = "Disk $drive $freeGB GB free  $dot  User: $(Get-PlayingUser)"
+(Find-El 'WowHintLabel').Text = $wowAddonHint
 (Find-El 'PlayerNameBox').Text = $PlayerName
 (Find-El 'InstallDirBox').Text = $InstallDir
 
-# Dragging & window controls
 (Find-El 'DragBar').Add_MouseLeftButtonDown({ try { $window.DragMove() } catch { } })
 (Find-El 'MinBtn').Add_Click({ $window.WindowState = 'Minimized' })
 (Find-El 'CloseBtn').Add_Click({ $window.Close() })
@@ -648,8 +789,8 @@ function Update-DirTelemetry([string]$dirPath) {
     $drv = try { [IO.Path]::GetPathRoot($cleanDir) } catch { $drive }
     $gb = try { [Math]::Floor((New-Object IO.DriveInfo $drv).AvailableFreeSpace / 1GB) } catch { 0 }
     $ex = Test-Path -LiteralPath (Join-Path $cleanDir 'server\kafka_server.py')
-    (Find-El 'ModeBadge').Text = if ($ex) { 'UPGRADE EXISTING INSTALL' } else { 'FRESH INSTALL' }
-    (Find-El 'DiskLabel').Text = "DISK $drv : $gb GB FREE  //  TARGET USER: $(Get-PlayingUser)"
+    (Find-El 'ModeBadge').Text = if ($ex) { 'UPGRADE READY' } else { 'FRESH INSTALL' }
+    (Find-El 'DiskLabel').Text = "Disk $drv $gb GB free  $dot  User: $(Get-PlayingUser)"
 }
 
 (Find-El 'BrowseDirBtn').Add_Click({
@@ -685,40 +826,41 @@ function Update-DirTelemetry([string]$dirPath) {
     } else { Start-Process (Join-Path $PSScriptRoot 'tutorial.html') }
 })
 
-# ---- Live VHS animations (clock, tracking sweep, TJX logo glitch burst) ----
+# ---- Live Motion Timer (sweeping storm beam, clock, multi-slice VHS glitch on BY TJX logo) ----
 $startUtc = Get-Date
 $script:tickCount = 0
-$script:trackY = -26.0
+$script:trackY = -24.0
+$logoCyanEl = Find-El 'LogoCyan'
+$logoMagEl  = Find-El 'LogoMag'
+$logoTearEl = Find-El 'LogoTear'
+
 $timer = New-Object Windows.Threading.DispatcherTimer
-$timer.Interval = [TimeSpan]::FromMilliseconds(75)
+$timer.Interval = [TimeSpan]::FromMilliseconds(65)
 $timer.Add_Tick({
     $script:tickCount++
-    # Tracking bar sweep
-    $script:trackY += 3.5
-    if ($script:trackY -gt 340) { $script:trackY = -120 }
+    $script:trackY += 3.0
+    if ($script:trackY -gt 710) { $script:trackY = -140 }
     (Find-El 'VhsTrackY').Y = $script:trackY
 
-    # Tape counter every ~1s
-    if ($script:tickCount % 13 -eq 0) {
-        $el = (Get-Date) - $startUtc
-        (Find-El 'OsdClock').Text = ('PLAY  SP // 24KHZ HI-FI  {0:00}:{1:00}:{2:00}' -f [int]$el.TotalHours, $el.Minutes, $el.Seconds)
-    }
-
-    # Periodic VHS RGB-split glitch burst on TJX chrome logo + title
-    $phase = $script:tickCount % 52
-    if ($phase -eq 46) {
-        (Find-El 'LogoCyan').Opacity = 0.78; (Find-El 'LogoCyanTx').X = -6
-        (Find-El 'LogoMag').Opacity  = 0.78; (Find-El 'LogoMagTx').X  = 6
-        (Find-El 'LogoBaseTx').X = -2
-        (Find-El 'HeroTitle').Text = 'T#U3 K@FK^ TTS'
-    } elseif ($phase -eq 47) {
-        (Find-El 'LogoCyan').Opacity = 0.65; (Find-El 'LogoCyanTx').X = 5
-        (Find-El 'LogoMag').Opacity  = 0.65; (Find-El 'LogoMagTx').X  = -5
-        (Find-El 'LogoBaseTx').X = 2
-        (Find-El 'HeroTitle').Text = 'TR_E KAFK# T7S'
-    } elseif ($phase -eq 48) {
-        (Find-El 'LogoCyan').Opacity = 0; (Find-El 'LogoMag').Opacity = 0; (Find-El 'LogoBaseTx').X = 0
-        (Find-El 'HeroTitle').Text = 'TRUE KAFKA TTS'
+    $phase = $script:tickCount % 58
+    if ($phase -eq 51) {
+        $logoCyanEl.Clip = New-Object Windows.Media.RectangleGeometry (New-Object Windows.Rect(0, 4, 134, 20))
+        $logoMagEl.Clip  = New-Object Windows.Media.RectangleGeometry (New-Object Windows.Rect(0, 26, 134, 22))
+        $logoTearEl.Clip = New-Object Windows.Media.RectangleGeometry (New-Object Windows.Rect(0, 17, 134, 10))
+        $logoCyanEl.Opacity = 0.92; (Find-El 'LogoCyanTx').X = -8; (Find-El 'LogoCyanSkew').AngleX = -5
+        $logoMagEl.Opacity  = 0.92; (Find-El 'LogoMagTx').X  = 8;  (Find-El 'LogoMagSkew').AngleX  = 4
+        $logoTearEl.Opacity = 0.85; (Find-El 'LogoTearTx').X = 10
+        (Find-El 'LogoBaseTx').X = -2; (Find-El 'LogoBaseSkew').AngleX = -4
+    } elseif ($phase -eq 52) {
+        $logoCyanEl.Clip = New-Object Windows.Media.RectangleGeometry (New-Object Windows.Rect(0, 22, 134, 20))
+        $logoMagEl.Clip  = New-Object Windows.Media.RectangleGeometry (New-Object Windows.Rect(0, 6, 134, 22))
+        $logoCyanEl.Opacity = 0.88; (Find-El 'LogoCyanTx').X = 7;  (Find-El 'LogoCyanSkew').AngleX = 4
+        $logoMagEl.Opacity  = 0.88; (Find-El 'LogoMagTx').X  = -7; (Find-El 'LogoMagSkew').AngleX  = -4
+        $logoTearEl.Opacity = 0.75; (Find-El 'LogoTearTx').X = -9
+        (Find-El 'LogoBaseTx').X = 3; (Find-El 'LogoBaseSkew').AngleX = 3
+    } elseif ($phase -eq 53) {
+        $logoCyanEl.Opacity = 0; $logoMagEl.Opacity = 0; $logoTearEl.Opacity = 0
+        (Find-El 'LogoBaseTx').X = 0; (Find-El 'LogoBaseSkew').AngleX = 0
     }
 })
 $timer.Start()
@@ -733,6 +875,8 @@ $script:finalDir = $InstallDir
 $script:finalVoice = $VoiceName
 $script:installSucceeded = $false
 $script:ansiRx = [regex]'(\x1B\[[0-9;]*[A-Za-z])'
+$bc = New-Object Windows.Media.BrushConverter
+function Brush([string]$h) { return $bc.ConvertFromString($h) }
 
 function Read-InstallLog {
     if (-not $script:logFile -or -not (Test-Path -LiteralPath $script:logFile)) { return }
@@ -758,7 +902,7 @@ function Read-InstallLog {
         $added = $false
         foreach ($line in $parts) {
             $clean = $script:ansiRx.Replace($line, '')
-            if ($clean -match 'PLAY\s+0?(\d)/0?7') {
+            if ($clean -match '(?:STEP|PLAY)\s+0?(\d)/0?7') {
                 $n = [int]$Matches[1]
                 $names = @('', 'PRE-FLIGHT CHECK', 'RUST BRIDGE & SIGNING', 'PYTHON & PYTORCH', 'LOGON SERVER TASK', '64-BIT SAPI VOICE', 'WOW VERIFY & TRAY', 'LIVE VOICE TEST')
                 Set-StepUi $n $names[$n]
@@ -777,14 +921,16 @@ function Set-StepUi([int]$step, [string]$title) {
     $pct = [Math]::Min(100, [int][Math]::Round($step * 100.0 / 7.0))
     (Find-El 'StepTitle').Text = "STEP 0$step / 07  //  $title"
     (Find-El 'StepPct').Text = "$pct%"
-    (Find-El 'ProgressFill').Width = [Math]::Max(20, [int](840 * $pct / 100.0))
+    $trackW = (Find-El 'ProgTrack').ActualWidth
+    if ($trackW -lt 100) { $trackW = 612.0 }
+    (Find-El 'ProgressFill').Width = [Math]::Max(20, [int]($trackW * $pct / 100.0))
     for ($i = 1; $i -le 7; $i++) {
         $chip = Find-El "Chip$i"
         $txt  = Find-El "Chip${i}T"
         if ($i -lt $step) {
-            $chip.Background = '#2432E67C'; $chip.BorderBrush = '#32E67C'; $txt.Foreground = '#32E67C'
+            $chip.Background = Brush '#2C3EE6FF'; $chip.BorderBrush = Brush '#883EE6FF'; $txt.Foreground = Brush '#7CEBFF'
         } elseif ($i -eq $step) {
-            $chip.Background = '#44C82E86'; $chip.BorderBrush = '#3EE6FF'; $txt.Foreground = '#F2F5F9'
+            $chip.Background = Brush '#4A9A3CF5'; $chip.BorderBrush = Brush '#3EE6FF'; $txt.Foreground = Brush '#FFFFFF'
         }
     }
 }
@@ -806,15 +952,16 @@ $pollTimer.Add_Tick({
         if ($code -eq 0) {
             $script:installSucceeded = $true
             Set-StepUi 7 'COMPLETE // SIGNAL LOCKED'
-            (Find-El 'Chip7').Background = '#2432E67C'; (Find-El 'Chip7').BorderBrush = '#32E67C'; (Find-El 'Chip7T').Foreground = '#32E67C'
+            (Find-El 'Chip7').Background = Brush '#2C3EE6FF'; (Find-El 'Chip7').BorderBrush = Brush '#883EE6FF'; (Find-El 'Chip7T').Foreground = Brush '#7CEBFF'
             (Find-El 'StepTitle').Text = 'INSTALLATION COMPLETE // TRUE KAFKA TTS READY'
-            (Find-El 'StepTitle').Foreground = '#32E67C'
+            (Find-El 'StepTitle').Foreground = Brush '#7CEBFF'
             (Find-El 'StepPct').Text = '100%'
-            (Find-El 'ProgressFill').Width = 840
-            (Find-El 'StepSub').Text = "Restart WoW, type /sp, and select '$($script:finalVoice)'. Kafka's avatar tray icon is live by your clock."
+            $trackW = (Find-El 'ProgTrack').ActualWidth; if ($trackW -lt 100) { $trackW = 612.0 }
+            (Find-El 'ProgressFill').Width = $trackW
+            (Find-El 'StepSub').Text = "Restart WoW, type /sp, and select '$($script:finalVoice)'. Click Kafka's tray icon anytime for Voice Studio."
         } else {
             (Find-El 'StepTitle').Text = "INSTALL STOPPED (EXIT CODE $code) // SEE LOG BELOW"
-            (Find-El 'StepTitle').Foreground = '#FF4265'
+            (Find-El 'StepTitle').Foreground = Brush '#FF4265'
             (Find-El 'StepSub').Text = 'Review the message in the log above, fix the issue, and run Install Kafka again.'
         }
         (Find-El 'DoneDock').Visibility = 'Visible'

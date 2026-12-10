@@ -568,19 +568,27 @@ $xamlRaw = @'
     <Border CornerRadius="19" ClipToBounds="True">
       <Grid>
         <!-- ====================================================================== -->
-        <!-- LAYER 0: FULL-BLEED UNCROPPED KAFKA ARTWORK (HEAD TO BOOTS VISIBLE!)   -->
+        <!-- LAYER 0: FULL-BLEED BESPOKE KAFKA STUDIO HERO + LEFT FROSTED BLUR LENS -->
         <!-- ====================================================================== -->
         <Image x:Name="HeroImage" Stretch="UniformToFill" HorizontalAlignment="Right" VerticalAlignment="Center"/>
 
-        <!-- Smooth Left-Side Glass Scrim: crisp contrast on left, 100% crystal-clear Kafka on right -->
+        <!-- Real GPU Backdrop Blur Lens behind the left UI studio (Kafka on right stays 100% razor-sharp!) -->
+        <Border HorizontalAlignment="Left" Width="676" Margin="12,12,0,12" CornerRadius="18" ClipToBounds="True" Opacity="0.78" IsHitTestVisible="False">
+          <Image x:Name="HeroBlurImage" Width="1200" Height="676" HorizontalAlignment="Left" VerticalAlignment="Center" Stretch="UniformToFill" Margin="-12,-12,0,0">
+            <Image.Effect>
+              <BlurEffect Radius="26" RenderingBias="Performance"/>
+            </Image.Effect>
+          </Image>
+        </Border>
+
+        <!-- Tinted Indigo-Violet Liquid Glass Scrim on left, 100% transparent over Kafka on right -->
         <Rectangle x:Name="LeftScrim" IsHitTestVisible="False">
           <Rectangle.Fill>
             <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
-              <GradientStop Color="#EA0B101C" Offset="0.00"/>
-              <GradientStop Color="#D60D1424" Offset="0.44"/>
-              <GradientStop Color="#8810182C" Offset="0.55"/>
-              <GradientStop Color="#14141D32" Offset="0.64"/>
-              <GradientStop Color="#000C111D" Offset="0.74"/>
+              <GradientStop Color="#C40A1022" Offset="0.00"/>
+              <GradientStop Color="#AC0E162E" Offset="0.46"/>
+              <GradientStop Color="#58121B36" Offset="0.56"/>
+              <GradientStop Color="#000C111D" Offset="0.65"/>
               <GradientStop Color="#000C111D" Offset="1.00"/>
             </LinearGradientBrush>
           </Rectangle.Fill>
@@ -670,15 +678,16 @@ $xamlRaw = @'
         </Rectangle>
 
         <!-- ====================================================================== -->
-        <!-- LAYER 2: TOP DRAGGABLE BAR + FLOATING WINDOWS 11 CAPTION CONTROLS      -->
+        <!-- LAYER 2: MINIMAL 2027 LIQUID-GLASS TOP BAR (Zero VCR/PLAY clutter!)    -->
         <!-- ====================================================================== -->
         <Border x:Name="DragBar" VerticalAlignment="Top" Height="44" Background="Transparent" Padding="24,10,16,0">
           <Grid>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <TextBlock Text="&#x25B6;" Foreground="#3EE6FF" FontSize="9.5" FontWeight="Bold" Margin="0,0,7,0"/>
-              <TextBlock x:Name="OsdClock" Text="PLAY  SP // 24KHZ HI-FI  00:00:00" Foreground="#CBD5E7" FontSize="9.5" FontWeight="Bold"/>
-              <TextBlock Text="   &#x00B7;   SPOKEN PLAYERS SAPI-5" Foreground="#6F82A8" FontSize="9.5"/>
-            </StackPanel>
+            <Border HorizontalAlignment="Left" VerticalAlignment="Center" Background="#5210182E" BorderBrush="#34FFFFFF" BorderThickness="1" CornerRadius="12" Padding="11,4">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Ellipse Width="6" Height="6" Fill="#3EE6FF" Margin="0,0,8,0"/>
+                <TextBlock Text="VOICE STUDIO  &#x00B7;  SPOKEN PLAYERS SAPI-5" Foreground="#D4E2FA" FontSize="9.5" FontWeight="Bold"/>
+              </StackPanel>
+            </Border>
 
             <!-- Floating translucent caption pills (open top-right sky, never touches Kafka) -->
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -711,12 +720,11 @@ $xamlRaw = @'
             <RowDefinition Height="Auto"/>
           </Grid.RowDefinitions>
 
-          <!-- ROW 0: GLOWING BLUE & PURPLE AVATAR RINGS + TITLE + SLICING GLITCH TJX LOGO -->
+          <!-- ROW 0: GLOWING BLUE & PURPLE AVATAR RINGS + TITLE (Spacious, uncluttered!) -->
           <Grid Grid.Row="0" Margin="0,4,0,14">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto"/>
               <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
             <!-- 104x104 Kafka Portrait inside Animated Dual Electric Blue & Neon Purple Glowing Rings -->
@@ -766,15 +774,15 @@ $xamlRaw = @'
             </Grid>
 
             <!-- Clean Typographic Status + Live Inline Equalizer (ZERO boxy green pill!) -->
-            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
               <TextBlock x:Name="HeroTitleText" Text="TRUE KAFKA TTS" Foreground="#F8FAFC"
-                         FontFamily="{StaticResource DisplayFont}" FontSize="24" FontWeight="Black">
+                         FontFamily="{StaticResource DisplayFont}" FontSize="26" FontWeight="Black">
                 <TextBlock.Effect>
                   <DropShadowEffect Color="#060912" BlurRadius="18" ShadowDepth="2" Direction="270" Opacity="0.96"/>
                 </TextBlock.Effect>
               </TextBlock>
 
-              <!-- Clean glowing inline engine status (no boxed status bar!) -->
+              <!-- Clean glowing inline engine status -->
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,3,0,7">
                 <Ellipse x:Name="StateDot" Width="8" Height="8" Fill="#3EE6FF" Margin="0,0,8,0">
                   <Ellipse.Effect>
@@ -782,7 +790,7 @@ $xamlRaw = @'
                   </Ellipse.Effect>
                 </Ellipse>
                 <TextBlock x:Name="StateLineText" Text="Checking Kafka server..." Foreground="#7CEBFF"
-                           FontFamily="{StaticResource DisplayFont}" FontSize="12.5" FontWeight="Bold"/>
+                           FontFamily="{StaticResource DisplayFont}" FontSize="13" FontWeight="Bold"/>
               </StackPanel>
 
               <!-- Open Floating 11-Bar Reactive Audio Equalizer + Quiet Counters -->
@@ -800,53 +808,8 @@ $xamlRaw = @'
                   <Border x:Name="EqBar9" Width="3.5" Height="11" CornerRadius="1.8" Margin="2,0" VerticalAlignment="Bottom" Background="#48C9FF"/>
                   <Border x:Name="EqBar10" Width="3.5" Height="6" CornerRadius="1.8" Margin="2,0" VerticalAlignment="Bottom" Background="#3EE6FF"/>
                 </StackPanel>
-                <TextBlock x:Name="InlineStatsText" Text="Qwen 0  &#x00B7;  Piper 0" Foreground="#8FA3C8" FontSize="10" VerticalAlignment="Center"/>
+                <TextBlock x:Name="InlineStatsText" Text="Qwen 0  &#x00B7;  Piper 0" Foreground="#8FA3C8" FontSize="10.5" VerticalAlignment="Center"/>
               </StackPanel>
-            </StackPanel>
-
-            <!-- TRUE MULTI-SLICE VHS GLITCHING BY TJX CHROME LOGO (Dedicated spotlight, never over Kafka!) -->
-            <StackPanel x:Name="TjxBadge" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
-                        Cursor="Hand" ToolTip="Open https://github.com/T-J-X/True-Kafka-TTS" Background="Transparent">
-              <TextBlock Text="BY" Foreground="#C4D4F0" FontFamily="{StaticResource DisplayFont}" FontSize="10" FontWeight="ExtraBold"
-                         VerticalAlignment="Center" Margin="0,0,5,0" Opacity="0.88"/>
-              <Grid Width="134" Height="58" ClipToBounds="False">
-                <!-- Top/Mid sliced Cyan RGB channel -->
-                <Image x:Name="LogoCyan" Width="134" Height="58" Stretch="Uniform" Opacity="0">
-                  <Image.RenderTransform>
-                    <TransformGroup>
-                      <SkewTransform x:Name="LogoCyanSkew" AngleX="0"/>
-                      <TranslateTransform x:Name="LogoCyanTx" X="0" Y="0"/>
-                    </TransformGroup>
-                  </Image.RenderTransform>
-                </Image>
-                <!-- Mid/Bottom sliced Magenta RGB channel -->
-                <Image x:Name="LogoMag" Width="134" Height="58" Stretch="Uniform" Opacity="0">
-                  <Image.RenderTransform>
-                    <TransformGroup>
-                      <SkewTransform x:Name="LogoMagSkew" AngleX="0"/>
-                      <TranslateTransform x:Name="LogoMagTx" X="0" Y="0"/>
-                    </TransformGroup>
-                  </Image.RenderTransform>
-                </Image>
-                <!-- Crisp Base TJX Chrome Logo with Neon Blue-Violet Halo -->
-                <Image x:Name="LogoBase" Width="134" Height="58" Stretch="Uniform">
-                  <Image.Effect>
-                    <DropShadowEffect x:Name="LogoHalo" Color="#7C6BFF" BlurRadius="18" ShadowDepth="0" Opacity="0.72"/>
-                  </Image.Effect>
-                  <Image.RenderTransform>
-                    <TransformGroup>
-                      <SkewTransform x:Name="LogoBaseSkew" AngleX="0"/>
-                      <TranslateTransform x:Name="LogoBaseTx" X="0" Y="0"/>
-                    </TransformGroup>
-                  </Image.RenderTransform>
-                </Image>
-                <!-- Razor VHS Glitch Tear Band (flashes briefly on burst frames) -->
-                <Image x:Name="LogoTear" Width="134" Height="58" Stretch="Uniform" Opacity="0">
-                  <Image.RenderTransform>
-                    <TranslateTransform x:Name="LogoTearTx" X="0" Y="0"/>
-                  </Image.RenderTransform>
-                </Image>
-              </Grid>
             </StackPanel>
           </Grid>
 
@@ -899,23 +862,39 @@ $xamlRaw = @'
                 <RowDefinition Height="Auto"/>
               </Grid.RowDefinitions>
 
-              <!-- Floating Frosted Live Greeting Strip with Crystal Glass Top Sheen -->
-              <Border x:Name="GreetingCard" Grid.Row="0" BorderBrush="#4458A6FF" BorderThickness="1"
-                      CornerRadius="16" Margin="0,0,0,12" ClipToBounds="True">
+              <!-- Floating Tinted Liquid-Glass Live Greeting Strip with Top-Rim Specular Stroke -->
+              <Border x:Name="GreetingCard" Grid.Row="0" BorderThickness="1.1"
+                      CornerRadius="18" Margin="0,0,0,12" ClipToBounds="True">
+                <Border.BorderBrush>
+                  <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#72FFFFFF" Offset="0"/>
+                    <GradientStop Color="#3A3EE6FF" Offset="0.5"/>
+                    <GradientStop Color="#30A855F7" Offset="1"/>
+                  </LinearGradientBrush>
+                </Border.BorderBrush>
                 <Border.Background>
                   <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#A6141E36" Offset="0"/>
-                    <GradientStop Color="#860D1426" Offset="1"/>
+                    <GradientStop Color="#8C182442" Offset="0"/>
+                    <GradientStop Color="#72101830" Offset="0.55"/>
+                    <GradientStop Color="#7A181636" Offset="1"/>
                   </LinearGradientBrush>
                 </Border.Background>
                 <Grid>
-                  <Border Height="1" VerticalAlignment="Top" Margin="16,0,16,0" Background="#3AFFFFFF" IsHitTestVisible="False"/>
+                  <Rectangle IsHitTestVisible="False">
+                    <Rectangle.Fill>
+                      <LinearGradientBrush StartPoint="0,0" EndPoint="0.6,1">
+                        <GradientStop Color="#22FFFFFF" Offset="0"/>
+                        <GradientStop Color="#063EE6FF" Offset="0.38"/>
+                        <GradientStop Color="#00FFFFFF" Offset="0.65"/>
+                      </LinearGradientBrush>
+                    </Rectangle.Fill>
+                  </Rectangle>
                   <Grid Margin="16,12">
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="*"/>
                       <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="GreetingText" Grid.Column="0" Text="Checking Kafka TTS status..." Foreground="#F2F6FC"
+                    <TextBlock x:Name="GreetingText" Grid.Column="0" Text="Checking Kafka TTS status..." Foreground="#F4F8FF"
                                FontSize="11.5" LineHeight="17.5" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,14,0"/>
                     <Button x:Name="PlayGreetingBtn" Grid.Column="1" Style="{StaticResource GlowBluePurplePill}" VerticalAlignment="Center"
                             ToolTip="Speak this live status greeting through Spoken Players Kafka">
@@ -928,17 +907,31 @@ $xamlRaw = @'
                 </Grid>
               </Border>
 
-              <!-- Spacious Translucent Voice Chat Stage with Glass Rim Highlight -->
-              <Border x:Name="ChatStageCard" Grid.Row="1" BorderBrush="#2AFFFFFF" BorderThickness="1"
-                      CornerRadius="18" Margin="0,0,0,11" ClipToBounds="True">
+              <!-- Spacious Tinted Liquid-Glass Voice Chat Stage -->
+              <Border x:Name="ChatStageCard" Grid.Row="1" BorderThickness="1.1"
+                      CornerRadius="20" Margin="0,0,0,11" ClipToBounds="True">
+                <Border.BorderBrush>
+                  <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#5EFFFFFF" Offset="0"/>
+                    <GradientStop Color="#283EE6FF" Offset="0.5"/>
+                    <GradientStop Color="#24A855F7" Offset="1"/>
+                  </LinearGradientBrush>
+                </Border.BorderBrush>
                 <Border.Background>
-                  <LinearGradientBrush StartPoint="0,0" EndPoint="0.4,1">
-                    <GradientStop Color="#A40F172A" Offset="0"/>
-                    <GradientStop Color="#92090F1D" Offset="1"/>
+                  <LinearGradientBrush StartPoint="0,0" EndPoint="0.5,1">
+                    <GradientStop Color="#88121B34" Offset="0"/>
+                    <GradientStop Color="#780C1225" Offset="1"/>
                   </LinearGradientBrush>
                 </Border.Background>
                 <Grid>
-                  <Border Height="1" VerticalAlignment="Top" Margin="18,0,18,0" Background="#32FFFFFF" IsHitTestVisible="False"/>
+                  <Rectangle IsHitTestVisible="False">
+                    <Rectangle.Fill>
+                      <LinearGradientBrush StartPoint="0,0" EndPoint="0.5,0.8">
+                        <GradientStop Color="#1AFFFFFF" Offset="0"/>
+                        <GradientStop Color="#00FFFFFF" Offset="0.5"/>
+                      </LinearGradientBrush>
+                    </Rectangle.Fill>
+                  </Rectangle>
                   <Grid Margin="14,12">
                     <Grid.RowDefinitions>
                       <RowDefinition Height="Auto"/>
@@ -946,8 +939,8 @@ $xamlRaw = @'
                     </Grid.RowDefinitions>
                     <Grid Grid.Row="0" Margin="4,0,2,8">
                       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock x:Name="ChatHeaderLabel" Text="VOICE CHAT" Foreground="#F2F5F9" FontFamily="{StaticResource DisplayFont}" FontSize="11.5" FontWeight="ExtraBold"/>
-                        <TextBlock x:Name="SpeakFeedback" Text="  &#x00B7;  Ready through Spoken Players Kafka" Foreground="#8FA3C8" FontSize="10" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="ChatHeaderLabel" Text="VOICE CHAT" Foreground="#F4F8FF" FontFamily="{StaticResource DisplayFont}" FontSize="11.5" FontWeight="ExtraBold"/>
+                        <TextBlock x:Name="SpeakFeedback" Text="  &#x00B7;  Ready through Spoken Players Kafka" Foreground="#9AB0D6" FontSize="10" VerticalAlignment="Center"/>
                       </StackPanel>
                       <Button x:Name="ClearChatBtn" Content="Clear" Style="{StaticResource PromptChip}" Padding="10,3" FontSize="9.5" HorizontalAlignment="Right"/>
                     </Grid>
@@ -1221,7 +1214,7 @@ $xamlRaw = @'
             </Grid>
           </Grid>
 
-          <!-- ROW 3: WHISPER-QUIET TELEMETRY & KEYBOARD HINTS (Zero Overlap!) -->
+          <!-- ROW 3: WHISPER-QUIET TELEMETRY & KEYBOARD HINTS -->
           <Grid Grid.Row="3" Margin="4,10,4,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
               <TextBlock x:Name="MetaWow" Text="WoW: waiting" Foreground="#8EA3C9" FontSize="9.5" Margin="0,0,12,0"/>
@@ -1233,6 +1226,56 @@ $xamlRaw = @'
             </StackPanel>
           </Grid>
         </Grid>
+
+        <!-- ====================================================================== -->
+        <!-- LAYER 4: SIGNATURE BOTTOM-RIGHT FROSTED-GLASS BY TJX LOCKUP            -->
+        <!-- Consistent across Helper, Installer, Downloader, and Web Setup Guide!  -->
+        <!-- ====================================================================== -->
+        <Border x:Name="TjxBadge" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,22,16"
+                Background="#9E090E1C" BorderBrush="#38FFFFFF" BorderThickness="1" CornerRadius="15" Padding="13,5"
+                Cursor="Hand" ToolTip="Open https://github.com/T-J-X/True-Kafka-TTS">
+          <Border.Effect>
+            <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="3" Direction="270" Opacity="0.72"/>
+          </Border.Effect>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock Text="BY" Foreground="#D4E2FA" FontFamily="{StaticResource DisplayFont}" FontSize="10.5" FontWeight="ExtraBold"
+                       VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <Grid Width="134" Height="54" ClipToBounds="False">
+              <Image x:Name="LogoCyan" Width="134" Height="54" Stretch="Uniform" Opacity="0">
+                <Image.RenderTransform>
+                  <TransformGroup>
+                    <SkewTransform x:Name="LogoCyanSkew" AngleX="0"/>
+                    <TranslateTransform x:Name="LogoCyanTx" X="0" Y="0"/>
+                  </TransformGroup>
+                </Image.RenderTransform>
+              </Image>
+              <Image x:Name="LogoMag" Width="134" Height="54" Stretch="Uniform" Opacity="0">
+                <Image.RenderTransform>
+                  <TransformGroup>
+                    <SkewTransform x:Name="LogoMagSkew" AngleX="0"/>
+                    <TranslateTransform x:Name="LogoMagTx" X="0" Y="0"/>
+                  </TransformGroup>
+                </Image.RenderTransform>
+              </Image>
+              <Image x:Name="LogoBase" Width="134" Height="54" Stretch="Uniform">
+                <Image.Effect>
+                  <DropShadowEffect x:Name="LogoHalo" Color="#7C6BFF" BlurRadius="16" ShadowDepth="0" Opacity="0.72"/>
+                </Image.Effect>
+                <Image.RenderTransform>
+                  <TransformGroup>
+                    <SkewTransform x:Name="LogoBaseSkew" AngleX="0"/>
+                    <TranslateTransform x:Name="LogoBaseTx" X="0" Y="0"/>
+                  </TransformGroup>
+                </Image.RenderTransform>
+              </Image>
+              <Image x:Name="LogoTear" Width="134" Height="54" Stretch="Uniform" Opacity="0">
+                <Image.RenderTransform>
+                  <TranslateTransform x:Name="LogoTearTx" X="0" Y="0"/>
+                </Image.RenderTransform>
+              </Image>
+            </Grid>
+          </StackPanel>
+        </Border>
       </Grid>
     </Border>
   </Border>
@@ -1254,8 +1297,12 @@ function Load-Bitmap([string]$path) {
     return $bi
 }
 
-$heroBmp = Load-Bitmap (Join-Path $Assets 'kafka_hero.png')
-if ($heroBmp) { (Find-El 'HeroImage').Source = $heroBmp }
+$heroBmp = Load-Bitmap (Join-Path $Assets 'kafka_studio_hero.jpg')
+if (-not $heroBmp) { $heroBmp = Load-Bitmap (Join-Path $Assets 'kafka_hero.png') }
+if ($heroBmp) {
+    (Find-El 'HeroImage').Source = $heroBmp
+    (Find-El 'HeroBlurImage').Source = $heroBmp
+}
 $avBmp = Load-Bitmap (Join-Path $Assets 'kafka_avatar.png')
 if ($avBmp) { (Find-El 'AvatarImg').Source = $avBmp }
 
@@ -1484,23 +1531,22 @@ function Apply-GlassTheme([bool]$lightMode) {
         (Find-El 'PlayerEditBox').Foreground = Brush '#111A2E'
         (Find-El 'ThemeIcon').Data = [Windows.Media.Geometry]::Parse('M12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7M12,1L14.39,5.42L19.53,4.47L18.58,9.61L23,12L18.58,14.39L19.53,19.53L14.39,18.58L12,23L9.61,18.58L4.47,19.53L5.42,14.39L1,12L5.42,9.61L4.47,4.47L9.61,5.42L12,1Z')
     } else {
-        # Midnight Storm Crystal Smoked Glass (matches Windows Dark Mode)
-        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#EA0B101C'), 0.00)))
-        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#D60D1424'), 0.44)))
-        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#8810182C'), 0.55)))
-        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#14141D32'), 0.64)))
-        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#000C111D'), 0.74)))
+        # Midnight Liquid-Glass Tinted Panels (matches Windows Dark Mode)
+        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#C40A1022'), 0.00)))
+        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#AC0E162E'), 0.46)))
+        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#58121B36'), 0.56)))
+        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#000C111D'), 0.65)))
         (Find-El 'LeftScrim').Fill = $scrim
         (Find-El 'HeroTitleText').Foreground = Brush '#F8FAFC'
-        (Find-El 'NavCapsule').Background    = Brush '#820E1526'
-        (Find-El 'UtilCapsule').Background   = Brush '#820E1526'
-        (Find-El 'GreetingCard').Background  = Make-GradBrush '#A6141E36' '#9410192E' '#860D1426' 0 0 1 1
-        (Find-El 'ChatStageCard').Background = Make-GradBrush '#A40F172A' '#9A0C1323' '#92090F1D' 0 0 0.4 1
-        (Find-El 'ComposerShell').Background = Brush '#B60B1120'
-        (Find-El 'GreetingText').Foreground  = Brush '#F2F6FC'
-        (Find-El 'ChatHeaderLabel').Foreground = Brush '#F2F5F9'
-        (Find-El 'SpeakInput').Foreground    = Brush '#F2F5F9'
-        (Find-El 'PlayerEditBox').Foreground = Brush '#F2F5F9'
+        (Find-El 'NavCapsule').Background    = Brush '#72121B34'
+        (Find-El 'UtilCapsule').Background   = Brush '#72121B34'
+        (Find-El 'GreetingCard').Background  = Make-GradBrush '#8C182442' '#72101830' '#7A181636' 0 0 1 1
+        (Find-El 'ChatStageCard').Background = Make-GradBrush '#88121B34' '#7E0E162B' '#780C1225' 0 0 0.5 1
+        (Find-El 'ComposerShell').Background = Brush '#9A0D152A'
+        (Find-El 'GreetingText').Foreground  = Brush '#F4F8FF'
+        (Find-El 'ChatHeaderLabel').Foreground = Brush '#F4F8FF'
+        (Find-El 'SpeakInput').Foreground    = Brush '#F4F8FF'
+        (Find-El 'PlayerEditBox').Foreground = Brush '#F4F8FF'
         (Find-El 'ThemeIcon').Data = [Windows.Media.Geometry]::Parse('M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A9,9 0 0,0 21,12C21,11.5 20.96,11 20.87,10.5C20.22,11.4 19.18,12 18,12A6,6 0 0,1 12,6C12,4.82 12.6,3.78 13.5,3.13C13,3.04 12.5,3 12,3Z')
     }
 }
@@ -2052,11 +2098,6 @@ $animTimer.Add_Tick({
             $eqBars[$i].Height = 3.0
             $eqBars[$i].Opacity = 0.26
         }
-    }
-
-    if ($script:tickCount % 15 -eq 0) {
-        $el = (Get-Date) - $startUtc
-        (Find-El 'OsdClock').Text = ('PLAY  SP // 24KHZ HI-FI  {0:00}:{1:00}:{2:00}' -f [int]$el.TotalHours, $el.Minutes, $el.Seconds)
     }
 
     if ($script:savedBadgeTicks -gt 0) {

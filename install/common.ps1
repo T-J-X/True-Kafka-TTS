@@ -121,7 +121,7 @@ function Write-GlitchStep([int]$Index, [int]$Total, [string]$Title) {
     $bgSlt = Get-AnsiBg 20 26 40
     $rst   = Get-AnsiReset
     Write-Host ''
-    Write-Host ("  $bgSlt $cMag$([char]0x25CF) PLAY $cWht{0:00}/{1:00} $cMut| $($sb.ToString()) $cCyn{2,3}% $cMut| SP $tc $rst" -f $Index, $Total, $pct)
+    Write-Host ("  $bgSlt $cMag$([char]0x25CF) STEP $cWht{0:00}/{1:00} $cMut| $($sb.ToString()) $cCyn{2,3}% $cMut| $tc $rst" -f $Index, $Total, $pct)
     Write-Host "  $cCyn$([char]0x25B8) $cWht$Title$rst"
 }
 
@@ -195,7 +195,7 @@ function Show-GlitchBanner([string]$Subtitle = 'QWEN3-TTS 1.7B GPU + KAFKA PIPER
 
     Write-Host ''
     Write-Host "  $cCyn$tl$bar$tr$rst"
-    $osd = ("  $([char]0x25B6) PLAY  SP // 24KHZ HI-FI  //  $tc            CH-03 // SPOKEN PLAYERS").PadRight($inner)
+    $osd = ("  TRUE KAFKA TTS  //  SPOKEN PLAYERS SAPI-5  //  $tc").PadRight($inner)
     if ($osd.Length -gt $inner) { $osd = $osd.Substring(0, $inner) }
     Write-Host "  $cCyn$vt$bgHdr$cGrn$osd$rst$cCyn$vt$rst"
     Write-Host "  $cCyn$ml$bar$mr$rst"

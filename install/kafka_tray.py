@@ -836,7 +836,7 @@ def show_tutorial_window(port: int) -> int:
     tk.Frame(root, bg=MAGENTA, height=3).pack(fill="x")
     osd = tk.Frame(root, bg="#0F1420", padx=18, pady=6)
     osd.pack(fill="x")
-    rec_lbl = tk.Label(osd, text="▶ PLAY   SP // 24KHZ HI-FI   00:00:00", fg=CYAN, bg="#0F1420",
+    rec_lbl = tk.Label(osd, text="VOICE STUDIO  ·  SPOKEN PLAYERS SAPI-5", fg=CYAN, bg="#0F1420",
                        font=("JetBrains Mono", 8, "bold"))
     rec_lbl.pack(side="left")
     gh_lbl = tk.Label(osd, text="github.com/T-J-X/True-Kafka-TTS", fg="#F4B99D", bg="#0F1420",
@@ -866,9 +866,7 @@ def show_tutorial_window(port: int) -> int:
     glitch_step = [0]
 
     def tick_clock() -> None:
-        sec = int(time.monotonic() - started_mono)
-        rec_lbl.config(text=f"▶ PLAY   SP // 24KHZ HI-FI   {sec // 3600:02d}:{(sec % 3600) // 60:02d}:{sec % 60:02d}")
-        root.after(1000, tick_clock)
+        return
 
     def tick_glitch() -> None:
         step = glitch_step[0]

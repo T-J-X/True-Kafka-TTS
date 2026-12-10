@@ -69,7 +69,9 @@ function Start-DownloadHud {
         $rawBase = "https://raw.githubusercontent.com/$Repo/main/install"
         $files = @(
             @{ Url = "$rawBase/download-ui.ps1"; Dst = (Join-Path $uiDir 'download-ui.ps1'); Always = $true },
-            @{ Url = "$rawBase/assets/kafka_hero.png"; Dst = (Join-Path $assetsDir 'kafka_hero.png'); Always = $false },
+            @{ Url = "$rawBase/assets/kafka_download_hero.jpg"; Dst = (Join-Path $assetsDir 'kafka_download_hero.jpg'); Always = $false },
+            @{ Url = "$rawBase/assets/kafka_avatar.png"; Dst = (Join-Path $assetsDir 'kafka_avatar.png'); Always = $false },
+            @{ Url = "$rawBase/assets/kafka_app.ico"; Dst = (Join-Path $assetsDir 'kafka_app.ico'); Always = $false },
             @{ Url = "$rawBase/assets/tjx_logo.png"; Dst = (Join-Path $assetsDir 'tjx_logo.png'); Always = $false },
             @{ Url = "$rawBase/assets/tjx_logo_cyan.png"; Dst = (Join-Path $assetsDir 'tjx_logo_cyan.png'); Always = $false },
             @{ Url = "$rawBase/assets/tjx_logo_mag.png"; Dst = (Join-Path $assetsDir 'tjx_logo_mag.png'); Always = $false },
@@ -108,7 +110,7 @@ function Show-BootstrapBanner {
     $hz = [string][char]0x2500; $vt = [char]0x2502; $ml = [char]0x251C; $mr = [char]0x2524
     $w = 72; $bar = $hz * $w
     $tc = (Get-Date).ToString('HH:mm:ss')
-    $l1 = ("  $([char]0x25B6) PLAY  SP // 24KHZ HI-FI  //  $tc       CH-03 // SPOKEN PLAYERS").PadRight($w)
+    $l1 = ('  TRUE KAFKA TTS  //  SPOKEN PLAYERS SAPI-5  //  ONE-LINE INSTALLER').PadRight($w)
     $l2 = ('  TRUE KAFKA TTS  //  BY TJX').PadRight($w)
     $l3 = ('  Qwen3-TTS 1.7B GPU + Piper CPU Backup + Signed Rust SAPI-5 Bridge').PadRight($w)
     $l4 = ('  https://github.com/T-J-X/True-Kafka-TTS').PadRight($w)
