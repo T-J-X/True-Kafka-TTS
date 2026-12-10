@@ -45,13 +45,17 @@ New-Item -Path 'HKCU:\Software\KafkaKitTest' -Force | Out-Null
     Remove-Item -LiteralPath (Join-Path $releases "kit-$Version\release-notes.md")
 }
 
-function Invoke-Get([hashtable]$Env = @{}) {
+# Every run starts from the same settings: nothing one run pins carries into the next.
+function Set-GetEnv([hashtable]$Env = @{}) {
     $env:KAFKA_KIT_API = "http://127.0.0.1:$Port"
     $env:KAFKA_KIT_DIR = $root
     $env:KAFKA_KIT_NONINTERACTIVE = '1'
     $env:KAFKA_KIT_SETTINGS_KEY = 'HKCU:\Software\KafkaKitTest'
     $env:KAFKA_KIT_VERSION = $null
     foreach ($k in $Env.Keys) { Set-Item -Path "env:$k" -Value $Env[$k] }
+}
+function Invoke-Get([hashtable]$Env = @{}) {
+    Set-GetEnv $Env
     $out = Join-Path $work 'run.out'
     $p = Start-Process -FilePath powershell.exe -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError "$out.err" `
         -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $repo 'get-kafka.ps1')`""
@@ -59,7 +63,8 @@ function Invoke-Get([hashtable]$Env = @{}) {
     return @($p.ExitCode, $text)
 }
 # As users run it: irm hands iex the text as it came, with any byte-order mark still at the front.
-function Invoke-GetIex {
+function Invoke-GetIex([hashtable]$Env = @{}) {
+    Set-GetEnv $Env
     $getPath = (Join-Path $repo 'get-kafka.ps1').Replace("'", "''")
     $command = "Invoke-Expression ([Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes('$getPath')))"
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
