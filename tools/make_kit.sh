@@ -77,7 +77,7 @@ if [ -n "$OFFLINE" ]; then
 fi
 find "$STAGE" \( -name '__pycache__' -o -name '.pytest_cache' \) -type d -prune -exec rm -rf {} +
 echo "$VERSION" > "$STAGE/KafkaTTS/kit-version.txt"
-(cd "$STAGE/KafkaTTS" && find -L . -type f ! -name kit-manifest.txt -printf '%s %P\n' | LC_ALL=C sort -k2 > kit-manifest.txt)
+(cd "$STAGE/KafkaTTS" && find -L . \( -name '__pycache__' -o -name '.pytest_cache' \) -type d -prune -o -type f ! -name kit-manifest.txt -printf '%s %P\n' | LC_ALL=C sort -k2 > kit-manifest.txt)
 [ "$NAME" = KafkaTTS ] || mv "$STAGE/KafkaTTS" "$STAGE/$NAME"
 rm -f "$OUT"
 (cd "$STAGE" && python3 - "$OUT" "$NAME" <<'PY'
@@ -85,7 +85,7 @@ import os, sys, zipfile
 out = sys.argv[1]
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
     for root, dirs, files in os.walk(sys.argv[2], followlinks=True):
-        dirs.sort()
+        dirs[:] = sorted(d for d in dirs if d not in ("__pycache__", ".pytest_cache"))
         for name in sorted(files):
             path = os.path.join(root, name)
             stored = name.endswith((".safetensors", ".whl", ".exe"))  # already compressed; storing is much faster

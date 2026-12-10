@@ -268,25 +268,26 @@ $xamlRaw = @'
             </StackPanel>
           </Border>
 
-          <!-- Animated VHS Glitch BY TJX Logo (bottom-right) -->
-          <Border x:Name="TjxBadge" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,22,18"
-                  Background="#990D121D" BorderBrush="#33F2F5F9" BorderThickness="1" CornerRadius="10" Padding="10,6" Cursor="Hand"
-                  ToolTip="Open https://github.com/T-J-X/True-Kafka-TTS">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <TextBlock Text="BY" Foreground="#F2F5F9" FontSize="11" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,8,0"/>
-              <Grid Width="118" Height="50">
-                <Image x:Name="LogoCyan" Stretch="Uniform" Opacity="0">
-                  <Image.RenderTransform><TranslateTransform x:Name="LogoCyanTx" X="-4" Y="-1"/></Image.RenderTransform>
-                </Image>
-                <Image x:Name="LogoMag" Stretch="Uniform" Opacity="0">
-                  <Image.RenderTransform><TranslateTransform x:Name="LogoMagTx" X="4" Y="1"/></Image.RenderTransform>
-                </Image>
-                <Image x:Name="LogoBase" Stretch="Uniform">
-                  <Image.RenderTransform><TranslateTransform x:Name="LogoBaseTx" X="0" Y="0"/></Image.RenderTransform>
-                </Image>
-              </Grid>
-            </StackPanel>
-          </Border>
+          <!-- Floating Animated Chromatic BY TJX Chrome Logo (matches tutorial.html) -->
+          <StackPanel x:Name="TjxBadge" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                      Margin="0,0,22,14" Cursor="Hand" ToolTip="Open https://github.com/T-J-X/True-Kafka-TTS" Background="Transparent">
+            <TextBlock Text="BY" Foreground="#F2F5F9" FontFamily="{StaticResource DisplayFont}" FontSize="12" FontWeight="ExtraBold"
+                       VerticalAlignment="Center" Margin="0,0,8,0">
+              <TextBlock.Effect><DropShadowEffect Color="#000000" BlurRadius="8" ShadowDepth="0" Opacity="0.95"/></TextBlock.Effect>
+            </TextBlock>
+            <Grid Width="168" Height="72">
+              <Image x:Name="LogoCyan" Stretch="Uniform" Opacity="0" RenderOptions.BitmapScalingMode="HighQuality">
+                <Image.RenderTransform><TranslateTransform x:Name="LogoCyanTx" X="-5" Y="-1"/></Image.RenderTransform>
+              </Image>
+              <Image x:Name="LogoMag" Stretch="Uniform" Opacity="0" RenderOptions.BitmapScalingMode="HighQuality">
+                <Image.RenderTransform><TranslateTransform x:Name="LogoMagTx" X="5" Y="1"/></Image.RenderTransform>
+              </Image>
+              <Image x:Name="LogoBase" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality">
+                <Image.Effect><DropShadowEffect Color="#3EE6FF" BlurRadius="18" ShadowDepth="0" Opacity="0.62"/></Image.Effect>
+                <Image.RenderTransform><TranslateTransform x:Name="LogoBaseTx" X="0" Y="0"/></Image.RenderTransform>
+              </Image>
+            </Grid>
+          </StackPanel>
         </Grid>
       </Border>
 
@@ -474,10 +475,12 @@ if ($heroBmp) { (Find-El 'HeroImage').Source = $heroBmp }
 $avBmp = Load-Bitmap $AvatarPath
 if ($avBmp) { (Find-El 'AvatarImg').Source = $avBmp }
 $logoBmp = Load-Bitmap $LogoPath
+$logoCyanBmp = Load-Bitmap (Join-Path $Assets 'tjx_logo_cyan.png')
+$logoMagBmp  = Load-Bitmap (Join-Path $Assets 'tjx_logo_mag.png')
 if ($logoBmp) {
     (Find-El 'LogoBase').Source = $logoBmp
-    (Find-El 'LogoCyan').Source = $logoBmp
-    (Find-El 'LogoMag').Source = $logoBmp
+    (Find-El 'LogoCyan').Source = if ($logoCyanBmp) { $logoCyanBmp } else { $logoBmp }
+    (Find-El 'LogoMag').Source  = if ($logoMagBmp)  { $logoMagBmp }  else { $logoBmp }
 }
 
 # Populate telemetry & defaults

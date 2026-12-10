@@ -11,8 +11,8 @@ jobs:
   server:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install (CPU PyTorch, qwen-tts without its GPU extras)
@@ -33,8 +33,8 @@ jobs:
   bridge-linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install numpy
@@ -57,8 +57,8 @@ jobs:
   bridge-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install numpy scipy pytest "piper-tts==1.9.0" "pystray==0.19.5" pillow
@@ -84,7 +84,7 @@ jobs:
       - name: Installer checks (Windows PowerShell 5.1)
         shell: powershell
         run: ./install/tests/installer_checks.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kafka_sapi-dll
           path: bridge/target/release/kafka_sapi.dll
