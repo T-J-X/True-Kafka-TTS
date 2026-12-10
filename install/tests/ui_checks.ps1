@@ -81,6 +81,11 @@ Check "all $($heroes.Count) hero backdrops are 16:9 and at least 1280 wide" ($of
 
 if (-not $NoShots) {
     New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+    # A hosted runner's screen is 1024x768, smaller than the windows: make it a normal desktop where that is possible.
+    try {
+        if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null }
+    } catch { }
+    Write-Host "screen: $([Windows.SystemParameters]::PrimaryScreenWidth) x $([Windows.SystemParameters]::PrimaryScreenHeight)"
     $shots = @(
         @{ Name = 'helper-voice-green';  Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '0'; Theme = 'dark' },
         @{ Name = 'helper-wow-green';    Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '1'; Theme = 'dark' },
@@ -115,7 +120,7 @@ if (-not $NoShots) {
 
         $img = [Drawing.Image]::FromFile($png)
         try {
-            Check "$($shot.Name): rendered at window size" ($img.Width -ge 1000 -and $img.Height -ge 600) "($($img.Width) x $($img.Height))"
+            Check "$($shot.Name): rendered at the designed size" ($img.Width -ge 1100 -and $img.Height -ge 630) "($($img.Width) x $($img.Height))"
             if ($EmitShots) {
                 # Flatten the window's transparent rounded corners onto the dark shell colour, then JPEG.
                 $flat = New-Object Drawing.Bitmap($img.Width, $img.Height, [Drawing.Imaging.PixelFormat]::Format24bppRgb)

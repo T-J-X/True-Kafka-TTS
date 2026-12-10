@@ -1047,10 +1047,18 @@ if ($env:KAFKA_UI_SHOT) {
             param($sender, $tickArgs)
             $sender.Stop()
             try {
+                # The designed size comes from the XAML: a screen smaller than the window (a CI runner) clamps the real one
                 $shotW = [int][Math]::Ceiling($window.ActualWidth)
                 $shotH = [int][Math]::Ceiling($window.ActualHeight)
+                if ($xamlRaw -match '<Window[^>]*?\sWidth="(\d+)"\s+Height="(\d+)"') { $shotW = [int]$Matches[1]; $shotH = [int]$Matches[2] }
+                $shotRoot = $window.Content
+                if ($window.ActualWidth -lt $shotW -or $window.ActualHeight -lt $shotH) {
+                    $shotRoot.Measure((New-Object Windows.Size($shotW, $shotH)))
+                    $shotRoot.Arrange((New-Object Windows.Rect(0, 0, $shotW, $shotH)))
+                    $shotRoot.UpdateLayout()
+                }
                 $rtb = New-Object Windows.Media.Imaging.RenderTargetBitmap($shotW, $shotH, 96, 96, [Windows.Media.PixelFormats]::Pbgra32)
-                $rtb.Render($window)
+                $rtb.Render($shotRoot)
                 $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder
                 $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($rtb))
                 $shotStream = [IO.File]::Create($env:KAFKA_UI_SHOT)
