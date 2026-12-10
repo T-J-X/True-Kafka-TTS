@@ -19,11 +19,31 @@ $Root = if ($env:KAFKA_KIT_DIR) { $env:KAFKA_KIT_DIR } else { Join-Path $env:LOC
 $Unattended = $env:KAFKA_KIT_NONINTERACTIVE -eq '1'   # tests: no questions, no pauses
 $Again = 'Then paste the same line into PowerShell again: it carries on where it stopped.'
 
+$script:Esc = [char]27
+function Cfg([int]$r, [int]$g, [int]$b) { return "$($script:Esc)[38;2;$r;$g;${b}m" }
+function Cbg([int]$r, [int]$g, [int]$b) { return "$($script:Esc)[48;2;$r;$g;${b}m" }
+function Crst { return "$($script:Esc)[0m" }
+function Enable-Vt {
+    try {
+        if (-not ('KafkaGetVt' -as [type])) {
+            Add-Type -Namespace '' -Name KafkaGetVt -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern System.IntPtr GetStdHandle(int n);
+[DllImport("kernel32.dll")] public static extern bool GetConsoleMode(System.IntPtr h, out uint m);
+[DllImport("kernel32.dll")] public static extern bool SetConsoleMode(System.IntPtr h, uint m);
+'@ -ErrorAction SilentlyContinue
+        }
+        $h = [KafkaGetVt]::GetStdHandle(-11); $m = [uint32]0
+        if ([KafkaGetVt]::GetConsoleMode($h, [ref]$m)) { [void][KafkaGetVt]::SetConsoleMode($h, ($m -bor 4)) }
+    } catch { }
+}
 function Say([string]$Text, [string]$Color = 'Gray') { Write-Host $Text -ForegroundColor $Color }
 function Step([string]$Text) {
+    Enable-Vt
+    $cMag = Cfg 200 46 134; $cCyn = Cfg 62 230 255; $cWht = Cfg 242 245 249; $rst = Crst
+    $bar = ([string][char]0x2500) * 34
     Write-Host ''
-    Write-Host '  //----------------------------------------------------------------------//' -ForegroundColor DarkMagenta
-    Write-Host "  >> $Text" -ForegroundColor Cyan
+    Write-Host "  $cMag$bar$cCyn$bar$rst"
+    Write-Host "  $cCyn$([char]0x25B8) $cWht$Text$rst"
 }
 # Stops with what failed and the one thing to do.
 function Fail([string]$What, [string]$Fix) { throw "$What`n  Do this: $Fix" }
@@ -75,41 +95,31 @@ function Start-DownloadHud {
 }
 
 function Show-BootstrapBanner {
-    $art = @(
-        '   _____ ____  _   _ _____   _  __    _    _____ _  __    _     _____ _____ ____  ',
-        '  |_   _|  _ \| | | | ____| | |/ /   / \  |  ___| |/ /   / \   |_   _|_   _/ ___| ',
-        '    | | | |_) | | | |  _|   | '' /   / _ \ | |_  | '' /   / _ \    | |   | | \___ \ ',
-        '    | | |  _ <| |_| | |___  | . \  / ___ \|  _| | . \  / ___ \   | |   | |  ___) |',
-        '    |_| |_| \_\\___/|_____| |_|\_\/_/   \_\_|   |_|\_\/_/   \_\  |_|   |_| |____/ '
-    )
+    Enable-Vt
     $interactive = (-not $Unattended)
     try { if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { $interactive = $false } } catch { $interactive = $false }
     if ($interactive) {
-        try { $Host.UI.RawUI.WindowTitle = 'True Kafka TTS by TJX - One-Line Installer'; $Host.UI.RawUI.BackgroundColor = 'Black'; Clear-Host } catch { }
-        $noise = @('#', '@', '%', '/', '\', '*', '=', '~', '^', '!', ':')
-        $rng = New-Object Random
-        foreach ($f in @(@{ C = 'DarkMagenta'; R = 36 }, @{ C = 'Cyan'; R = 16 }, @{ C = 'Red'; R = 6 })) {
-            try { [Console]::SetCursorPosition(0, 0) } catch { }
-            Write-Host ''
-            Write-Host '  // [SYNCING SIGNAL :: TRUE KAFKA TTS // BY TJX] //' -ForegroundColor $f.C
-            foreach ($row in $art) {
-                $ch = $row.ToCharArray()
-                for ($k = 0; $k -lt $ch.Length; $k++) { if ($ch[$k] -ne ' ' -and $rng.Next(100) -lt $f.R) { $ch[$k] = $noise[$rng.Next($noise.Length)] } }
-                Write-Host (New-Object string (,$ch)) -ForegroundColor $f.C
-            }
-            Start-Sleep -Milliseconds 100
-        }
-        try { [Console]::SetCursorPosition(0, 0) } catch { }
+        try { $Host.UI.RawUI.WindowTitle = 'True Kafka TTS by TJX // Downloader'; Clear-Host } catch { }
     }
+    $cMag  = Cfg 200 46 134; $cCyn = Cfg 62 230 255; $cWht = Cfg 242 245 249
+    $cMut  = Cfg 155 168 194; $cRust = Cfg 244 185 157; $cGrn = Cfg 50 230 124
+    $bgHdr = Cbg 20 26 40; $bgSlt = Cbg 30 38 56; $rst = Crst
+    $tl = [char]0x256D; $tr = [char]0x256E; $bl = [char]0x2570; $br = [char]0x256F
+    $hz = [string][char]0x2500; $vt = [char]0x2502; $ml = [char]0x251C; $mr = [char]0x2524
+    $w = 72; $bar = $hz * $w
+    $tc = (Get-Date).ToString('HH:mm:ss')
+    $l1 = ("  $([char]0x25B6) PLAY  SP // 24KHZ HI-FI  //  $tc       CH-03 // SPOKEN PLAYERS").PadRight($w)
+    $l2 = ('  TRUE KAFKA TTS  //  BY TJX').PadRight($w)
+    $l3 = ('  Qwen3-TTS 1.7B GPU + Piper CPU Backup + Signed Rust SAPI-5 Bridge').PadRight($w)
+    $l4 = ('  https://github.com/T-J-X/True-Kafka-TTS').PadRight($w)
     Write-Host ''
-    Write-Host '  [PLAY >]  SP   //   HI-FI STEREO   //   24KHZ NEURAL' -ForegroundColor Green
-    Write-Host '  =================================================================================' -ForegroundColor DarkMagenta
-    $cols = @('Magenta', 'Magenta', 'White', 'Cyan', 'DarkCyan')
-    for ($k = 0; $k -lt $art.Count; $k++) { Write-Host $art[$k] -ForegroundColor $cols[$k] }
-    Write-Host '  =================================================================================' -ForegroundColor DarkMagenta
-    Write-Host '    True Kafka TTS   //   by TJX   //   https://github.com/T-J-X/True-Kafka-TTS' -ForegroundColor White
-    Write-Host '    >> One-Line Downloader & Installer for World of Warcraft' -ForegroundColor Cyan
-    Write-Host '  =================================================================================' -ForegroundColor DarkMagenta
+    Write-Host "  $cCyn$tl$bar$tr$rst"
+    Write-Host "  $cCyn$vt$bgHdr$cGrn$($l1.Substring(0, $w))$rst$cCyn$vt$rst"
+    Write-Host "  $cCyn$ml$bar$mr$rst"
+    Write-Host "  $cCyn$vt$bgSlt$cWht$($l2.Substring(0, $w))$rst$cCyn$vt$rst"
+    Write-Host "  $cCyn$vt$bgSlt$cMut$($l3.Substring(0, $w))$rst$cCyn$vt$rst"
+    Write-Host "  $cCyn$vt$bgSlt$cRust$($l4.Substring(0, $w))$rst$cCyn$vt$rst"
+    Write-Host "  $cMag$bl$bar$br$rst"
     Write-Host ''
 }
 
