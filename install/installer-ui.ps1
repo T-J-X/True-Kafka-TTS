@@ -727,195 +727,6 @@ $xamlRaw = @'
       </Setter>
     </Style>
     <!-- KIT:END -->
-
-
-    <!-- Luminous Neon-Glass Primary Pill CTA (Magenta -> Violet -> Electric Blue) -->
-    <Style x:Key="LuminousPrimaryPill" TargetType="Button">
-      <Setter Property="Background">
-        <Setter.Value>
-          <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#E03B9D" Offset="0"/>
-            <GradientStop Color="#9A3CF5" Offset="0.55"/>
-            <GradientStop Color="#2B9BFF" Offset="1"/>
-          </LinearGradientBrush>
-        </Setter.Value>
-      </Setter>
-      <Setter Property="Foreground" Value="#F8FAFC"/>
-      <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
-      <Setter Property="FontWeight" Value="ExtraBold"/>
-      <Setter Property="FontSize" Value="12.5"/>
-      <Setter Property="Padding" Value="22,10"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="BorderBrush" Value="#AAFFFFFF"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="19"
-                    RenderTransformOrigin="0.5,0.5" SnapsToDevicePixels="True">
-              <Border.Effect>
-                <DropShadowEffect Color="#9A3CF5" BlurRadius="18" ShadowDepth="2" Direction="270" Opacity="0.60"/>
-              </Border.Effect>
-              <Grid>
-                <Border Height="1" VerticalAlignment="Top" Margin="14,1,14,0" Background="#77FFFFFF" CornerRadius="1" IsHitTestVisible="False"/>
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
-              </Grid>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background">
-                  <Setter.Value>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                      <GradientStop Color="#F252B1" Offset="0"/>
-                      <GradientStop Color="#B159FF" Offset="0.52"/>
-                      <GradientStop Color="#47C2FF" Offset="1"/>
-                    </LinearGradientBrush>
-                  </Setter.Value>
-                </Setter>
-                <Setter TargetName="bd" Property="BorderBrush" Value="#3EE6FF"/>
-                <Setter TargetName="bd" Property="Effect">
-                  <Setter.Value>
-                    <DropShadowEffect Color="#3EE6FF" BlurRadius="22" ShadowDepth="0" Opacity="0.72"/>
-                  </Setter.Value>
-                </Setter>
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="bd" Property="RenderTransform">
-                  <Setter.Value><ScaleTransform ScaleX="0.965" ScaleY="0.965"/></Setter.Value>
-                </Setter>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Frosted Smoked-Glass Pill Button -->
-    <Style x:Key="GlassPillBtn" TargetType="Button">
-      <Setter Property="Background" Value="#78141C30"/>
-      <Setter Property="Foreground" Value="#E8F0FC"/>
-      <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
-      <Setter Property="FontWeight" Value="Bold"/>
-      <Setter Property="FontSize" Value="11.5"/>
-      <Setter Property="Padding" Value="16,9"/>
-      <Setter Property="BorderBrush" Value="#34FFFFFF"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="18"
-                    RenderTransformOrigin="0.5,0.5" SnapsToDevicePixels="True">
-              <Grid>
-                <Border Height="1" VerticalAlignment="Top" Margin="12,1,12,0" Background="#28FFFFFF" CornerRadius="1" IsHitTestVisible="False"/>
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
-              </Grid>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#A81E2B4A"/>
-                <Setter TargetName="bd" Property="BorderBrush" Value="#AA3EE6FF"/>
-                <Setter Property="Foreground" Value="#FFFFFF"/>
-                <Setter TargetName="bd" Property="Effect">
-                  <Setter.Value><DropShadowEffect Color="#3EE6FF" BlurRadius="14" ShadowDepth="0" Opacity="0.38"/></Setter.Value>
-                </Setter>
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="bd" Property="RenderTransform">
-                  <Setter.Value><ScaleTransform ScaleX="0.97" ScaleY="0.97"/></Setter.Value>
-                </Setter>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Frosted Glass Input Capsule -->
-    <Style x:Key="GlassInputBox" TargetType="TextBox">
-      <Setter Property="Background" Value="#9E090E1C"/>
-      <Setter Property="Foreground" Value="#F4F7FC"/>
-      <Setter Property="CaretBrush" Value="#3EE6FF"/>
-      <Setter Property="SelectionBrush" Value="#889B4DFF"/>
-      <Setter Property="BorderBrush" Value="#34FFFFFF"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Padding" Value="13,8"/>
-      <Setter Property="FontSize" Value="12"/>
-      <Setter Property="VerticalContentAlignment" Value="Center"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="TextBox">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="13"
-                    Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
-              <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Margin="0"
-                            HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="BorderBrush" Value="#773EE6FF"/>
-              </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="bd" Property="BorderBrush" Value="#3EE6FF"/>
-                <Setter TargetName="bd" Property="Effect">
-                  <Setter.Value><DropShadowEffect Color="#3EE6FF" BlurRadius="12" ShadowDepth="0" Opacity="0.35"/></Setter.Value>
-                </Setter>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Translucent Floating Window Controls -->
-    <Style x:Key="WinCtrlBtn" TargetType="Button">
-      <Setter Property="Background" Value="#550C111D"/>
-      <Setter Property="Foreground" Value="#D6E0F2"/>
-      <Setter Property="Width" Value="32"/>
-      <Setter Property="Height" Value="28"/>
-      <Setter Property="BorderBrush" Value="#26FFFFFF"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#AA1E2A44"/>
-                <Setter TargetName="bd" Property="BorderBrush" Value="#AA3EE6FF"/>
-                <Setter Property="Foreground" Value="#FFFFFF"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <Style x:Key="WinCloseBtn" TargetType="Button" BasedOn="{StaticResource WinCtrlBtn}">
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#E03850"/>
-                <Setter TargetName="bd" Property="BorderBrush" Value="#FF8599"/>
-                <Setter Property="Foreground" Value="#FFFFFF"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
   </Window.Resources>
 
   <!-- Outer Full-Bleed 16:9 Cinematic Storm Glass Shell (1200x676 inner matches kafka_hero.png 1:1) -->
@@ -995,14 +806,14 @@ $xamlRaw = @'
             <Border HorizontalAlignment="Left" VerticalAlignment="Center" Background="#5210182E" BorderBrush="#34FFFFFF" BorderThickness="1" CornerRadius="12" Padding="11,4">
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Ellipse Width="6" Height="6" Fill="#A855F7" Margin="0,0,8,0"/>
-                <TextBlock Text="INSTALLER  &#x00B7;  SPOKEN PLAYERS SAPI-5" Foreground="#D4E2FA" FontSize="9.5" FontWeight="Bold"/>
+                <TextBlock Text="INSTALLER  &#x00B7;  SPOKEN PLAYERS SAPI-5" Foreground="#D4E2FA" FontSize="10" FontWeight="Bold"/>
               </StackPanel>
             </Border>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-              <Button x:Name="MinBtn" Style="{StaticResource WinCtrlBtn}" ToolTip="Minimize" Margin="0,0,6,0">
+              <Button x:Name="MinBtn" Style="{StaticResource KBtnIcon}" ToolTip="Minimize" Margin="0,0,6,0">
                 <Path Width="10" Height="2" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M0,0 H10 V1.5 H0 Z"/>
               </Button>
-              <Button x:Name="CloseBtn" Style="{StaticResource WinCloseBtn}" ToolTip="Close">
+              <Button x:Name="CloseBtn" Style="{StaticResource KBtnIconClose}" ToolTip="Close">
                 <Path Width="10" Height="10" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" Data="M1,1 L9,9 M9,1 L1,9"/>
               </Button>
             </StackPanel>
@@ -1100,11 +911,11 @@ $xamlRaw = @'
                 </Rectangle>
                 <StackPanel Margin="16,11">
                   <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
-                    <TextBlock Text="WORLD OF WARCRAFT &amp; ADDON CHECK" Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontSize="10.5" FontWeight="ExtraBold"/>
-                    <TextBlock Text="  &#x00B7;  " Foreground="#607294" FontSize="10.5"/>
+                    <TextBlock Text="WORLD OF WARCRAFT &amp; ADDON CHECK" Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontSize="11" FontWeight="ExtraBold"/>
+                    <TextBlock Text="  &#x00B7;  " Foreground="#607294" FontSize="11"/>
                     <TextBlock x:Name="SourceLabel" Text="Offline Kit Ready" Foreground="#C084FC" FontSize="10" FontWeight="Bold" VerticalAlignment="Center"/>
                   </StackPanel>
-                  <TextBlock x:Name="WowHintLabel" Text="Checking WoW..." Foreground="#E8F0FC" FontSize="10.5" LineHeight="15.5" TextWrapping="Wrap"/>
+                  <TextBlock x:Name="WowHintLabel" Text="Checking WoW..." Foreground="#E8F0FC" FontSize="11" LineHeight="15.5" TextWrapping="Wrap"/>
                 </StackPanel>
               </Grid>
             </Border>
@@ -1134,21 +945,21 @@ $xamlRaw = @'
                   </Rectangle.Fill>
                 </Rectangle>
                 <StackPanel Margin="18,15">
-                  <TextBlock Text="YOUR NAME (HOW KAFKA GREETS YOU)" Foreground="#8FA3C8" FontSize="9.5" FontWeight="Bold" Margin="2,0,0,5"/>
-                  <TextBox x:Name="PlayerNameBox" Style="{StaticResource GlassInputBox}" Text="Louie" Margin="0,0,0,4"/>
-                  <TextBlock Text="Used in voice tests &amp; greetings (e.g. Louis is automatically spoken as Louie; editable anytime)." Foreground="#6F82A8" FontSize="9.5" Margin="2,0,0,13"/>
+                  <TextBlock Text="YOUR NAME (HOW KAFKA GREETS YOU)" Foreground="#8FA3C8" FontSize="10" FontWeight="Bold" Margin="2,0,0,5"/>
+                  <TextBox x:Name="PlayerNameBox" Style="{StaticResource KInput}" Text="Louie" Margin="0,0,0,4"/>
+                  <TextBlock Text="Used in voice tests &amp; greetings (e.g. Louis is automatically spoken as Louie; editable anytime)." Foreground="#6F82A8" FontSize="10" Margin="2,0,0,13"/>
 
-                  <TextBlock Text="INSTALL FOLDER" Foreground="#8FA3C8" FontSize="9.5" FontWeight="Bold" Margin="2,0,0,5"/>
+                  <TextBlock Text="INSTALL FOLDER" Foreground="#8FA3C8" FontSize="10" FontWeight="Bold" Margin="2,0,0,5"/>
                   <Grid Margin="0,0,0,14">
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="*"/>
                       <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBox x:Name="InstallDirBox" Grid.Column="0" Style="{StaticResource GlassInputBox}" Margin="0,0,8,0"/>
-                    <Button x:Name="BrowseDirBtn" Grid.Column="1" Content="BROWSE..." Style="{StaticResource GlassPillBtn}" Padding="15,8" FontSize="10.5"/>
+                    <TextBox x:Name="InstallDirBox" Grid.Column="0" Style="{StaticResource KInput}" Margin="0,0,8,0"/>
+                    <Button x:Name="BrowseDirBtn" Grid.Column="1" Content="BROWSE..." Style="{StaticResource KBtnGlass}"/>
                   </Grid>
 
-                  <CheckBox x:Name="ChkTasks" IsChecked="True" Foreground="#F2F6FC" FontSize="11.5" Margin="2,0,0,12">
+                  <CheckBox x:Name="ChkTasks" IsChecked="True" Foreground="#F2F6FC" FontSize="12" Margin="2,0,0,12">
                     <TextBlock Text="Start Kafka voice server &amp; glowing tray icon automatically when Windows boots (recommended)" TextWrapping="Wrap"/>
                   </CheckBox>
 
@@ -1163,16 +974,16 @@ $xamlRaw = @'
             <!-- Action Capsule Row -->
             <Grid Grid.Row="2">
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                <Button x:Name="InstallBtn" Style="{StaticResource LuminousPrimaryPill}" Margin="0,0,9,0">
+                <Button x:Name="InstallBtn" Style="{StaticResource KBtnPrimary}" Margin="0,0,9,0">
                   <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path Width="9" Height="10" Stretch="Uniform" Fill="#FFFFFF" Data="M1,0 L10,5.5 L1,11 Z" Margin="1,0,8,0"/>
                     <TextBlock Text="INSTALL TRUE KAFKA TTS" VerticalAlignment="Center"/>
                   </StackPanel>
                 </Button>
-                <Button x:Name="GuidePreviewBtn" Content="SETUP GUIDE" Style="{StaticResource GlassPillBtn}" Margin="0,0,8,0"/>
-                <Button x:Name="HelperPreviewBtn" Content="VOICE STUDIO" Style="{StaticResource GlassPillBtn}"/>
+                <Button x:Name="GuidePreviewBtn" Content="SETUP GUIDE" Style="{StaticResource KBtnGlass}" Margin="0,0,8,0"/>
+                <Button x:Name="HelperPreviewBtn" Content="VOICE STUDIO" Style="{StaticResource KBtnGlass}"/>
               </StackPanel>
-              <Button x:Name="CancelBtn" Content="CANCEL" Style="{StaticResource GlassPillBtn}" Foreground="#F4B99D" HorizontalAlignment="Right"/>
+              <Button x:Name="CancelBtn" Content="CANCEL" Style="{StaticResource KBtnGhost}" Foreground="{StaticResource KWarn}" HorizontalAlignment="Right"/>
             </Grid>
           </Grid>
 
@@ -1189,8 +1000,8 @@ $xamlRaw = @'
               <StackPanel>
                 <Grid>
                   <TextBlock x:Name="StepTitle" Text="INITIALIZING TRUE KAFKA TTS..." Foreground="#F8FAFC"
-                             FontFamily="{StaticResource DisplayFont}" FontSize="14.5" FontWeight="ExtraBold"/>
-                  <TextBlock x:Name="StepPct" Text="0%" Foreground="#7CEBFF" FontFamily="{StaticResource DisplayFont}" FontSize="15.5" FontWeight="ExtraBold" HorizontalAlignment="Right"/>
+                             FontFamily="{StaticResource DisplayFont}" FontSize="15" FontWeight="ExtraBold"/>
+                  <TextBlock x:Name="StepPct" Text="0%" Foreground="#7CEBFF" FontFamily="{StaticResource DisplayFont}" FontSize="15" FontWeight="ExtraBold" HorizontalAlignment="Right"/>
                 </Grid>
                 <Border x:Name="ProgTrack" Height="10" Background="#90080D18" CornerRadius="5" Margin="0,9,0,6" ClipToBounds="True">
                   <Border x:Name="ProgressFill" HorizontalAlignment="Left" Width="20" CornerRadius="5">
@@ -1208,35 +1019,35 @@ $xamlRaw = @'
             </Border>
 
             <UniformGrid Grid.Row="1" Columns="7" Margin="0,0,0,10">
-              <Border x:Name="Chip1" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="0,0,3,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="01 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip1T" Text="CHECK" Foreground="#96AAD0" FontSize="9" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip2" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="02 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip2T" Text="SIGN" Foreground="#96AAD0" FontSize="9" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip3" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="03 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip3T" Text="PYTHON" Foreground="#96AAD0" FontSize="9" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip4" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="04 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip4T" Text="SERVER" Foreground="#96AAD0" FontSize="9" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip5" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="05 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip5T" Text="SAPI-5" Foreground="#96AAD0" FontSize="9" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip6" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="06 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip6T" Text="TRAY" Foreground="#96AAD0" FontSize="9" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip7" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="3,0,0,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="07 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip7T" Text="TEST" Foreground="#96AAD0" FontSize="9" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip1" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="0,0,3,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="01 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip1T" Text="CHECK" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip2" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="02 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip2T" Text="SIGN" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip3" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="03 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip3T" Text="PYTHON" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip4" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="04 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip4T" Text="SERVER" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip5" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="05 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip5T" Text="SAPI-5" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip6" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="06 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip6T" Text="TRAY" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip7" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="3,0,0,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="07 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip7T" Text="TEST" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
             </UniformGrid>
 
             <Border Grid.Row="2" Background="#A6090E1B" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="16" Padding="10">
               <TextBox x:Name="LogBox" Background="Transparent" Foreground="#DCE6F8" BorderThickness="0"
-                       IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontSize="10.5"/>
+                       IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontSize="11"/>
             </Border>
 
             <Grid x:Name="DoneDock" Grid.Row="3" Margin="0,12,0,0" Visibility="Collapsed">
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                <Button x:Name="DoneHelperBtn" Content="OPEN VOICE STUDIO" Style="{StaticResource LuminousPrimaryPill}" Margin="0,0,8,0"/>
-                <Button x:Name="DoneGuideBtn" Content="SETUP GUIDE" Style="{StaticResource GlassPillBtn}" Margin="0,0,8,0"/>
-                <Button x:Name="DoneTestBtn" Content="TEST VOICE" Style="{StaticResource GlassPillBtn}" Margin="0,0,8,0"/>
-                <Button x:Name="DoneSimBtn" Content="SIMULATE WOW" Style="{StaticResource GlassPillBtn}"/>
+                <Button x:Name="DoneHelperBtn" Content="OPEN VOICE STUDIO" Style="{StaticResource KBtnPrimary}" Margin="0,0,8,0"/>
+                <Button x:Name="DoneGuideBtn" Content="SETUP GUIDE" Style="{StaticResource KBtnGlass}" Margin="0,0,8,0"/>
+                <Button x:Name="DoneTestBtn" Content="TEST VOICE" Style="{StaticResource KBtnGlass}" Margin="0,0,8,0"/>
+                <Button x:Name="DoneSimBtn" Content="SIMULATE WOW" Style="{StaticResource KBtnGlass}"/>
               </StackPanel>
-              <Button x:Name="DoneCloseBtn" Content="FINISH" Style="{StaticResource GlassPillBtn}" Foreground="#7CEBFF" HorizontalAlignment="Right"/>
+              <Button x:Name="DoneCloseBtn" Content="FINISH" Style="{StaticResource KBtnGlass}" HorizontalAlignment="Right"/>
             </Grid>
           </Grid>
 
           <!-- FOOTER TELEMETRY -->
           <Grid Grid.Row="2" Margin="4,10,4,0">
-            <TextBlock Text="QWEN3-TTS 1.7B GPU  &#x00B7;  PIPER CPU BACKUP  &#x00B7;  SIGNED RUST SAPI-5" Foreground="#7387AD" FontSize="9.5"/>
-            <TextBlock x:Name="FooterGh" Text="github.com/T-J-X/True-Kafka-TTS" Foreground="#3EE6FF" FontSize="9.5" HorizontalAlignment="Right" Cursor="Hand"/>
+            <TextBlock Text="QWEN3-TTS 1.7B GPU  &#x00B7;  PIPER CPU BACKUP  &#x00B7;  SIGNED RUST SAPI-5" Foreground="#7387AD" FontSize="10"/>
+            <TextBlock x:Name="FooterGh" Text="github.com/T-J-X/True-Kafka-TTS" Foreground="#3EE6FF" FontSize="10" HorizontalAlignment="Right" Cursor="Hand"/>
           </Grid>
         </Grid>
 
@@ -1246,7 +1057,7 @@ $xamlRaw = @'
                 Cursor="Hand" ToolTip="Open https://github.com/T-J-X/True-Kafka-TTS">
           <Border.Effect><DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="3" Direction="270" Opacity="0.72"/></Border.Effect>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <TextBlock Text="BY" Foreground="#D4E2FA" FontFamily="{StaticResource DisplayFont}" FontSize="10.5" FontWeight="ExtraBold"
+            <TextBlock Text="BY" Foreground="#D4E2FA" FontFamily="{StaticResource DisplayFont}" FontSize="11" FontWeight="ExtraBold"
                        VerticalAlignment="Center" Margin="0,0,8,0"/>
             <Grid Width="134" Height="54" ClipToBounds="False">
               <Image x:Name="LogoCyan" Width="134" Height="54" Stretch="Uniform" Opacity="0">

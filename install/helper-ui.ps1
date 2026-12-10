@@ -89,7 +89,7 @@ if (-not $VoiceName) {
 $xamlRaw = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="True Kafka TTS by TJX // Voice Studio"
+        Title="True Kafka TTS by TJX - Voice Studio"
         Width="1224" Height="700"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
@@ -711,317 +711,84 @@ $xamlRaw = @'
     </Style>
     <!-- KIT:END -->
 
+    <!-- Theme brushes. This window has a dark and a light glass. Every colour that differs between the two is read
+         from one of these with DynamicResource, and Apply-GlassTheme swaps the values, so a hidden tab follows too.
+         They start as the kit's dark values: the window is right even before the script has picked a theme. -->
+    <SolidColorBrush x:Key="ThemeInkHi" Color="#F5F7FC"/>
+    <SolidColorBrush x:Key="ThemeInk" Color="#D5DCEB"/>
+    <SolidColorBrush x:Key="ThemeInkMuted" Color="#93A0BC"/>
+    <SolidColorBrush x:Key="ThemeInkFaint" Color="#64718F"/>
+    <SolidColorBrush x:Key="ThemeBrand" Color="#EC5AA8"/>
+    <SolidColorBrush x:Key="ThemeAccent" Color="#5EE1FF"/>
+    <SolidColorBrush x:Key="ThemeOk" Color="#4FD8A0"/>
+    <SolidColorBrush x:Key="ThemeWarn" Color="#F5B544"/>
+    <SolidColorBrush x:Key="ThemeBad" Color="#FF6B81"/>
+    <LinearGradientBrush x:Key="ThemeGlass" StartPoint="0,0" EndPoint="0,1">
+      <GradientStop Color="#8F151D35" Offset="0"/>
+      <GradientStop Color="#8F0D1427" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="ThemeGlassRaised" StartPoint="0,0" EndPoint="0,1">
+      <GradientStop Color="#A8222C4A" Offset="0"/>
+      <GradientStop Color="#A8141C33" Offset="1"/>
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="ThemeWell" Color="#B8070B16"/>
+    <SolidColorBrush x:Key="ThemeChip" Color="#70101729"/>
+    <SolidColorBrush x:Key="ThemeHairline" Color="#2EFFFFFF"/>
+    <LinearGradientBrush x:Key="ThemeEdge" StartPoint="0,0" EndPoint="0,1">
+      <GradientStop Color="#5CFFFFFF" Offset="0"/>
+      <GradientStop Color="#1FFFFFFF" Offset="0.4"/>
+      <GradientStop Color="#14FFFFFF" Offset="1"/>
+    </LinearGradientBrush>
 
-    <!-- Luminous Neon-Glass Primary Pill CTA (Magenta -> Violet -> Electric Blue) -->
-    <Style x:Key="LuminousPrimaryPill" TargetType="Button">
-      <Setter Property="Background">
-        <Setter.Value>
-          <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#E03B9D" Offset="0"/>
-            <GradientStop Color="#9A3CF5" Offset="0.55"/>
-            <GradientStop Color="#2B9BFF" Offset="1"/>
-          </LinearGradientBrush>
-        </Setter.Value>
-      </Setter>
-      <Setter Property="Foreground" Value="#F8FAFC"/>
-      <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
-      <Setter Property="FontWeight" Value="ExtraBold"/>
-      <Setter Property="FontSize" Value="12"/>
-      <Setter Property="Padding" Value="20,9"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="BorderBrush">
-        <Setter.Value>
-          <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#AAFFFFFF" Offset="0"/>
-            <GradientStop Color="#AA3EE6FF" Offset="1"/>
-          </LinearGradientBrush>
-        </Setter.Value>
-      </Setter>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="18"
-                    RenderTransformOrigin="0.5,0.5" SnapsToDevicePixels="True">
-              <Border.Effect>
-                <DropShadowEffect Color="#9A3CF5" BlurRadius="18" ShadowDepth="2" Direction="270" Opacity="0.58"/>
-              </Border.Effect>
-              <Grid>
-                <Border Height="1" VerticalAlignment="Top" Margin="14,1,14,0" Background="#77FFFFFF" CornerRadius="1" IsHitTestVisible="False"/>
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
-              </Grid>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background">
-                  <Setter.Value>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                      <GradientStop Color="#F252B1" Offset="0"/>
-                      <GradientStop Color="#B159FF" Offset="0.52"/>
-                      <GradientStop Color="#47C2FF" Offset="1"/>
-                    </LinearGradientBrush>
-                  </Setter.Value>
-                </Setter>
-                <Setter TargetName="bd" Property="BorderBrush" Value="#3EE6FF"/>
-                <Setter TargetName="bd" Property="Effect">
-                  <Setter.Value>
-                    <DropShadowEffect Color="#3EE6FF" BlurRadius="22" ShadowDepth="0" Opacity="0.72"/>
-                  </Setter.Value>
-                </Setter>
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="bd" Property="RenderTransform">
-                  <Setter.Value>
-                    <ScaleTransform ScaleX="0.965" ScaleY="0.965"/>
-                  </Setter.Value>
-                </Setter>
-              </Trigger>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="bd" Property="Opacity" Value="0.38"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Frosted Smoked-Glass Pill Button (Cyan-Violet hover halo) -->
-    <Style x:Key="GlassPillBtn" TargetType="Button">
-      <Setter Property="Background" Value="#6E141C30"/>
-      <Setter Property="Foreground" Value="#E8F0FC"/>
-      <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
-      <Setter Property="FontWeight" Value="Bold"/>
-      <Setter Property="FontSize" Value="11"/>
-      <Setter Property="Padding" Value="15,8"/>
-      <Setter Property="BorderBrush" Value="#32FFFFFF"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="16"
-                    RenderTransformOrigin="0.5,0.5" SnapsToDevicePixels="True">
-              <Grid>
-                <Border Height="1" VerticalAlignment="Top" Margin="12,1,12,0" Background="#28FFFFFF" CornerRadius="1" IsHitTestVisible="False"/>
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
-              </Grid>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#9E1E2B4A"/>
-                <Setter TargetName="bd" Property="BorderBrush">
-                  <Setter.Value>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                      <GradientStop Color="#3EE6FF" Offset="0"/>
-                      <GradientStop Color="#B159FF" Offset="1"/>
-                    </LinearGradientBrush>
-                  </Setter.Value>
-                </Setter>
-                <Setter Property="Foreground" Value="#FFFFFF"/>
-                <Setter TargetName="bd" Property="Effect">
-                  <Setter.Value>
-                    <DropShadowEffect Color="#3EE6FF" BlurRadius="14" ShadowDepth="0" Opacity="0.38"/>
-                  </Setter.Value>
-                </Setter>
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="bd" Property="RenderTransform">
-                  <Setter.Value>
-                    <ScaleTransform ScaleX="0.97" ScaleY="0.97"/>
-                  </Setter.Value>
-                </Setter>
-              </Trigger>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="bd" Property="Opacity" Value="0.35"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Electric Blue-Violet Luminous Accent Pill (Play Greeting / Copy /sp) -->
-    <Style x:Key="GlowBluePurplePill" TargetType="Button">
-      <Setter Property="Background">
-        <Setter.Value>
-          <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#303EE6FF" Offset="0"/>
-            <GradientStop Color="#389B4DFF" Offset="1"/>
-          </LinearGradientBrush>
-        </Setter.Value>
-      </Setter>
-      <Setter Property="Foreground" Value="#E8F9FF"/>
-      <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
-      <Setter Property="FontWeight" Value="ExtraBold"/>
-      <Setter Property="FontSize" Value="11"/>
-      <Setter Property="Padding" Value="15,8"/>
-      <Setter Property="BorderThickness" Value="1.1"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="BorderBrush">
-        <Setter.Value>
-          <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-            <GradientStop Color="#CC3EE6FF" Offset="0"/>
-            <GradientStop Color="#CCB44CFF" Offset="1"/>
-          </LinearGradientBrush>
-        </Setter.Value>
-      </Setter>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="16"
-                    RenderTransformOrigin="0.5,0.5" SnapsToDevicePixels="True">
-              <Border.Effect>
-                <DropShadowEffect Color="#5E9BFF" BlurRadius="14" ShadowDepth="0" Opacity="0.34"/>
-              </Border.Effect>
-              <Grid>
-                <Border Height="1" VerticalAlignment="Top" Margin="12,1,12,0" Background="#44FFFFFF" CornerRadius="1" IsHitTestVisible="False"/>
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
-              </Grid>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background">
-                  <Setter.Value>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                      <GradientStop Color="#553EE6FF" Offset="0"/>
-                      <GradientStop Color="#5C9B4DFF" Offset="1"/>
-                    </LinearGradientBrush>
-                  </Setter.Value>
-                </Setter>
-                <Setter TargetName="bd" Property="Effect">
-                  <Setter.Value>
-                    <DropShadowEffect Color="#3EE6FF" BlurRadius="18" ShadowDepth="0" Opacity="0.62"/>
-                  </Setter.Value>
-                </Setter>
-                <Setter Property="Foreground" Value="#FFFFFF"/>
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="bd" Property="RenderTransform">
-                  <Setter.Value>
-                    <ScaleTransform ScaleX="0.965" ScaleY="0.965"/>
-                  </Setter.Value>
-                </Setter>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Sleek Translucent Crimson-Glass Stop Icon Pill -->
-    <Style x:Key="StopGlassPill" TargetType="Button">
-      <Setter Property="Background" Value="#36FF4265"/>
-      <Setter Property="Foreground" Value="#FFD2DC"/>
-      <Setter Property="Width" Value="38"/>
-      <Setter Property="Height" Value="36"/>
-      <Setter Property="BorderBrush" Value="#88FF4265"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="18"
-                    RenderTransformOrigin="0.5,0.5" SnapsToDevicePixels="True">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#66FF4265"/>
-                <Setter TargetName="bd" Property="BorderBrush" Value="#FF6B86"/>
-                <Setter TargetName="bd" Property="Effect">
-                  <Setter.Value>
-                    <DropShadowEffect Color="#FF4265" BlurRadius="14" ShadowDepth="0" Opacity="0.62"/>
-                  </Setter.Value>
-                </Setter>
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="bd" Property="RenderTransform">
-                  <Setter.Value>
-                    <ScaleTransform ScaleX="0.95" ScaleY="0.95"/>
-                  </Setter.Value>
-                </Setter>
-              </Trigger>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="bd" Property="Opacity" Value="0.28"/>
-                <Setter TargetName="bd" Property="Background" Value="#24FFFFFF"/>
-                <Setter TargetName="bd" Property="BorderBrush" Value="#22FFFFFF"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Floating Quick-Prompt Capsule Chip -->
-    <Style x:Key="PromptChip" TargetType="Button">
-      <Setter Property="Background" Value="#64121A2E"/>
-      <Setter Property="Foreground" Value="#CBD5E7"/>
-      <Setter Property="FontSize" Value="10.5"/>
-      <Setter Property="Padding" Value="12,5"/>
-      <Setter Property="BorderBrush" Value="#28FFFFFF"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14"
-                    Padding="{TemplateBinding Padding}" RenderTransformOrigin="0.5,0.5">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#96202E4F"/>
-                <Setter TargetName="bd" Property="BorderBrush" Value="#AA3EE6FF"/>
-                <Setter Property="Foreground" Value="#FFFFFF"/>
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="bd" Property="RenderTransform">
-                  <Setter.Value>
-                    <ScaleTransform ScaleX="0.96" ScaleY="0.96"/>
-                  </Setter.Value>
-                </Setter>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Segmented Glass Navigation Tab Pill -->
+    <!-- Tab of the segmented bar. The kit has no tab, so this one is built the kit's way: hover is a veil of the
+         tab's own text colour, press sinks 3%, Tab shows the kit focus ring. Select-HelperTab gives the open tab
+         its raised pill (Background and BorderBrush) and its brighter text. -->
     <Style x:Key="SegTabBtn" TargetType="Button">
+      <Setter Property="Height" Value="28"/>
+      <Setter Property="Padding" Value="14,0"/>
+      <Setter Property="Foreground" Value="#93A0BC"/>
       <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="Foreground" Value="#9BA8C2"/>
-      <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
-      <Setter Property="FontWeight" Value="Bold"/>
-      <Setter Property="FontSize" Value="11.5"/>
-      <Setter Property="Padding" Value="14,7"/>
       <Setter Property="BorderBrush" Value="Transparent"/>
       <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontSize" Value="12"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource KFocusRing}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14"
-                    Padding="{TemplateBinding Padding}" RenderTransformOrigin="0.5,0.5" SnapsToDevicePixels="True">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
+            <Grid x:Name="root" RenderTransformOrigin="0.5,0.5">
+              <Border CornerRadius="14" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                      BorderThickness="{TemplateBinding BorderThickness}"/>
+              <Border x:Name="hov" CornerRadius="14" Background="{TemplateBinding Foreground}" Opacity="0" IsHitTestVisible="False"/>
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+            </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#24FFFFFF"/>
-                <Setter Property="Foreground" Value="#FFFFFF"/>
+                <Trigger.EnterActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="0.10" Duration="0:0:0.12"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.ExitActions>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="bd" Property="RenderTransform">
+                <Setter TargetName="root" Property="RenderTransform">
                   <Setter.Value>
                     <ScaleTransform ScaleX="0.97" ScaleY="0.97"/>
                   </Setter.Value>
                 </Setter>
+                <Setter TargetName="root" Property="Opacity" Value="0.85"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -1029,77 +796,34 @@ $xamlRaw = @'
       </Setter>
     </Style>
 
-    <!-- Translucent Floating Window Controls -->
-    <Style x:Key="WinCtrlBtn" TargetType="Button">
-      <Setter Property="Background" Value="#550C111D"/>
-      <Setter Property="Foreground" Value="#D6E0F2"/>
-      <Setter Property="Width" Value="32"/>
-      <Setter Property="Height" Value="28"/>
-      <Setter Property="BorderBrush" Value="#26FFFFFF"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#AA1E2A44"/>
-                <Setter TargetName="bd" Property="BorderBrush" Value="#AA3EE6FF"/>
-                <Setter Property="Foreground" Value="#FFFFFF"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <Style x:Key="WinCloseBtn" TargetType="Button" BasedOn="{StaticResource WinCtrlBtn}">
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#E03850"/>
-                <Setter TargetName="bd" Property="BorderBrush" Value="#FF8599"/>
-                <Setter Property="Foreground" Value="#FFFFFF"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Borderless TextBox with Live Placeholder (lives inside unified glass composer capsule) -->
-    <Style x:Key="CapsuleInput" TargetType="TextBox">
+    <!-- The composer's text box. It has no border or fill of its own (the ComposerShell capsule around it is the
+         field) and shows a hint while it is empty; the hint text comes from Tag. The kit's KInput is a boxed field. -->
+    <Style x:Key="ComposerInput" TargetType="TextBox">
+      <Setter Property="Height" Value="36"/>
+      <Setter Property="Padding" Value="0"/>
       <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="Foreground" Value="#F2F5F9"/>
-      <Setter Property="CaretBrush" Value="#3EE6FF"/>
-      <Setter Property="SelectionBrush" Value="#889B4DFF"/>
+      <Setter Property="Foreground" Value="#F5F7FC"/>
       <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="Padding" Value="6,4"/>
+      <Setter Property="CaretBrush" Value="#5EE1FF"/>
+      <Setter Property="SelectionBrush" Value="#885EE1FF"/>
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="TextBox">
-            <Grid VerticalAlignment="Center" Margin="{TemplateBinding Padding}">
-              <TextBlock x:Name="placeholder" Text="{TemplateBinding Tag}" Foreground="#6D80A6"
-                         FontSize="{TemplateBinding FontSize}" IsHitTestVisible="False"
-                         VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
+            <Grid Background="Transparent">
+              <!-- 2px in from the left: typed text starts 2px inside the text box, and the hint must sit under it -->
+              <TextBlock x:Name="hint" Text="{TemplateBinding Tag}" Foreground="{DynamicResource ThemeInkMuted}"
+                         FontSize="{TemplateBinding FontSize}" Margin="2,0,0,0" VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Visibility="Collapsed"/>
               <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Margin="0"
                             HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="Text" Value="">
-                <Setter TargetName="placeholder" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="hint" Property="Visibility" Value="Visible"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -1151,7 +875,7 @@ $xamlRaw = @'
             </LinearGradientBrush>
           </Rectangle.Fill>
         </Rectangle>
-        <Rectangle IsHitTestVisible="False">
+        <Rectangle x:Name="EdgeShade" IsHitTestVisible="False">
           <Rectangle.Fill>
             <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
               <GradientStop Color="#550A0E19" Offset="0.00"/>
@@ -1161,6 +885,9 @@ $xamlRaw = @'
             </LinearGradientBrush>
           </Rectangle.Fill>
         </Rectangle>
+        <!-- Fine grain exactly over the blurred lens (same place, size and corners); the script fills it -->
+        <Rectangle x:Name="LensGrain" HorizontalAlignment="Left" Width="676" Margin="12,12,0,12" RadiusX="18" RadiusY="18"
+                   IsHitTestVisible="False" Opacity="0.05"/>
 
         <!-- ====================================================================== -->
         <!-- LAYER 1: GLOWING BLUE & PURPLE ORBITAL ENERGY RINGS AROUND KAFKA!      -->
@@ -1236,31 +963,26 @@ $xamlRaw = @'
         </Rectangle>
 
         <!-- ====================================================================== -->
-        <!-- LAYER 2: MINIMAL 2027 LIQUID-GLASS TOP BAR (Zero VCR/PLAY clutter!)    -->
+        <!-- LAYER 2: TOP BAR (drag the window here; caption left, window buttons right) -->
         <!-- ====================================================================== -->
         <Border x:Name="DragBar" VerticalAlignment="Top" Height="44" Background="Transparent" Padding="24,10,16,0">
           <Grid>
-            <Border HorizontalAlignment="Left" VerticalAlignment="Center" Background="#5210182E" BorderBrush="#34FFFFFF" BorderThickness="1" CornerRadius="12" Padding="11,4">
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Ellipse Width="6" Height="6" Fill="#3EE6FF" Margin="0,0,8,0"/>
-                <TextBlock Text="VOICE STUDIO  &#x00B7;  SPOKEN PLAYERS SAPI-5" Foreground="#D4E2FA" FontSize="9.5" FontWeight="Bold"/>
-              </StackPanel>
-            </Border>
+            <TextBlock Text="VOICE STUDIO" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeInkMuted}" VerticalAlignment="Center"/>
 
-            <!-- Floating translucent caption pills (open top-right sky, never touches Kafka) -->
+            <!-- These sit over Kafka's art, not over the glass column, so they keep the kit's dark glass in both themes -->
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-              <Button x:Name="ThemeBtn" Style="{StaticResource WinCtrlBtn}" ToolTip="Match Windows Dark / Light glass theme" Margin="0,0,6,0">
+              <Button x:Name="ThemeBtn" Style="{StaticResource KBtnIcon}" ToolTip="Switch between dark and light glass" Margin="0,0,6,0">
                 <Path x:Name="ThemeIcon" Width="12" Height="12" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                       Data="M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A9,9 0 0,0 21,12C21,11.5 20.96,11 20.87,10.5C20.22,11.4 19.18,12 18,12A6,6 0 0,1 12,6C12,4.82 12.6,3.78 13.5,3.13C13,3.04 12.5,3 12,3Z"/>
               </Button>
-              <Button x:Name="RefreshBtn" Style="{StaticResource WinCtrlBtn}" ToolTip="Refresh live status (F5)" Margin="0,0,6,0">
+              <Button x:Name="RefreshBtn" Style="{StaticResource KBtnIcon}" ToolTip="Refresh live status (F5)" Margin="0,0,6,0">
                 <Path Width="12" Height="12" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                       Data="M17.65,6.35A7.958,7.958 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z"/>
               </Button>
-              <Button x:Name="MinBtn" Style="{StaticResource WinCtrlBtn}" ToolTip="Minimize" Margin="0,0,6,0">
+              <Button x:Name="MinBtn" Style="{StaticResource KBtnIcon}" ToolTip="Minimize" Margin="0,0,6,0">
                 <Path Width="10" Height="2" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M0,0 H10 V1.5 H0 Z"/>
               </Button>
-              <Button x:Name="CloseBtn" Style="{StaticResource WinCloseBtn}" ToolTip="Close (Alt+F4)">
+              <Button x:Name="CloseBtn" Style="{StaticResource KBtnIconClose}" ToolTip="Close (Alt+F4)">
                 <Path Width="10" Height="10" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" Data="M1,1 L9,9 M9,1 L1,9"/>
               </Button>
             </StackPanel>
@@ -1268,7 +990,7 @@ $xamlRaw = @'
         </Border>
 
         <!-- ====================================================================== -->
-        <!-- LAYER 3: SPACIOUS AIRY LEFT GLASS STUDIO (640px wide, 560px open right)-->
+        <!-- LAYER 3: THE LEFT GLASS COLUMN (648px: title, tabs, the open tab, footer) -->
         <!-- ====================================================================== -->
         <Grid HorizontalAlignment="Left" Width="648" Margin="24,44,0,16">
           <Grid.RowDefinitions>
@@ -1278,8 +1000,8 @@ $xamlRaw = @'
             <RowDefinition Height="Auto"/>
           </Grid.RowDefinitions>
 
-          <!-- ROW 0: GLOWING BLUE & PURPLE AVATAR RINGS + TITLE (Spacious, uncluttered!) -->
-          <Grid Grid.Row="0" Margin="0,4,0,14">
+          <!-- ROW 0: Kafka's portrait in its state rings, the title and the live status -->
+          <Grid Grid.Row="0" Margin="0,4,0,16">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto"/>
               <ColumnDefinition Width="*"/>
@@ -1331,29 +1053,28 @@ $xamlRaw = @'
               </Grid>
             </Grid>
 
-            <!-- Clean Typographic Status + Live Inline Equalizer (ZERO boxy green pill!) -->
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-              <TextBlock x:Name="HeroTitleText" Text="TRUE KAFKA TTS" Foreground="#F8FAFC"
-                         FontFamily="{StaticResource DisplayFont}" FontSize="26" FontWeight="Black">
+              <!-- The dark shade lifts the white title off the lens; Apply-GlassTheme turns it off on the light glass -->
+              <TextBlock x:Name="HeroTitleText" Text="TRUE KAFKA TTS" Style="{StaticResource KTextTitle}" Foreground="{DynamicResource ThemeInkHi}">
                 <TextBlock.Effect>
-                  <DropShadowEffect Color="#060912" BlurRadius="18" ShadowDepth="2" Direction="270" Opacity="0.96"/>
+                  <DropShadowEffect x:Name="HeroTitleShade" Color="#060912" BlurRadius="18" ShadowDepth="2" Direction="270" Opacity="0.96"/>
                 </TextBlock.Effect>
               </TextBlock>
 
-              <!-- Clean glowing inline engine status -->
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,3,0,7">
-                <Ellipse x:Name="StateDot" Width="8" Height="8" Fill="#3EE6FF" Margin="0,0,8,0">
+              <!-- Live state. The dot and the words share the state colour: ready, backup voice or offline. -->
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,4,0,8">
+                <Ellipse x:Name="StateDot" Width="8" Height="8" Fill="{DynamicResource ThemeAccent}" Margin="0,0,8,0">
                   <Ellipse.Effect>
                     <DropShadowEffect x:Name="StateDotGlow" Color="#3EE6FF" BlurRadius="10" ShadowDepth="0" Opacity="0.95"/>
                   </Ellipse.Effect>
                 </Ellipse>
-                <TextBlock x:Name="StateLineText" Text="Checking Kafka server..." Foreground="#7CEBFF"
+                <TextBlock x:Name="StateLineText" Text="Checking Kafka server..." Foreground="{DynamicResource ThemeInkMuted}"
                            FontFamily="{StaticResource DisplayFont}" FontSize="13" FontWeight="Bold"/>
               </StackPanel>
 
-              <!-- Open Floating 11-Bar Reactive Audio Equalizer + Quiet Counters -->
+              <!-- Equalizer (moves while Kafka speaks) and the count of lines each voice has spoken -->
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Height="18" Margin="0,0,14,0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Height="18" Margin="0,0,12,0">
                   <Border x:Name="EqBar0" Width="3.5" Height="6" CornerRadius="1.8" Margin="2,0" VerticalAlignment="Bottom" Background="#3EE6FF"/>
                   <Border x:Name="EqBar1" Width="3.5" Height="11" CornerRadius="1.8" Margin="2,0" VerticalAlignment="Bottom" Background="#48C9FF"/>
                   <Border x:Name="EqBar2" Width="3.5" Height="8" CornerRadius="1.8" Margin="2,0" VerticalAlignment="Bottom" Background="#639BFF"/>
@@ -1366,51 +1087,60 @@ $xamlRaw = @'
                   <Border x:Name="EqBar9" Width="3.5" Height="11" CornerRadius="1.8" Margin="2,0" VerticalAlignment="Bottom" Background="#48C9FF"/>
                   <Border x:Name="EqBar10" Width="3.5" Height="6" CornerRadius="1.8" Margin="2,0" VerticalAlignment="Bottom" Background="#3EE6FF"/>
                 </StackPanel>
-                <TextBlock x:Name="InlineStatsText" Text="Qwen 0  &#x00B7;  Piper 0" Foreground="#8FA3C8" FontSize="10.5" VerticalAlignment="Center"/>
+                <TextBlock x:Name="InlineStatsText" Text="Qwen 0  &#x00B7;  Piper 0" Style="{StaticResource KTextMeta}"
+                           Foreground="{DynamicResource ThemeInkMuted}" VerticalAlignment="Center"/>
               </StackPanel>
             </StackPanel>
           </Grid>
 
-          <!-- ROW 1: CLEAN FLOATING SEGMENTED NAV BAR + INLINE EDITABLE NAME + UTILITIES -->
-          <Grid Grid.Row="1" Margin="0,0,0,14">
+          <!-- ROW 1: tabs on the left; greeting name, Setup Guide and server restart on the right.
+               Both capsules are 36 high and hold 28-high parts: 1 border + 3 padding is a 4px inset all round. -->
+          <Grid Grid.Row="1" Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto"/>
               <ColumnDefinition Width="*"/>
               <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Frosted Segmented Navigation Capsule -->
-            <Border x:Name="NavCapsule" Grid.Column="0" Background="#820E1526" BorderBrush="#2CFFFFFF" BorderThickness="1" CornerRadius="18" Padding="4">
+            <Border x:Name="NavCapsule" Grid.Column="0" Height="36" CornerRadius="18" Padding="3" BorderThickness="1"
+                    Background="{DynamicResource ThemeChip}" BorderBrush="{DynamicResource ThemeHairline}">
               <StackPanel Orientation="Horizontal">
-                <Button x:Name="TabVoiceBtn" Content="Voice Studio" Style="{StaticResource SegTabBtn}" Margin="0,0,3,0"/>
-                <Button x:Name="TabWowBtn" Content="WoW Setup" Style="{StaticResource SegTabBtn}" Margin="0,0,3,0"/>
-                <Button x:Name="TabToolsBtn" Content="Bridge &amp; Health" Style="{StaticResource SegTabBtn}"/>
+                <Button x:Name="TabVoiceBtn" Content="Voice Studio" Style="{StaticResource SegTabBtn}" ToolTip="Voice Studio (Ctrl+1)"/>
+                <Button x:Name="TabWowBtn" Content="WoW Setup" Style="{StaticResource SegTabBtn}" ToolTip="WoW Setup (Ctrl+2)"/>
+                <Button x:Name="TabToolsBtn" Content="Bridge &amp; Health" Style="{StaticResource SegTabBtn}" ToolTip="Bridge &amp; Health (Ctrl+3)"/>
               </StackPanel>
             </Border>
 
-            <!-- Compact Inline Editable Player Name Pill -->
-            <Border x:Name="UtilCapsule" Grid.Column="2" Background="#820E1526" BorderBrush="#2CFFFFFF" BorderThickness="1" CornerRadius="18" Padding="11,3,5,3">
+            <Border x:Name="UtilCapsule" Grid.Column="2" Height="36" CornerRadius="18" Padding="12,3,3,3" BorderThickness="1"
+                    Background="{DynamicResource ThemeChip}" BorderBrush="{DynamicResource ThemeHairline}">
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="NAME" Foreground="#7A8EB4" FontSize="9" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                <TextBox x:Name="PlayerEditBox" Width="76" Style="{StaticResource CapsuleInput}" Padding="2,2" FontSize="11"
-                         Tag="Louie" ToolTip="Edit your greeting name and press Enter (e.g. Louis is spoken as Louie)"/>
-                <TextBlock x:Name="NameSavedBadge" Text="&#x2713;" Foreground="#32E67C" FontSize="11" FontWeight="Bold"
-                           VerticalAlignment="Center" Margin="3,0,4,0" Visibility="Collapsed"/>
-                <Border Width="1" Height="16" Background="#24FFFFFF" Margin="4,0,6,0"/>
-                <Button x:Name="OpenGuideBtn" Content="Guide" Style="{StaticResource SegTabBtn}" Padding="9,4" FontSize="10.5" ToolTip="Open interactive Setup Guide"/>
-                <Button x:Name="RestartSrvBtn" Content="Restart" Style="{StaticResource SegTabBtn}" Foreground="#F4B99D" Padding="9,4" FontSize="10.5" ToolTip="Start or restart TTS server"/>
+                <TextBlock Text="NAME" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeInkMuted}"
+                           VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <!-- The kit field at the 28 height of this row's other parts: at its own 36 it would not fit the capsule -->
+                <TextBox x:Name="PlayerEditBox" Style="{StaticResource KInput}" Width="88" Height="28" Padding="8,0"
+                         Background="{DynamicResource ThemeWell}" Foreground="{DynamicResource ThemeInkHi}"
+                         BorderBrush="{DynamicResource ThemeHairline}" CaretBrush="{DynamicResource ThemeAccent}"
+                         ToolTip="Your name as Kafka should say it (for Louis, type Louie). Press Enter to save."/>
+                <Path x:Name="NameSavedBadge" Width="16" Height="16" Data="M3.5,8.5 L6.5,11.5 L12.5,4.5" Stroke="{DynamicResource ThemeOk}"
+                      StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                      VerticalAlignment="Center" Margin="4,0,0,0" Visibility="Collapsed" ToolTip="Name saved"/>
+                <Button x:Name="OpenGuideBtn" Content="Guide" Style="{StaticResource KBtnGhost}" Foreground="{DynamicResource ThemeInk}"
+                        Margin="4,0,0,0" ToolTip="Open the Setup Guide"/>
+                <Button x:Name="RestartSrvBtn" Content="Restart" Style="{StaticResource KBtnGhost}" Foreground="{DynamicResource ThemeInk}"
+                        ToolTip="Start or restart the Kafka server"/>
               </StackPanel>
             </Border>
           </Grid>
 
-          <!-- ROW 2: AIRY ANIMATED WORKSPACE CONTENT -->
+          <!-- ROW 2: the open tab. Cards are the kit's KCard with padding 18,14 and 12 between them; their fill and
+               edge come from the theme brushes. Text inside is set at the kit sizes in the theme inks. -->
           <Grid x:Name="WorkspaceHost" Grid.Row="2">
             <Grid.RenderTransform>
               <TranslateTransform x:Name="WorkspaceSlide" Y="0"/>
             </Grid.RenderTransform>
 
             <!-- ======================================================== -->
-            <!-- VIEW 0: VOICE STUDIO (GREETING + FROSTED CHAT + CAPSULE) -->
+            <!-- TAB 0: VOICE STUDIO (greeting, chat, quick tests, composer) -->
             <!-- ======================================================== -->
             <Grid x:Name="PanelVoice" Visibility="Visible">
               <Grid.RowDefinitions>
@@ -1420,125 +1150,136 @@ $xamlRaw = @'
                 <RowDefinition Height="Auto"/>
               </Grid.RowDefinitions>
 
-              <!-- Floating Tinted Liquid-Glass Live Greeting Strip with Top-Rim Specular Stroke -->
-              <Border x:Name="GreetingCard" Grid.Row="0" BorderThickness="1.1"
-                      CornerRadius="18" Margin="0,0,0,12" ClipToBounds="True">
-                <Border.BorderBrush>
-                  <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#72FFFFFF" Offset="0"/>
-                    <GradientStop Color="#3A3EE6FF" Offset="0.5"/>
-                    <GradientStop Color="#30A855F7" Offset="1"/>
-                  </LinearGradientBrush>
-                </Border.BorderBrush>
-                <Border.Background>
-                  <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#8C182442" Offset="0"/>
-                    <GradientStop Color="#72101830" Offset="0.55"/>
-                    <GradientStop Color="#7A181636" Offset="1"/>
-                  </LinearGradientBrush>
-                </Border.Background>
+              <!-- The greeting Kafka would speak right now, and a button to hear it -->
+              <Border x:Name="GreetingCard" Grid.Row="0" Style="{StaticResource KCard}" Padding="18,14" Margin="0,0,0,12"
+                      Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeEdge}">
                 <Grid>
-                  <Rectangle IsHitTestVisible="False">
-                    <Rectangle.Fill>
-                      <LinearGradientBrush StartPoint="0,0" EndPoint="0.6,1">
-                        <GradientStop Color="#22FFFFFF" Offset="0"/>
-                        <GradientStop Color="#063EE6FF" Offset="0.38"/>
-                        <GradientStop Color="#00FFFFFF" Offset="0.65"/>
-                      </LinearGradientBrush>
-                    </Rectangle.Fill>
-                  </Rectangle>
-                  <Grid Margin="16,12">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="*"/>
-                      <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="GreetingText" Grid.Column="0" Text="Checking Kafka TTS status..." Foreground="#F4F8FF"
-                               FontSize="11.5" LineHeight="17.5" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,14,0"/>
-                    <Button x:Name="PlayGreetingBtn" Grid.Column="1" Style="{StaticResource GlowBluePurplePill}" VerticalAlignment="Center"
-                            ToolTip="Speak this live status greeting through Spoken Players Kafka">
-                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Path Width="8" Height="10" Stretch="Uniform" Fill="#E8F9FF" Data="M1,0 L10,5.5 L1,11 Z" Margin="1,0,7,0"/>
-                        <TextBlock Text="PLAY GREETING" VerticalAlignment="Center"/>
-                      </StackPanel>
-                    </Button>
-                  </Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock x:Name="GreetingText" Grid.Column="0" Text="Checking Kafka TTS status..." Style="{StaticResource KTextBody}"
+                             Foreground="{DynamicResource ThemeInk}" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                  <Button x:Name="PlayGreetingBtn" Grid.Column="1" Style="{StaticResource KBtnGlass}" VerticalAlignment="Center"
+                          Foreground="{DynamicResource ThemeInkHi}" Background="{DynamicResource ThemeGlassRaised}" BorderBrush="{DynamicResource ThemeEdge}"
+                          ToolTip="Hear this greeting in Kafka's voice">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                      <Path Width="8" Height="10" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                            Data="M1,0 L10,5.5 L1,11 Z" Margin="0,0,8,0"/>
+                      <TextBlock Text="PLAY GREETING" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Button>
                 </Grid>
               </Border>
 
-              <!-- Spacious Tinted Liquid-Glass Voice Chat Stage -->
-              <Border x:Name="ChatStageCard" Grid.Row="1" BorderThickness="1.1"
-                      CornerRadius="20" Margin="0,0,0,11" ClipToBounds="True">
-                <Border.BorderBrush>
-                  <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#5EFFFFFF" Offset="0"/>
-                    <GradientStop Color="#283EE6FF" Offset="0.5"/>
-                    <GradientStop Color="#24A855F7" Offset="1"/>
-                  </LinearGradientBrush>
-                </Border.BorderBrush>
-                <Border.Background>
-                  <LinearGradientBrush StartPoint="0,0" EndPoint="0.5,1">
-                    <GradientStop Color="#88121B34" Offset="0"/>
-                    <GradientStop Color="#780C1225" Offset="1"/>
-                  </LinearGradientBrush>
-                </Border.Background>
+              <!-- The chat: what was typed and how Kafka answered. Bubbles are added by Add-ChatBubble. -->
+              <Border x:Name="ChatStageCard" Grid.Row="1" Style="{StaticResource KCard}" Padding="18,14" Margin="0,0,0,12"
+                      Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeEdge}">
                 <Grid>
-                  <Rectangle IsHitTestVisible="False">
-                    <Rectangle.Fill>
-                      <LinearGradientBrush StartPoint="0,0" EndPoint="0.5,0.8">
-                        <GradientStop Color="#1AFFFFFF" Offset="0"/>
-                        <GradientStop Color="#00FFFFFF" Offset="0.5"/>
-                      </LinearGradientBrush>
-                    </Rectangle.Fill>
-                  </Rectangle>
-                  <Grid Margin="14,12">
-                    <Grid.RowDefinitions>
-                      <RowDefinition Height="Auto"/>
-                      <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-                    <Grid Grid.Row="0" Margin="4,0,2,8">
-                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock x:Name="ChatHeaderLabel" Text="VOICE CHAT" Foreground="#F4F8FF" FontFamily="{StaticResource DisplayFont}" FontSize="11.5" FontWeight="ExtraBold"/>
-                        <TextBlock x:Name="SpeakFeedback" Text="  &#x00B7;  Ready through Spoken Players Kafka" Foreground="#9AB0D6" FontSize="10" VerticalAlignment="Center"/>
-                      </StackPanel>
-                      <Button x:Name="ClearChatBtn" Content="Clear" Style="{StaticResource PromptChip}" Padding="10,3" FontSize="9.5" HorizontalAlignment="Right"/>
-                    </Grid>
-                    <ScrollViewer x:Name="ChatScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                      <StackPanel x:Name="ChatList" Margin="0,0,6,0"/>
-                    </ScrollViewer>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                  </Grid.RowDefinitions>
+                  <Grid Grid.Row="0" Margin="0,0,0,8">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                      <TextBlock x:Name="ChatHeaderLabel" Text="VOICE CHAT" Style="{StaticResource KTextLabel}"
+                                 Foreground="{DynamicResource ThemeInkMuted}" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="SpeakFeedback" Text="Ready" Style="{StaticResource KTextMeta}"
+                                 Foreground="{DynamicResource ThemeInkMuted}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    </StackPanel>
+                    <!-- Pulled 12 right so the word, not the button's padding, lines up with the card's content edge -->
+                    <Button x:Name="ClearChatBtn" Content="Clear" Style="{StaticResource KBtnGhost}" Foreground="{DynamicResource ThemeInk}"
+                            HorizontalAlignment="Right" Margin="0,0,-12,0" ToolTip="Clear the chat"/>
                   </Grid>
+                  <TextBlock x:Name="ChatEmptyHint" Grid.Row="1" Text="Nothing said yet. Type a line below and press Enter."
+                             Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInkMuted}"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                  <ScrollViewer x:Name="ChatScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ScrollViewer.Resources>
+                      <!-- The kit's scroll thumb is white glass, which cannot be seen on the light card: this one is drawn in ink -->
+                      <Style x:Key="ChatScrollThumb" TargetType="Thumb">
+                        <Setter Property="Template">
+                          <Setter.Value>
+                            <ControlTemplate TargetType="Thumb">
+                              <Border x:Name="thumbBd" Background="{DynamicResource ThemeInkMuted}" Opacity="0.5" CornerRadius="3" Margin="2,1"/>
+                              <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                  <Setter TargetName="thumbBd" Property="Opacity" Value="0.85"/>
+                                </Trigger>
+                                <Trigger Property="IsDragging" Value="True">
+                                  <Setter TargetName="thumbBd" Property="Opacity" Value="1"/>
+                                </Trigger>
+                              </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                          </Setter.Value>
+                        </Setter>
+                      </Style>
+                      <Style TargetType="ScrollBar">
+                        <Setter Property="Width" Value="8"/>
+                        <Setter Property="MinWidth" Value="8"/>
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="Template">
+                          <Setter.Value>
+                            <ControlTemplate TargetType="ScrollBar">
+                              <Grid Background="Transparent" Margin="0,4">
+                                <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                  <Track.DecreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource KScrollTrackBtn}" Command="ScrollBar.PageUpCommand"/>
+                                  </Track.DecreaseRepeatButton>
+                                  <Track.Thumb>
+                                    <Thumb Style="{StaticResource ChatScrollThumb}" MinHeight="28"/>
+                                  </Track.Thumb>
+                                  <Track.IncreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource KScrollTrackBtn}" Command="ScrollBar.PageDownCommand"/>
+                                  </Track.IncreaseRepeatButton>
+                                </Track>
+                              </Grid>
+                            </ControlTemplate>
+                          </Setter.Value>
+                        </Setter>
+                      </Style>
+                    </ScrollViewer.Resources>
+                    <StackPanel x:Name="ChatList"/>
+                  </ScrollViewer>
                 </Grid>
               </Border>
 
-              <!-- Floating Capsule Quick-Test Prompts -->
-              <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="2,0,0,11">
-                <TextBlock Text="QUICK TEST" Foreground="#7A8EB4" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                <Button x:Name="PresetRaidBtn" Content="Raid Callout" Style="{StaticResource PromptChip}" Margin="0,0,7,0"/>
-                <Button x:Name="PresetItemBtn" Content="Thunderfury" Style="{StaticResource PromptChip}" Margin="0,0,7,0"/>
-                <Button x:Name="PresetPullBtn" Content="Pull Timer" Style="{StaticResource PromptChip}" Margin="0,0,7,0"/>
-                <Button x:Name="PresetWelcomeBtn" Content="Guild Whisper" Style="{StaticResource PromptChip}"/>
+              <!-- Ready-made lines that show off raid icons, item links and a countdown -->
+              <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,12">
+                <TextBlock Text="QUICK TEST" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeInkMuted}"
+                           VerticalAlignment="Center" Margin="0,0,12,0"/>
+                <Button x:Name="PresetRaidBtn" Content="Raid callout" Style="{StaticResource KBtnChip}" Margin="0,0,8,0"
+                        Foreground="{DynamicResource ThemeInk}" Background="{DynamicResource ThemeChip}" BorderBrush="{DynamicResource ThemeHairline}"/>
+                <Button x:Name="PresetItemBtn" Content="Thunderfury" Style="{StaticResource KBtnChip}" Margin="0,0,8,0"
+                        Foreground="{DynamicResource ThemeInk}" Background="{DynamicResource ThemeChip}" BorderBrush="{DynamicResource ThemeHairline}"/>
+                <Button x:Name="PresetPullBtn" Content="Pull timer" Style="{StaticResource KBtnChip}" Margin="0,0,8,0"
+                        Foreground="{DynamicResource ThemeInk}" Background="{DynamicResource ThemeChip}" BorderBrush="{DynamicResource ThemeHairline}"/>
+                <Button x:Name="PresetWelcomeBtn" Content="Guild whisper" Style="{StaticResource KBtnChip}"
+                        Foreground="{DynamicResource ThemeInk}" Background="{DynamicResource ThemeChip}" BorderBrush="{DynamicResource ThemeHairline}"/>
               </StackPanel>
 
-              <!-- Unified Liquid-Glass Chat Composer Capsule -->
-              <Border x:Name="ComposerShell" Grid.Row="3" Background="#B60B1120" BorderBrush="#48739BFF" BorderThickness="1.2"
-                      CornerRadius="24" Padding="14,5,6,5">
-                <Border.Effect>
-                  <DropShadowEffect x:Name="ComposerGlow" Color="#5B7CFF" BlurRadius="16" ShadowDepth="0" Opacity="0.24"/>
-                </Border.Effect>
+              <!-- Composer: one capsule holding the text box, Stop and Speak. Its hairline turns to the accent colour
+                   while the text box has the keyboard (set in script). Radius 23 = the 18 of the Speak button plus the 5
+                   between it and the capsule's edge (4 padding + 1 border), so the two curves run parallel. -->
+              <Border x:Name="ComposerShell" Grid.Row="3" CornerRadius="23" Padding="16,4,4,4" BorderThickness="1" SnapsToDevicePixels="True"
+                      Background="{DynamicResource ThemeWell}" BorderBrush="{DynamicResource ThemeHairline}">
                 <Grid>
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
-                  <TextBox x:Name="SpeakInput" Grid.Column="0" Style="{StaticResource CapsuleInput}" Margin="0,0,8,0"
-                           Tag="Type anything for Kafka to say... (Enter to speak)"/>
-                  <Button x:Name="StopSpeakBtn" Grid.Column="1" Style="{StaticResource StopGlassPill}" Margin="0,0,7,0"
-                          IsEnabled="False" ToolTip="Stop speech (Esc)">
-                    <Rectangle Width="9" Height="9" RadiusX="2" RadiusY="2" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                  <TextBox x:Name="SpeakInput" Grid.Column="0" Style="{StaticResource ComposerInput}" Margin="0,0,8,0"
+                           Foreground="{DynamicResource ThemeInkHi}" CaretBrush="{DynamicResource ThemeAccent}"
+                           Tag="Type a line for Kafka to say, then press Enter"/>
+                  <Button x:Name="StopSpeakBtn" Grid.Column="1" Style="{StaticResource KBtnIcon}" Margin="0,0,8,0" IsEnabled="False"
+                          Foreground="{DynamicResource ThemeBad}" Background="{DynamicResource ThemeChip}" BorderBrush="{DynamicResource ThemeHairline}"
+                          ToolTip="Stop speaking (Esc)">
+                    <Rectangle Width="10" Height="10" RadiusX="2" RadiusY="2" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                   </Button>
-                  <Button x:Name="SpeakBtn" Grid.Column="2" Style="{StaticResource LuminousPrimaryPill}" Padding="20,9">
+                  <Button x:Name="SpeakBtn" Grid.Column="2" Style="{StaticResource KBtnPrimary}" ToolTip="Speak this line (Enter)">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                      <Path Width="9" Height="10" Stretch="Uniform" Fill="#FFFFFF" Data="M1,0 L10,5.5 L1,11 Z" Margin="1,0,7,0"/>
+                      <Path Width="8" Height="10" Stretch="Uniform" Fill="#FFFFFF" Data="M1,0 L10,5.5 L1,11 Z" Margin="0,0,8,0"/>
                       <TextBlock Text="SPEAK" VerticalAlignment="Center"/>
                     </StackPanel>
                   </Button>
@@ -1547,29 +1288,41 @@ $xamlRaw = @'
             </Grid>
 
             <!-- ======================================================== -->
-            <!-- VIEW 1: WOW SPOKEN PLAYERS SETUP                         -->
+            <!-- TAB 1: WOW SETUP (the three steps, then the lexicon)     -->
             <!-- ======================================================== -->
             <Grid x:Name="PanelWow" Visibility="Collapsed">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
               </Grid.RowDefinitions>
 
-              <Grid Grid.Row="0" Margin="2,0,0,14">
-                <StackPanel>
-                  <TextBlock Text="World of Warcraft Setup" Foreground="#F8FAFC" FontFamily="{StaticResource DisplayFont}" FontSize="17" FontWeight="ExtraBold"/>
-                  <TextBlock Text="Three quick steps to hear Kafka inside Spoken Players - Chat TTS." Foreground="#96AAD0" FontSize="10.5" Margin="0,2,0,0"/>
+              <Grid Grid.Row="0" Margin="0,0,0,12">
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Text="World of Warcraft setup" Style="{StaticResource KTextHeading}" Foreground="{DynamicResource ThemeInkHi}"/>
+                  <TextBlock Text="Three steps to hear Kafka inside Spoken Players." Style="{StaticResource KTextMeta}"
+                             Foreground="{DynamicResource ThemeInkMuted}" Margin="0,4,0,0"/>
                 </StackPanel>
-                <Button x:Name="CopySpBtn" Style="{StaticResource GlowBluePurplePill}" HorizontalAlignment="Right" VerticalAlignment="Center"
-                        ToolTip="Copy /sp to clipboard to paste directly into WoW chat">
-                  <TextBlock x:Name="CopySpLabel" Text="COPY  /sp"/>
+                <Button x:Name="CopySpBtn" Style="{StaticResource KBtnGlass}" MinWidth="112" HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Foreground="{DynamicResource ThemeInkHi}" Background="{DynamicResource ThemeGlassRaised}" BorderBrush="{DynamicResource ThemeEdge}"
+                        ToolTip="Copy /sp, then paste it into WoW chat">
+                  <TextBlock x:Name="CopySpLabel" Text="COPY /sp"/>
                 </Button>
               </Grid>
 
-              <UniformGrid Grid.Row="1" Columns="3" Margin="0,0,0,14">
-                <Border x:Name="WowStep1Card" Background="#9210182B" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="16" Padding="15,14" Margin="0,0,7,0">
+              <!-- Steps 01 to 03: a real sequence, so the numbers stay. Three equal cards, 12 apart.
+                   Their sentences are set at 11 on a 16 line so the longest step text fits a 208px card. -->
+              <Grid Grid.Row="1" Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="12"/>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="12"/>
+                  <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <Border x:Name="WowStep1Card" Grid.Column="0" Style="{StaticResource KCard}" Padding="18,14"
+                        Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeEdge}">
                   <Grid>
                     <Grid.RowDefinitions>
                       <RowDefinition Height="Auto"/>
@@ -1577,17 +1330,46 @@ $xamlRaw = @'
                       <RowDefinition Height="*"/>
                       <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <Grid Grid.Row="0" Margin="0,0,0,6">
-                      <TextBlock Text="01" Foreground="#E052A8" FontFamily="{StaticResource DisplayFont}" FontSize="19" FontWeight="Black"/>
-                      <TextBlock x:Name="AddonStatusBadge" Text="CHECKING..." Foreground="#3EE6FF" FontSize="9" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    <Grid Grid.Row="0" Margin="0,0,0,8">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Grid.Column="0" Text="01" Foreground="{DynamicResource ThemeInkFaint}" FontFamily="{StaticResource DisplayFont}" FontSize="20" FontWeight="Black"/>
+                      <!-- What was found on this PC: set by Update-WowAddonDetection, colour and word together -->
+                      <TextBlock x:Name="AddonStatusBadge" Grid.Column="1" Text="CHECKING" Style="{StaticResource KTextLabel}"
+                                 Foreground="{DynamicResource ThemeInkMuted}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis" Margin="8,0,0,0"/>
                     </Grid>
-                    <TextBlock x:Name="AddonStepTitle" Grid.Row="1" Text="Install Addon" Foreground="#F8FAFC" FontFamily="{StaticResource DisplayFont}" FontSize="14" FontWeight="ExtraBold" Margin="0,0,0,6"/>
-                    <TextBlock x:Name="AddonStepDesc" Grid.Row="2" Text="Install Spoken Players - Chat TTS from CurseForge. Using the Voicepack too? Install it first." Foreground="#CBD5E7" FontSize="10" LineHeight="15.5" TextWrapping="Wrap"/>
-                    <Button x:Name="CurseBtn" Grid.Row="3" Content="CURSEFORGE" Style="{StaticResource LuminousPrimaryPill}" HorizontalAlignment="Left" Padding="14,7" FontSize="10.5" Margin="0,10,0,0"/>
+                    <TextBlock x:Name="AddonStepTitle" Grid.Row="1" Text="Install the addon" Style="{StaticResource KTextHeading}" FontSize="13"
+                               Foreground="{DynamicResource ThemeInkHi}" TextTrimming="CharacterEllipsis" Margin="0,0,0,4"/>
+                    <TextBlock x:Name="AddonStepDesc" Grid.Row="2" Style="{StaticResource KTextBody}" FontSize="11" LineHeight="16"
+                               Foreground="{DynamicResource ThemeInk}" TextTrimming="CharacterEllipsis"
+                               Text="Install Spoken Players - Chat TTS from CurseForge. If you use the Voicepack, install that first."/>
+                    <Button x:Name="CurseBtn" Grid.Row="3" Content="CURSEFORGE" Style="{StaticResource KBtnPrimary}" HorizontalAlignment="Left" Margin="0,12,0,0"
+                            ToolTip="Open the Spoken Players page on CurseForge"/>
                   </Grid>
                 </Border>
 
-                <Border Background="#9210182B" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="16" Padding="15,14" Margin="3.5,0">
+                <Border Grid.Column="2" Style="{StaticResource KCard}" Padding="18,14"
+                        Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeEdge}">
+                  <Grid>
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="02" Foreground="{DynamicResource ThemeInkFaint}" FontFamily="{StaticResource DisplayFont}" FontSize="20" FontWeight="Black" Margin="0,0,0,8"/>
+                    <TextBlock Grid.Row="1" Text="Restart WoW" Style="{StaticResource KTextHeading}" FontSize="13"
+                               Foreground="{DynamicResource ThemeInkHi}" Margin="0,0,0,4"/>
+                    <TextBlock Grid.Row="2" Style="{StaticResource KTextBody}" FontSize="11" LineHeight="16"
+                               Foreground="{DynamicResource ThemeInk}" TextTrimming="CharacterEllipsis"
+                               Text="Close World of Warcraft completely, then start it again. WoW only reads the list of Windows voices when it starts."/>
+                  </Grid>
+                </Border>
+
+                <Border Grid.Column="4" Style="{StaticResource KCard}" Padding="18,14"
+                        Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeEdge}">
                   <Grid>
                     <Grid.RowDefinitions>
                       <RowDefinition Height="Auto"/>
@@ -1595,65 +1377,44 @@ $xamlRaw = @'
                       <RowDefinition Height="*"/>
                       <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Text="02" Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontSize="19" FontWeight="Black" Margin="0,0,0,6"/>
-                    <TextBlock Grid.Row="1" Text="Restart WoW" Foreground="#F8FAFC" FontFamily="{StaticResource DisplayFont}" FontSize="14" FontWeight="ExtraBold" Margin="0,0,0,6"/>
-                    <TextBlock Grid.Row="2" Text="Close World of Warcraft completely and launch again. WoW only scans Windows 64-bit SAPI voices at startup." Foreground="#CBD5E7" FontSize="10.5" LineHeight="16" TextWrapping="Wrap"/>
-                    <TextBlock Grid.Row="3" Text="One-time scan on launch" Foreground="#7A8EB4" FontSize="9.5" Margin="0,12,0,0"/>
+                    <TextBlock Grid.Row="0" Text="03" Foreground="{DynamicResource ThemeInkFaint}" FontFamily="{StaticResource DisplayFont}" FontSize="20" FontWeight="Black" Margin="0,0,0,8"/>
+                    <TextBlock Grid.Row="1" Text="Pick Kafka" Style="{StaticResource KTextHeading}" FontSize="13"
+                               Foreground="{DynamicResource ThemeInkHi}" Margin="0,0,0,4"/>
+                    <TextBlock x:Name="WowPickStepText" Grid.Row="2" Style="{StaticResource KTextBody}" FontSize="11" LineHeight="16"
+                               Foreground="{DynamicResource ThemeInk}" TextTrimming="CharacterEllipsis"
+                               Text="Type /sp in WoW chat and select 'Spoken Players Kafka'. It is also under Esc &gt; Options &gt; Accessibility &gt; TTS."/>
+                    <!-- The exact voice name to look for in WoW's list, shown as a small tag -->
+                    <Border Grid.Row="3" CornerRadius="8" Padding="8,4" Margin="0,12,0,0" HorizontalAlignment="Left" BorderThickness="1"
+                            Background="{DynamicResource ThemeWell}" BorderBrush="{DynamicResource ThemeHairline}" ToolTip="The voice to pick in WoW">
+                      <TextBlock x:Name="WowVoiceBadge" Text="Spoken Players Kafka" Style="{StaticResource KTextMeta}"
+                                 Foreground="{DynamicResource ThemeInkHi}" TextTrimming="CharacterEllipsis"/>
+                    </Border>
                   </Grid>
                 </Border>
+              </Grid>
 
-                <Border Background="#9210182B" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="16" Padding="15,14" Margin="7,0,0,0">
-                  <Grid>
-                    <Grid.RowDefinitions>
-                      <RowDefinition Height="Auto"/>
-                      <RowDefinition Height="Auto"/>
-                      <RowDefinition Height="*"/>
-                      <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Text="03" Foreground="#B47CFF" FontFamily="{StaticResource DisplayFont}" FontSize="19" FontWeight="Black" Margin="0,0,0,6"/>
-                    <TextBlock Grid.Row="1" Text="Pick Kafka" Foreground="#F8FAFC" FontFamily="{StaticResource DisplayFont}" FontSize="14" FontWeight="ExtraBold" Margin="0,0,0,6"/>
-                    <TextBlock x:Name="WowPickStepText" Grid.Row="2" Text="Type /sp in WoW chat and select 'Spoken Players Kafka'. Also under Esc -> Options -> Accessibility -> TTS." Foreground="#CBD5E7" FontSize="10.5" LineHeight="16" TextWrapping="Wrap"/>
-                    <TextBlock x:Name="WowVoiceBadge" Grid.Row="3" Text="Spoken Players Kafka" Foreground="#3EE6FF" FontSize="9.5" FontWeight="Bold" Margin="0,12,0,0"/>
-                  </Grid>
-                </Border>
-              </UniformGrid>
-
-              <!-- Custom Pronunciation Lexicon Strip -->
-              <Border Grid.Row="2" Background="#92131A2C" BorderBrush="#489B5334" BorderThickness="1" CornerRadius="16" Padding="16,12" Margin="0,0,0,12">
+              <!-- Pronunciation fixes (server\lexicon.txt, opened in Notepad) -->
+              <Border x:Name="LexiconCard" Grid.Row="2" Style="{StaticResource KCard}" Padding="18,14"
+                      Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeEdge}">
                 <Grid>
-                  <StackPanel VerticalAlignment="Center" Margin="0,0,145,0">
-                    <TextBlock Text="CUSTOM PRONUNCIATIONS (LEXICON.TXT)" Foreground="#F4B99D" FontFamily="{StaticResource DisplayFont}" FontSize="11" FontWeight="ExtraBold"/>
-                    <TextBlock Text="Fix guild names, raid callouts, or player names (e.g. Louis = Louie). Live on the very next spoken line." Foreground="#CBD5E7" FontSize="10" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                    <TextBlock Text="Custom pronunciations" Style="{StaticResource KTextHeading}" FontSize="13" Foreground="{DynamicResource ThemeInkHi}"/>
+                    <TextBlock Style="{StaticResource KTextBody}" FontSize="11" LineHeight="16" Foreground="{DynamicResource ThemeInk}" Margin="0,4,0,0"
+                               Text="Teach Kafka how to say guild, raid and player names (Louis = Louie) in lexicon.txt. It applies from the next spoken line."/>
                   </StackPanel>
-                  <Button x:Name="LexiconBtn" Content="EDIT LEXICON" Style="{StaticResource GlassPillBtn}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                </Grid>
-              </Border>
-
-              <!-- Glowing Ring Colour Legend -->
-              <Border Grid.Row="3" Background="#800B101E" BorderBrush="#20FFFFFF" BorderThickness="1" CornerRadius="14" Padding="14,9">
-                <Grid>
-                  <TextBlock Text="KAFKA RING GLOW" Foreground="#7A8EB4" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center"/>
-                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Ellipse Width="9" Height="9" Margin="0,0,6,0">
-                      <Ellipse.Fill>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                          <GradientStop Color="#3EE6FF" Offset="0"/>
-                          <GradientStop Color="#A855F7" Offset="1"/>
-                        </LinearGradientBrush>
-                      </Ellipse.Fill>
-                    </Ellipse>
-                    <TextBlock Text="Full Qwen 1.7B" Foreground="#E8F0FC" FontSize="10" Margin="0,0,15,0"/>
-                    <Ellipse Width="9" Height="9" Fill="#F5B726" Margin="0,0,6,0"/>
-                    <TextBlock Text="Piper Backup" Foreground="#E8F0FC" FontSize="10" Margin="0,0,15,0"/>
-                    <Ellipse Width="9" Height="9" Fill="#FF4265" Margin="0,0,6,0"/>
-                    <TextBlock Text="Offline" Foreground="#E8F0FC" FontSize="10"/>
-                  </StackPanel>
+                  <Button x:Name="LexiconBtn" Grid.Column="1" Content="EDIT LEXICON" Style="{StaticResource KBtnGlass}" VerticalAlignment="Center"
+                          Foreground="{DynamicResource ThemeInkHi}" Background="{DynamicResource ThemeGlassRaised}" BorderBrush="{DynamicResource ThemeEdge}"
+                          ToolTip="Open lexicon.txt in Notepad"/>
                 </Grid>
               </Border>
             </Grid>
 
             <!-- ======================================================== -->
-            <!-- VIEW 2: BRIDGE ARCHITECTURE, LIVE TRUST CHECKS & TOOLS   -->
+            <!-- TAB 2: BRIDGE AND HEALTH (the three voices, PC checks, tools) -->
             <!-- ======================================================== -->
             <Grid x:Name="PanelTools" Visibility="Collapsed">
               <Grid.RowDefinitions>
@@ -1662,125 +1423,204 @@ $xamlRaw = @'
                 <RowDefinition Height="Auto"/>
               </Grid.RowDefinitions>
 
-              <!-- 3-Tier Engine Pipeline Cards -->
-              <UniformGrid Grid.Row="0" Columns="3" Margin="0,0,0,12">
-                <Border x:Name="TierQwenCard" Background="#9210182B" BorderBrush="#26FFFFFF" BorderThickness="1.2" CornerRadius="14" Padding="13,11" Margin="0,0,6,0">
-                  <StackPanel>
-                    <Grid Margin="0,0,0,4">
-                      <TextBlock Text="01  QWEN 1.7B" Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontSize="11.5" FontWeight="ExtraBold"/>
-                      <TextBlock x:Name="TierQwenTag" Text="ACTIVE" Foreground="#C084FC" FontSize="8.5" FontWeight="Bold" HorizontalAlignment="Right" Visibility="Collapsed"/>
-                    </Grid>
-                    <TextBlock Text="NVIDIA CUDA neural voice (~150 ms). Ring: blue-purple glow." Foreground="#CBD5E7" FontSize="9.5" LineHeight="14" TextWrapping="Wrap"/>
-                  </StackPanel>
-                </Border>
-                <Border x:Name="TierPiperCard" Background="#9210182B" BorderBrush="#26FFFFFF" BorderThickness="1.2" CornerRadius="14" Padding="13,11" Margin="3,0">
-                  <StackPanel>
-                    <Grid Margin="0,0,0,4">
-                      <TextBlock Text="02  PIPER CPU" Foreground="#F5B726" FontFamily="{StaticResource DisplayFont}" FontSize="11.5" FontWeight="ExtraBold"/>
-                      <TextBlock x:Name="TierPiperTag" Text="ACTIVE" Foreground="#F5B726" FontSize="8.5" FontWeight="Bold" HorizontalAlignment="Right" Visibility="Collapsed"/>
-                    </Grid>
-                    <TextBlock Text="Instant CPU fallback (~75 ms) during warmup. Ring: amber." Foreground="#CBD5E7" FontSize="9.5" LineHeight="14" TextWrapping="Wrap"/>
-                  </StackPanel>
-                </Border>
-                <Border x:Name="TierWinCard" Background="#9210182B" BorderBrush="#26FFFFFF" BorderThickness="1.2" CornerRadius="14" Padding="13,11" Margin="6,0,0,0">
-                  <StackPanel>
-                    <Grid Margin="0,0,0,4">
-                      <TextBlock Text="03  AUTO-WAKE" Foreground="#FF6B86" FontFamily="{StaticResource DisplayFont}" FontSize="11.5" FontWeight="ExtraBold"/>
-                      <TextBlock x:Name="TierWinTag" Text="ACTIVE" Foreground="#FF6B86" FontSize="8.5" FontWeight="Bold" HorizontalAlignment="Right" Visibility="Collapsed"/>
-                    </Grid>
-                    <TextBlock Text="Rust bridge speaks backup &amp; wakes server. Ring: red." Foreground="#CBD5E7" FontSize="9.5" LineHeight="14" TextWrapping="Wrap"/>
-                  </StackPanel>
-                </Border>
-              </UniformGrid>
+              <!-- The three ways a line gets spoken. Each dot is that voice's ring colour, so these cards are also the
+                   key to the rings around Kafka. Update-LiveStatus raises the live one and shows its ACTIVE word. -->
+              <Grid Grid.Row="0" Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="12"/>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="12"/>
+                  <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
 
-              <!-- Live 6-Point PC SAPI & Authenticode Health Checklist -->
-              <Border Grid.Row="1" Background="#960C1222" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="16" Padding="16,13" Margin="0,0,0,12">
+                <Border x:Name="TierQwenCard" Grid.Column="0" Style="{StaticResource KCard}" Padding="18,14"
+                        Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeEdge}">
+                  <StackPanel>
+                    <Grid Height="16">
+                      <Ellipse Width="8" Height="8" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <Ellipse.Fill>
+                          <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#3EE6FF" Offset="0"/>
+                            <GradientStop Color="#A855F7" Offset="1"/>
+                          </LinearGradientBrush>
+                        </Ellipse.Fill>
+                      </Ellipse>
+                      <TextBlock x:Name="TierQwenTag" Text="ACTIVE" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeBrand}"
+                                 HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"/>
+                    </Grid>
+                    <TextBlock Text="Kafka's voice (GPU)" Style="{StaticResource KTextHeading}" FontSize="13"
+                               Foreground="{DynamicResource ThemeInkHi}" Margin="0,8,0,0"/>
+                    <TextBlock Text="Qwen 1.7B on the NVIDIA GPU. Blue-violet ring." Style="{StaticResource KTextMeta}" TextWrapping="Wrap" LineHeight="16"
+                               Foreground="{DynamicResource ThemeInkMuted}" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </Border>
+
+                <Border x:Name="TierPiperCard" Grid.Column="2" Style="{StaticResource KCard}" Padding="18,14"
+                        Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeEdge}">
+                  <StackPanel>
+                    <Grid Height="16">
+                      <Ellipse Width="8" Height="8" Fill="#F5B726" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="TierPiperTag" Text="ACTIVE" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeBrand}"
+                                 HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"/>
+                    </Grid>
+                    <TextBlock Text="Backup voice (CPU)" Style="{StaticResource KTextHeading}" FontSize="13"
+                               Foreground="{DynamicResource ThemeInkHi}" Margin="0,8,0,0"/>
+                    <TextBlock Text="Piper speaks while Kafka warms up. Amber ring." Style="{StaticResource KTextMeta}" TextWrapping="Wrap" LineHeight="16"
+                               Foreground="{DynamicResource ThemeInkMuted}" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </Border>
+
+                <Border x:Name="TierWinCard" Grid.Column="4" Style="{StaticResource KCard}" Padding="18,14"
+                        Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeEdge}">
+                  <StackPanel>
+                    <Grid Height="16">
+                      <Ellipse Width="8" Height="8" Fill="#FF4265" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="TierWinTag" Text="ACTIVE" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeBrand}"
+                                 HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"/>
+                    </Grid>
+                    <TextBlock Text="Auto-wake" Style="{StaticResource KTextHeading}" FontSize="13"
+                               Foreground="{DynamicResource ThemeInkHi}" Margin="0,8,0,0"/>
+                    <TextBlock Text="Backup speech while the server wakes. Red ring." Style="{StaticResource KTextMeta}" TextWrapping="Wrap" LineHeight="16"
+                               Foreground="{DynamicResource ThemeInkMuted}" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+
+              <!-- Six checks of this PC. Each row is a glyph and a sentence under a hairline: Set-CheckBadge draws a
+                   tick or an exclamation mark, so pass and fail differ by shape as well as colour. -->
+              <Border x:Name="HealthCard" Grid.Row="1" Style="{StaticResource KCard}" Padding="18,14" Margin="0,0,0,12"
+                      Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeEdge}">
                 <Grid>
                   <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                   </Grid.RowDefinitions>
-                  <Grid Grid.Row="0" Margin="0,0,0,10">
-                    <TextBlock Text="WINDOWS SAPI-5 &amp; CERTIFICATE HEALTH" Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontSize="11.5" FontWeight="ExtraBold"/>
-                    <TextBlock x:Name="HealthSummaryText" Text="Scanning this PC..." Foreground="#96AAD0" FontSize="9.5" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  <Grid Grid.Row="0" Margin="0,0,0,12">
+                    <TextBlock Text="Windows voice health" Style="{StaticResource KTextHeading}" FontSize="13" Foreground="{DynamicResource ThemeInkHi}"/>
+                    <TextBlock x:Name="HealthSummaryText" Text="Checking this PC..." Style="{StaticResource KTextMeta}"
+                               Foreground="{DynamicResource ThemeInkMuted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                   </Grid>
 
-                  <UniformGrid Grid.Row="1" Columns="2" Rows="3" VerticalAlignment="Center">
-                    <Border Background="#7A152038" BorderBrush="#20FFFFFF" BorderThickness="1" CornerRadius="11" Padding="10,9" Margin="0,0,5,6">
-                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border x:Name="ChkDot0" Width="22" Height="22" CornerRadius="11" Background="#283EE6FF" Margin="0,0,9,0">
-                          <TextBlock x:Name="ChkMark0" Text="?" Foreground="#3EE6FF" FontSize="9.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <TextBlock x:Name="ChkText0" Text="64-bit SAPI registered (WoW)" Foreground="#E8F0FC" FontSize="10" VerticalAlignment="Center"/>
-                      </StackPanel>
+                  <UniformGrid Grid.Row="1" Columns="2" Rows="3">
+                    <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ThemeHairline}" Margin="0,0,12,0">
+                      <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto"/>
+                          <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Path x:Name="ChkMark0" Grid.Column="0" Width="16" Height="16" Data="M5,8 L11,8" Stroke="{DynamicResource ThemeInkFaint}" StrokeThickness="2"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="ChkText0" Grid.Column="1" Text="64-bit SAPI registered (WoW)" Style="{StaticResource KTextBody}"
+                                   Foreground="{DynamicResource ThemeInk}" VerticalAlignment="Center"/>
+                      </Grid>
                     </Border>
-                    <Border Background="#7A152038" BorderBrush="#20FFFFFF" BorderThickness="1" CornerRadius="11" Padding="10,9" Margin="5,0,0,6">
-                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border x:Name="ChkDot1" Width="22" Height="22" CornerRadius="11" Background="#283EE6FF" Margin="0,0,9,0">
-                          <TextBlock x:Name="ChkMark1" Text="?" Foreground="#3EE6FF" FontSize="9.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <TextBlock x:Name="ChkText1" Text="Rust COM engine (kafka_sapi.dll)" Foreground="#E8F0FC" FontSize="10" VerticalAlignment="Center"/>
-                      </StackPanel>
+                    <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ThemeHairline}" Margin="12,0,0,0">
+                      <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto"/>
+                          <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Path x:Name="ChkMark1" Grid.Column="0" Width="16" Height="16" Data="M5,8 L11,8" Stroke="{DynamicResource ThemeInkFaint}" StrokeThickness="2"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="ChkText1" Grid.Column="1" Text="Rust COM engine (kafka_sapi.dll)" Style="{StaticResource KTextBody}"
+                                   Foreground="{DynamicResource ThemeInk}" VerticalAlignment="Center"/>
+                      </Grid>
                     </Border>
-                    <Border Background="#7A152038" BorderBrush="#20FFFFFF" BorderThickness="1" CornerRadius="11" Padding="10,9" Margin="0,3,5,3">
-                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border x:Name="ChkDot2" Width="22" Height="22" CornerRadius="11" Background="#283EE6FF" Margin="0,0,9,0">
-                          <TextBlock x:Name="ChkMark2" Text="?" Foreground="#3EE6FF" FontSize="9.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <TextBlock x:Name="ChkText2" Text="Authenticode signature valid" Foreground="#E8F0FC" FontSize="10" VerticalAlignment="Center"/>
-                      </StackPanel>
+                    <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ThemeHairline}" Margin="0,0,12,0">
+                      <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto"/>
+                          <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Path x:Name="ChkMark2" Grid.Column="0" Width="16" Height="16" Data="M5,8 L11,8" Stroke="{DynamicResource ThemeInkFaint}" StrokeThickness="2"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="ChkText2" Grid.Column="1" Text="Authenticode signature valid" Style="{StaticResource KTextBody}"
+                                   Foreground="{DynamicResource ThemeInk}" VerticalAlignment="Center"/>
+                      </Grid>
                     </Border>
-                    <Border Background="#7A152038" BorderBrush="#20FFFFFF" BorderThickness="1" CornerRadius="11" Padding="10,9" Margin="5,3,0,3">
-                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border x:Name="ChkDot3" Width="22" Height="22" CornerRadius="11" Background="#283EE6FF" Margin="0,0,9,0">
-                          <TextBlock x:Name="ChkMark3" Text="?" Foreground="#3EE6FF" FontSize="9.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <TextBlock x:Name="ChkText3" Text="Per-PC signing cert trusted" Foreground="#E8F0FC" FontSize="10" VerticalAlignment="Center"/>
-                      </StackPanel>
+                    <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ThemeHairline}" Margin="12,0,0,0">
+                      <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto"/>
+                          <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Path x:Name="ChkMark3" Grid.Column="0" Width="16" Height="16" Data="M5,8 L11,8" Stroke="{DynamicResource ThemeInkFaint}" StrokeThickness="2"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="ChkText3" Grid.Column="1" Text="Per-PC signing cert trusted" Style="{StaticResource KTextBody}"
+                                   Foreground="{DynamicResource ThemeInk}" VerticalAlignment="Center"/>
+                      </Grid>
                     </Border>
-                    <Border Background="#7A152038" BorderBrush="#20FFFFFF" BorderThickness="1" CornerRadius="11" Padding="10,9" Margin="0,6,5,0">
-                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border x:Name="ChkDot4" Width="22" Height="22" CornerRadius="11" Background="#283EE6FF" Margin="0,0,9,0">
-                          <TextBlock x:Name="ChkMark4" Text="?" Foreground="#3EE6FF" FontSize="9.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <TextBlock x:Name="ChkText4" Text="Windows lists Kafka voice" Foreground="#E8F0FC" FontSize="10" VerticalAlignment="Center"/>
-                      </StackPanel>
+                    <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ThemeHairline}" Margin="0,0,12,0">
+                      <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto"/>
+                          <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Path x:Name="ChkMark4" Grid.Column="0" Width="16" Height="16" Data="M5,8 L11,8" Stroke="{DynamicResource ThemeInkFaint}" StrokeThickness="2"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="ChkText4" Grid.Column="1" Text="Windows lists Kafka voice" Style="{StaticResource KTextBody}"
+                                   Foreground="{DynamicResource ThemeInk}" VerticalAlignment="Center"/>
+                      </Grid>
                     </Border>
-                    <Border Background="#7A152038" BorderBrush="#20FFFFFF" BorderThickness="1" CornerRadius="11" Padding="10,9" Margin="5,6,0,0">
-                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border x:Name="ChkDot5" Width="22" Height="22" CornerRadius="11" Background="#283EE6FF" Margin="0,0,9,0">
-                          <TextBlock x:Name="ChkMark5" Text="?" Foreground="#3EE6FF" FontSize="9.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <TextBlock x:Name="ChkText5" Text="WoW allowed to list voices" Foreground="#E8F0FC" FontSize="10" VerticalAlignment="Center"/>
-                      </StackPanel>
+                    <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ThemeHairline}" Margin="12,0,0,0">
+                      <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto"/>
+                          <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Path x:Name="ChkMark5" Grid.Column="0" Width="16" Height="16" Data="M5,8 L11,8" Stroke="{DynamicResource ThemeInkFaint}" StrokeThickness="2"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="ChkText5" Grid.Column="1" Text="WoW allowed to list voices" Style="{StaticResource KTextBody}"
+                                   Foreground="{DynamicResource ThemeInk}" VerticalAlignment="Center"/>
+                      </Grid>
                     </Border>
                   </UniformGrid>
 
-                  <TextBlock Grid.Row="2" Margin="0,10,0,0" Foreground="#7A8EB4" FontSize="9" TextWrapping="Wrap"
-                             Text="WoW Spoken Players  --&gt;  64-bit SAPI 5  --&gt;  signed kafka_sapi.dll  --&gt;  127.0.0.1:41729 (Qwen / Piper)"/>
+                  <!-- The path a chat line takes from WoW to the server; the script writes the real port into it -->
+                  <TextBlock x:Name="PipelineText" Grid.Row="2" Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInkMuted}"
+                             TextTrimming="CharacterEllipsis" Margin="0,12,0,0"
+                             Text="Spoken Players &#x2192; 64-bit SAPI 5 &#x2192; signed kafka_sapi.dll &#x2192; 127.0.0.1:41729 (Qwen / Piper)"/>
                 </Grid>
               </Border>
 
-              <!-- Sleek Glass Pill Tools Row -->
-              <UniformGrid Grid.Row="2" Columns="4">
-                <Button x:Name="ToolDoctorBtn" Content="KAFKA DOCTOR" Style="{StaticResource LuminousPrimaryPill}" Margin="0,0,6,0" Padding="8,9" FontSize="10.5"/>
-                <Button x:Name="ToolConsoleBtn" Content="VOICE CONSOLE" Style="{StaticResource GlassPillBtn}" Margin="3,0" Padding="8,9" FontSize="10.5"/>
-                <Button x:Name="ToolLogsBtn" Content="OPEN LOGS" Style="{StaticResource GlassPillBtn}" Margin="3,0" Padding="8,9" FontSize="10.5"/>
-                <Button x:Name="ToolSimBtn" Content="SIMULATE WOW" Style="{StaticResource GlassPillBtn}" Margin="6,0,0,0" Padding="8,9" FontSize="10.5"/>
-              </UniformGrid>
+              <!-- Tools: four equal buttons, 8 apart. Kafka Doctor is this tab's one primary action. -->
+              <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="8"/>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="8"/>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="8"/>
+                  <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="ToolDoctorBtn" Grid.Column="0" Content="KAFKA DOCTOR" Style="{StaticResource KBtnPrimary}"
+                        ToolTip="Check every part of the voice and write a report to the desktop"/>
+                <Button x:Name="ToolConsoleBtn" Grid.Column="2" Content="VOICE CONSOLE" Style="{StaticResource KBtnGlass}"
+                        Foreground="{DynamicResource ThemeInkHi}" Background="{DynamicResource ThemeGlassRaised}" BorderBrush="{DynamicResource ThemeEdge}"
+                        ToolTip="Speak a test line the way WoW does and print a short report"/>
+                <Button x:Name="ToolLogsBtn" Grid.Column="4" Content="OPEN LOGS" Style="{StaticResource KBtnGlass}"
+                        Foreground="{DynamicResource ThemeInkHi}" Background="{DynamicResource ThemeGlassRaised}" BorderBrush="{DynamicResource ThemeEdge}"
+                        ToolTip="Open the folder that holds the log files"/>
+                <Button x:Name="ToolSimBtn" Grid.Column="6" Content="SIMULATE WOW" Style="{StaticResource KBtnGlass}"
+                        Foreground="{DynamicResource ThemeInkHi}" Background="{DynamicResource ThemeGlassRaised}" BorderBrush="{DynamicResource ThemeEdge}"
+                        ToolTip="Drive the voice the way WoW and Spoken Players do, without WoW"/>
+              </Grid>
             </Grid>
           </Grid>
 
-          <!-- ROW 3: WHISPER-QUIET TELEMETRY & KEYBOARD HINTS -->
-          <Grid Grid.Row="3" Margin="4,10,4,0">
+          <!-- ROW 3: what WoW last did, the composer's keys, and the project link -->
+          <Grid Grid.Row="3" Margin="0,12,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-              <TextBlock x:Name="MetaWow" Text="WoW: waiting" Foreground="#8EA3C9" FontSize="9.5" Margin="0,0,12,0"/>
-              <TextBlock x:Name="MetaLast" Text="Last: none yet" Foreground="#7387AD" FontSize="9.5"/>
+              <TextBlock x:Name="MetaWow" Text="WoW: waiting" Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInkMuted}" Margin="0,0,12,0"/>
+              <TextBlock x:Name="MetaLast" Text="Last: none yet" Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInkMuted}"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-              <TextBlock Text="Up History  &#x00B7;  Esc Stop  &#x00B7;  " Foreground="#607294" FontSize="9.5"/>
-              <TextBlock x:Name="FooterGh" Text="github.com/T-J-X/True-Kafka-TTS" Foreground="#3EE6FF" FontSize="9.5" Cursor="Hand"/>
+              <TextBlock Text="Up: history   Esc: stop" Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInkMuted}" Margin="0,0,16,0"/>
+              <TextBlock x:Name="FooterGh" Text="T-J-X/True-Kafka-TTS" Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeAccent}"
+                         Cursor="Hand" ToolTip="Open github.com/T-J-X/True-Kafka-TTS"/>
             </StackPanel>
           </Grid>
         </Grid>
@@ -1796,7 +1636,7 @@ $xamlRaw = @'
             <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="3" Direction="270" Opacity="0.72"/>
           </Border.Effect>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <TextBlock Text="BY" Foreground="#D4E2FA" FontFamily="{StaticResource DisplayFont}" FontSize="10.5" FontWeight="ExtraBold"
+            <TextBlock Text="BY" Foreground="#D4E2FA" FontFamily="{StaticResource DisplayFont}" FontSize="10" FontWeight="ExtraBold"
                        VerticalAlignment="Center" Margin="0,0,8,0"/>
             <Grid Width="134" Height="54" ClipToBounds="False">
               <Image x:Name="LogoCyan" Width="134" Height="54" Stretch="Uniform" Opacity="0">
@@ -1905,10 +1745,35 @@ function Make-GradBrush([string]$c0, [string]$c1, [string]$c2, [double]$x0 = 0, 
     return $lg
 }
 
+# ---- Theme brushes ----
+# Every colour that differs between the dark and the light glass is one of the window's Theme* brushes (see the
+# XAML). Set-ThemeBrush points one colour of an element at one of them by name, which is what DynamicResource does
+# in the XAML: the element then follows the theme switch by itself, also while its tab is hidden.
+#   $what: Ink = text colour, Fill = background, Edge = border, Stroke / Dot = outline / fill of a shape.
+function Set-ThemeBrush($el, [string]$what, [string]$key) {
+    try {
+        $prop = $null
+        if ($what -eq 'Ink') {
+            $prop = if ($el -is [Windows.Controls.TextBlock]) { [Windows.Controls.TextBlock]::ForegroundProperty } else { [Windows.Controls.Control]::ForegroundProperty }
+        } elseif ($what -eq 'Fill') {
+            $prop = if ($el -is [Windows.Controls.Border]) { [Windows.Controls.Border]::BackgroundProperty } else { [Windows.Controls.Control]::BackgroundProperty }
+        } elseif ($what -eq 'Edge') {
+            $prop = if ($el -is [Windows.Controls.Border]) { [Windows.Controls.Border]::BorderBrushProperty } else { [Windows.Controls.Control]::BorderBrushProperty }
+        } elseif ($what -eq 'Stroke') {
+            $prop = [Windows.Shapes.Shape]::StrokeProperty
+        } elseif ($what -eq 'Dot') {
+            $prop = [Windows.Shapes.Shape]::FillProperty
+        }
+        if ($null -ne $el -and $null -ne $prop) { $el.SetResourceReference($prop, $key) }
+    } catch { }
+}
+
 (Find-El 'PlayerEditBox').Text = $script:playerName
-(Find-El 'WowPickStepText').Text = "Type /sp in WoW chat and select '$VoiceName'. Also under Esc -> Options -> Accessibility -> TTS."
+(Find-El 'WowPickStepText').Text = "Type /sp in WoW chat and select '$VoiceName'. It is also under Esc > Options > Accessibility > TTS."
 (Find-El 'WowVoiceBadge').Text = $VoiceName
-(Find-El 'SpeakFeedback').Text = "  $([char]0x00B7)  Ready through '$VoiceName'"
+(Find-El 'SpeakFeedback').Text = "Ready through '$VoiceName'"
+$arrow = [char]0x2192
+(Find-El 'PipelineText').Text = "Spoken Players $arrow 64-bit SAPI 5 $arrow signed kafka_sapi.dll $arrow 127.0.0.1:$Port (Qwen / Piper)"
 
 # ---- Smooth 60 FPS GPU-Accelerated Orbital Ring Animations ----
 function Start-RingSpin([string]$rotName, [double]$from, [double]$to, [double]$seconds) {
@@ -1924,17 +1789,9 @@ Start-RingSpin 'StageOuterRot' 0   360  38
 Start-RingSpin 'StageInnerRot' 360 0    26
 Start-RingSpin 'StageHaloRot'  0   360  54
 
-# ---- Composer Focus Glow Feedback ----
-(Find-El 'SpeakInput').Add_GotKeyboardFocus({
-    (Find-El 'ComposerShell').BorderBrush = Make-GradBrush '#3EE6FF' '#A855F7' '#E03B9D' 0 0 1 0
-    (Find-El 'ComposerGlow').Color = Col '#3EE6FF'
-    (Find-El 'ComposerGlow').Opacity = 0.45
-})
-(Find-El 'SpeakInput').Add_LostKeyboardFocus({
-    (Find-El 'ComposerShell').BorderBrush = Brush '#48739BFF'
-    (Find-El 'ComposerGlow').Color = Col '#5B7CFF'
-    (Find-El 'ComposerGlow').Opacity = 0.24
-})
+# ---- Composer focus: the capsule's hairline takes the accent colour while its text box has the keyboard ----
+(Find-El 'SpeakInput').Add_GotKeyboardFocus({ Set-ThemeBrush (Find-El 'ComposerShell') 'Edge' 'ThemeAccent' })
+(Find-El 'SpeakInput').Add_LostKeyboardFocus({ Set-ThemeBrush (Find-El 'ComposerShell') 'Edge' 'ThemeHairline' })
 
 # ---- Per-Tab Kafka Backdrop Crossfade (sharp stage art + the blurred copy behind the glass) ----
 function Set-TabBackdrop([int]$idx) {
@@ -1994,14 +1851,16 @@ function Select-HelperTab([int]$idx) {
     for ($i = 0; $i -lt $script:tabs.Count; $i++) {
         $active = ($i -eq $idx)
         $script:tabs[$i].Panel.Visibility = if ($active) { 'Visible' } else { 'Collapsed' }
+        # The open tab is a raised glass pill with bright text; the others are bare, muted words.
+        $tabBtn = $script:tabs[$i].Btn
         if ($active) {
-            $script:tabs[$i].Btn.Background  = Make-GradBrush '#423EE6FF' '#489B4DFF' '#42C82E86' 0 0 1 1
-            $script:tabs[$i].Btn.BorderBrush = Make-GradBrush '#AA3EE6FF' '#AAA855F7' '#AA3EE6FF' 0 0 1 0
-            $script:tabs[$i].Btn.Foreground  = Brush '#FFFFFF'
+            Set-ThemeBrush $tabBtn 'Fill' 'ThemeGlassRaised'
+            Set-ThemeBrush $tabBtn 'Edge' 'ThemeEdge'
+            Set-ThemeBrush $tabBtn 'Ink'  'ThemeInkHi'
         } else {
-            $script:tabs[$i].Btn.Background  = Brush 'Transparent'
-            $script:tabs[$i].Btn.BorderBrush = Brush 'Transparent'
-            $script:tabs[$i].Btn.Foreground  = Brush '#96AAD0'
+            $tabBtn.Background  = [Windows.Media.Brushes]::Transparent
+            $tabBtn.BorderBrush = [Windows.Media.Brushes]::Transparent
+            Set-ThemeBrush $tabBtn 'Ink' 'ThemeInkMuted'
         }
     }
     Start-ViewEntrance $script:tabs[$idx].Panel
@@ -2105,47 +1964,79 @@ function Test-WindowsLightMode {
 }
 $script:isLightGlass = Test-WindowsLightMode
 
+# The theme is three things: the lens behind the left column (LeftScrim), the Theme* brushes that every text, card
+# and glass control on that column reads, and the icon on the theme button. Nothing is coloured element by element,
+# so all three tabs change together, the hidden ones included.
+#   Dark:  the kit as it is (light ink on smoked glass).
+#   Light: an ice lens; cards, wells and glass buttons turn to white frosted glass with an ink hairline, text
+#          turns to dark ink, and the state colours deepen so they still read at 4.5:1 on the pale glass.
+# The window buttons and the TJX mark sit over Kafka's art, not over the lens: they stay dark in both themes.
 function Apply-GlassTheme([bool]$lightMode) {
     $script:isLightGlass = $lightMode
-    $scrim = New-Object Windows.Media.LinearGradientBrush
-    $scrim.StartPoint = New-Object Windows.Point(0, 0.5); $scrim.EndPoint = New-Object Windows.Point(1, 0.5)
-    if ($lightMode) {
-        # Frosted 2027 Anime Crystal Ice-Glass (matches Windows Light Mode while Kafka shines vibrant on right!)
-        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#E6ECF4FF'), 0.00)))
-        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#CCE0ECFF'), 0.44)))
-        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#70D6E4FF'), 0.55)))
-        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#00ECF4FF'), 0.70)))
-        (Find-El 'LeftScrim').Fill = $scrim
-        (Find-El 'HeroTitleText').Foreground = Brush '#10182B'
-        (Find-El 'NavCapsule').Background    = Brush '#CCF4F8FF'
-        (Find-El 'UtilCapsule').Background   = Brush '#CCF4F8FF'
-        (Find-El 'GreetingCard').Background  = Make-GradBrush '#DCF6FAFF' '#CCE6F0FF' '#D4EEF8FF' 0 0 1 1
-        (Find-El 'ChatStageCard').Background = Make-GradBrush '#DAF2F7FF' '#CCE4EEFF' '#D4ECF9FF' 0 0 0.4 1
-        (Find-El 'ComposerShell').Background = Brush '#E8FFFFFF'
-        (Find-El 'GreetingText').Foreground  = Brush '#111A2E'
-        (Find-El 'ChatHeaderLabel').Foreground = Brush '#111A2E'
-        (Find-El 'SpeakInput').Foreground    = Brush '#111A2E'
-        (Find-El 'PlayerEditBox').Foreground = Brush '#111A2E'
-        (Find-El 'ThemeIcon').Data = [Windows.Media.Geometry]::Parse('M12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7M12,1L14.39,5.42L19.53,4.47L18.58,9.61L23,12L18.58,14.39L19.53,19.53L14.39,18.58L12,23L9.61,18.58L4.47,19.53L5.42,14.39L1,12L5.42,9.61L4.47,4.47L9.61,5.42L12,1Z')
-    } else {
-        # Midnight Liquid-Glass Tinted Panels (matches Windows Dark Mode)
-        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#C40A1022'), 0.00)))
-        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#AC0E162E'), 0.46)))
-        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#58121B36'), 0.56)))
-        [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#000C111D'), 0.65)))
-        (Find-El 'LeftScrim').Fill = $scrim
-        (Find-El 'HeroTitleText').Foreground = Brush '#F8FAFC'
-        (Find-El 'NavCapsule').Background    = Brush '#72121B34'
-        (Find-El 'UtilCapsule').Background   = Brush '#72121B34'
-        (Find-El 'GreetingCard').Background  = Make-GradBrush '#8C182442' '#72101830' '#7A181636' 0 0 1 1
-        (Find-El 'ChatStageCard').Background = Make-GradBrush '#88121B34' '#7E0E162B' '#780C1225' 0 0 0.5 1
-        (Find-El 'ComposerShell').Background = Brush '#9A0D152A'
-        (Find-El 'GreetingText').Foreground  = Brush '#F4F8FF'
-        (Find-El 'ChatHeaderLabel').Foreground = Brush '#F4F8FF'
-        (Find-El 'SpeakInput').Foreground    = Brush '#F4F8FF'
-        (Find-El 'PlayerEditBox').Foreground = Brush '#F4F8FF'
-        (Find-El 'ThemeIcon').Data = [Windows.Media.Geometry]::Parse('M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A9,9 0 0,0 21,12C21,11.5 20.96,11 20.87,10.5C20.22,11.4 19.18,12 18,12A6,6 0 0,1 12,6C12,4.82 12.6,3.78 13.5,3.13C13,3.04 12.5,3 12,3Z')
-    }
+    # A theme that fails half way must not stop the window: what is already set stays, the rest keeps its last value.
+    try {
+        $res = $window.Resources
+        $scrim = New-Object Windows.Media.LinearGradientBrush
+        $scrim.StartPoint = New-Object Windows.Point(0, 0.5); $scrim.EndPoint = New-Object Windows.Point(1, 0.5)
+        if ($lightMode) {
+            # The ice stays dense to the right edge of the 648px column (0.56 of the width), then clears over Kafka.
+            [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#E6ECF4FF'), 0.00)))
+            [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#D1E0ECFF'), 0.53)))
+            [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#4DD6E4FF'), 0.60)))
+            [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#00ECF4FF'), 0.70)))
+            (Find-El 'LeftScrim').Fill = $scrim
+            # The dark top and bottom shade would turn the ice grey under the caption and the footer: keep it off the
+            # column and leave it on the art.
+            $shadeMask = New-Object Windows.Media.LinearGradientBrush
+            $shadeMask.StartPoint = New-Object Windows.Point(0, 0.5); $shadeMask.EndPoint = New-Object Windows.Point(1, 0.5)
+            [void]$shadeMask.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#00000000'), 0.00)))
+            [void]$shadeMask.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#00000000'), 0.56)))
+            [void]$shadeMask.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#FF000000'), 0.70)))
+            (Find-El 'EdgeShade').OpacityMask = $shadeMask
+
+            $res['ThemeInkHi']       = Brush '#10182B'
+            $res['ThemeInk']         = Brush '#33405C'
+            $res['ThemeInkMuted']    = Brush '#5A6785'
+            $res['ThemeInkFaint']    = Brush '#7481A0'
+            $res['ThemeBrand']       = Brush '#B3246F'
+            $res['ThemeAccent']      = Brush '#086A8E'
+            $res['ThemeOk']          = Brush '#0A7350'
+            $res['ThemeWarn']        = Brush '#855800'
+            $res['ThemeBad']         = Brush '#BA2540'
+            $res['ThemeGlass']       = Make-GradBrush '#A8FFFFFF' '#A0FAFCFF' '#99F4F8FF' 0 0 0 1
+            $res['ThemeGlassRaised'] = Brush '#F2FFFFFF'
+            $res['ThemeWell']        = Brush '#EBFFFFFF'
+            $res['ThemeChip']        = Brush '#66FFFFFF'
+            $res['ThemeHairline']    = Brush '#2910182B'
+            $res['ThemeEdge']        = Make-GradBrush '#1F10182B' '#2910182B' '#3310182B' 0 0 0 1
+            (Find-El 'ThemeIcon').Data = [Windows.Media.Geometry]::Parse('M12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7M12,1L14.39,5.42L19.53,4.47L18.58,9.61L23,12L18.58,14.39L19.53,19.53L14.39,18.58L12,23L9.61,18.58L4.47,19.53L5.42,14.39L1,12L5.42,9.61L4.47,4.47L9.61,5.42L12,1Z')
+        } else {
+            [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#C40A1022'), 0.00)))
+            [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#AC0E162E'), 0.46)))
+            [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#58121B36'), 0.56)))
+            [void]$scrim.GradientStops.Add((New-Object Windows.Media.GradientStop((Col '#000C111D'), 0.65)))
+            (Find-El 'LeftScrim').Fill = $scrim
+            (Find-El 'EdgeShade').OpacityMask = $null
+
+            # Each Theme* brush goes back to the kit brush it stands for.
+            $res['ThemeInkHi']       = $res['KInkHi']
+            $res['ThemeInk']         = $res['KInk']
+            $res['ThemeInkMuted']    = $res['KInkMuted']
+            $res['ThemeInkFaint']    = $res['KInkFaint']
+            $res['ThemeBrand']       = $res['KBrand']
+            $res['ThemeAccent']      = $res['KAccent']
+            $res['ThemeOk']          = $res['KOk']
+            $res['ThemeWarn']        = $res['KWarn']
+            $res['ThemeBad']         = $res['KBad']
+            $res['ThemeGlass']       = $res['KGlass']
+            $res['ThemeGlassRaised'] = $res['KGlassRaised']
+            $res['ThemeWell']        = $res['KWell']
+            $res['ThemeChip']        = Brush '#70101729'
+            $res['ThemeHairline']    = $res['KHairline']
+            $res['ThemeEdge']        = $res['KEdge']
+            (Find-El 'ThemeIcon').Data = [Windows.Media.Geometry]::Parse('M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A9,9 0 0,0 21,12C21,11.5 20.96,11 20.87,10.5C20.22,11.4 19.18,12 18,12A6,6 0 0,1 12,6C12,4.82 12.6,3.78 13.5,3.13C13,3.04 12.5,3 12,3Z')
+        }
+    } catch { }
 }
 
 # ---- Apply State Palette to the Glowing Blue/Purple (or Amber / Red) Rings ----
@@ -2175,7 +2066,7 @@ function Set-RingStateTheme([string]$colour) {
     (Find-El 'StageRingInner').Stroke = $innerB
     (Find-El 'StageGlowOuter').Color  = Col $glow1
     (Find-El 'StageGlowInner').Color  = Col $glow2
-    (Find-El 'StateDot').Fill         = Brush $glow1
+    # The state dot's own colour is set with the status words in Update-LiveStatus; only its glow is the ring's.
     (Find-El 'StateDotGlow').Color    = Col $glow1
     # Update Windows taskbar & Alt+Tab icon dynamically to match Kafka's live ring colour!
     if ($taskbarIcons[$colour]) { $window.Icon = $taskbarIcons[$colour] }
@@ -2231,9 +2122,10 @@ function Find-WowSpokenPlayers {
     }
 }
 
+# Step 01 of the WoW tab says what was found on this PC. The badge is a word in a state colour (green: done,
+# amber: something to do, muted: nothing found); the WoW versions found go in the sentence, where there is room.
 function Update-WowAddonDetection {
     $info = Find-WowSpokenPlayers
-    $card  = Find-El 'WowStep1Card'
     $badge = Find-El 'AddonStatusBadge'
     $title = Find-El 'AddonStepTitle'
     $desc  = Find-El 'AddonStepDesc'
@@ -2242,48 +2134,46 @@ function Update-WowAddonDetection {
     if ($info.AddonFound) {
         $fl = ($info.AddonFlavors -join ', ')
         $badge.Text = 'INSTALLED'
-        $badge.Foreground = Brush '#3EE6FF'
-        $card.BorderBrush = Make-GradBrush '#663EE6FF' '#66A855F7' '#553EE6FF' 0 0 1 1
-        $title.Text = "Addon Ready ($fl)"
-        $desc.Text  = "Spoken Players is already installed next to WoW! Just restart WoW and pick Kafka in /sp. If you ever do a new install or update of the Voicepack, re-run True Kafka TTS once after."
+        Set-ThemeBrush $badge 'Ink' 'ThemeOk'
+        $title.Text = 'Addon ready'
+        $desc.Text  = "Spoken Players is installed ($fl). Restart WoW, then pick Kafka in /sp. After you install or update the Voicepack, re-run True Kafka TTS once."
         $btn.Content = 'ADDON PAGE'
     } elseif ($info.WowFound) {
         $fl = ($info.WowFlavors -join ', ')
-        $badge.Text = "WOW FOUND ($($fl.ToUpper()))"
-        $badge.Foreground = Brush '#F5B726'
-        $card.BorderBrush = Brush '#44F5B726'
-        $title.Text = 'Install Addon'
-        $desc.Text  = "WoW ($fl) detected, but Spoken Players was not found in Interface\AddOns yet. Install it from CurseForge (Voicepack first if using it), then restart WoW."
+        $badge.Text = 'WOW FOUND'
+        Set-ThemeBrush $badge 'Ink' 'ThemeWarn'
+        $title.Text = 'Install the addon'
+        $desc.Text  = "WoW ($fl) is here, but Spoken Players is not in Interface\AddOns yet. Install it from CurseForge (Voicepack first if you use it), then restart WoW."
         $btn.Content = 'INSTALL ADDON'
     } else {
         $badge.Text = 'ADDON NEEDED'
-        $badge.Foreground = Brush '#E052A8'
-        $card.BorderBrush = Brush '#26FFFFFF'
-        $title.Text = 'Install Addon'
-        $desc.Text  = "Install Spoken Players - Chat TTS from CurseForge. Already installed? Skip to Step 02, and re-run True Kafka TTS if you ever install or update the Voicepack."
+        Set-ThemeBrush $badge 'Ink' 'ThemeInkMuted'
+        $title.Text = 'Install the addon'
+        $desc.Text  = "Install Spoken Players - Chat TTS from CurseForge. Already have it? Go to step 02, and re-run True Kafka TTS after you install or update the Voicepack."
         $btn.Content = 'CURSEFORGE'
     }
 }
 
 # ---- Live 6-Point PC SAPI & Authenticode Health Scanner ----
+# One row of the list: a 16px glyph (a green tick, or a red exclamation mark) and the sentence beside it.
+# The glyph's shape carries the result, so it does not depend on telling the two colours apart.
+$script:checkTick = 'M3.5,8.5 L6.5,11.5 L12.5,4.5'
+$script:checkWarn = 'M8,3.5 L8,9 M8,12.3 L8,12.7'
 function Set-CheckBadge([int]$idx, [bool]$ok, [string]$label) {
-    $dot  = Find-El "ChkDot$idx"
     $mark = Find-El "ChkMark$idx"
     $txt  = Find-El "ChkText$idx"
-    if ($ok) {
-        $dot.Background  = Brush '#283EE6FF'
-        $mark.Foreground = Brush '#3EE6FF'
-        $mark.Text       = 'OK'
-        $mark.FontSize   = 7.5
-        $txt.Foreground  = Brush '#E8F0FC'
-    } else {
-        $dot.Background  = Brush '#2CFF4265'
-        $mark.Foreground = Brush '#FF4265'
-        $mark.Text       = '!'
-        $mark.FontSize   = 10.5
-        $txt.Foreground  = Brush '#FFB4C2'
-    }
     $txt.Text = $label
+    try {
+        if ($ok) {
+            $mark.Data = [Windows.Media.Geometry]::Parse($script:checkTick)
+            Set-ThemeBrush $mark 'Stroke' 'ThemeOk'
+            $mark.ToolTip = 'Passed'
+        } else {
+            $mark.Data = [Windows.Media.Geometry]::Parse($script:checkWarn)
+            Set-ThemeBrush $mark 'Stroke' 'ThemeBad'
+            $mark.ToolTip = 'Failed: run Kafka Doctor'
+        }
+    } catch { }
 }
 
 function Update-PcHealthChecks {
@@ -2326,11 +2216,11 @@ function Update-PcHealthChecks {
 
     $sum = Find-El 'HealthSummaryText'
     if ($passed -eq 6) {
-        $sum.Text = '6 / 6 CHECKS PASSED'
-        $sum.Foreground = Brush '#3EE6FF'
+        $sum.Text = 'All 6 checks passed'
+        Set-ThemeBrush $sum 'Ink' 'ThemeOk'
     } else {
-        $sum.Text = "$passed / 6 PASSED - RUN KAFKA DOCTOR"
-        $sum.Foreground = Brush '#F5B726'
+        $sum.Text = "$passed of 6 checks passed. Run Kafka Doctor."
+        Set-ThemeBrush $sum 'Ink' 'ThemeWarn'
     }
 }
 
@@ -2341,7 +2231,7 @@ function Update-LiveStatus {
     $script:lastHealth = $h
     $colour = 'red'
     $stateLine = "Server offline (port $Port)"
-    $lineFg = '#FF7A94'
+    $stateKey = 'ThemeBad'
     $qwenLines = '0'
     $piperLines = '0'
     $dot = [char]0x00B7
@@ -2359,16 +2249,16 @@ function Update-LiveStatus {
         if ($st -eq 'ready') {
             $colour = 'green'
             $stateLine = "Qwen 1.7B Neural Ready$spdTxt"
-            $lineFg = '#7CEBFF'
+            $stateKey = 'ThemeAccent'
         } elseif ($st -eq 'loading') {
             $colour = 'amber'
             $eta = Format-EtaText $h
             $stateLine = "Piper Backup Active  $dot  Full Kafka in $eta"
-            $lineFg = '#FFD166'
+            $stateKey = 'ThemeWarn'
         } elseif ("$($h.voice)" -eq 'piper') {
             $colour = 'amber'
             $stateLine = 'Kafka Piper CPU Backup Active'
-            $lineFg = '#FFD166'
+            $stateKey = 'ThemeWarn'
         } else {
             $colour = 'red'
             $errMsg = if ($h.PSObject.Properties['error'] -and $h.error) { "$($h.error)" } else { 'Server error' }
@@ -2381,16 +2271,20 @@ function Update-LiveStatus {
         Set-RingStateTheme $colour
     }
 
-    (Find-El 'StateLineText').Text       = $stateLine
-    (Find-El 'StateLineText').Foreground = Brush $lineFg
-    (Find-El 'InlineStatsText').Text     = "Qwen $qwenLines  $dot  Piper $piperLines"
-    (Find-El 'GreetingText').Text        = Format-GreetingLine $h
-    (Find-El 'GreetingCard').BorderBrush = if ($colour -eq 'green') { Make-GradBrush '#553EE6FF' '#55A855F7' '#44E03B9D' 0 0 1 0 } elseif ($colour -eq 'amber') { Brush '#66F5B726' } else { Brush '#66FF4265' }
-    (Find-El 'RestartSrvBtn').Content    = if ($null -ne $h) { 'Restart' } else { 'Start' }
+    # The status words and their dot share one state colour: accent = ready, amber = backup voice, red = offline.
+    (Find-El 'StateLineText').Text   = $stateLine
+    Set-ThemeBrush (Find-El 'StateLineText') 'Ink' $stateKey
+    Set-ThemeBrush (Find-El 'StateDot') 'Dot' $stateKey
+    (Find-El 'InlineStatsText').Text = "Qwen $qwenLines  $dot  Piper $piperLines"
+    (Find-El 'GreetingText').Text    = Format-GreetingLine $h
+    # With no server the button starts one, and only then does it carry a colour (amber: this needs doing).
+    (Find-El 'RestartSrvBtn').Content = if ($null -ne $h) { 'Restart' } else { 'Start' }
+    Set-ThemeBrush (Find-El 'RestartSrvBtn') 'Ink' $(if ($null -ne $h) { 'ThemeInk' } else { 'ThemeWarn' })
 
-    (Find-El 'TierQwenCard').BorderBrush  = if ($colour -eq 'green') { Make-GradBrush '#3EE6FF' '#A855F7' '#3EE6FF' 0 0 1 1 } else { Brush '#26FFFFFF' }
-    (Find-El 'TierPiperCard').BorderBrush = Brush $(if ($colour -eq 'amber') { '#F5B726' } else { '#26FFFFFF' })
-    (Find-El 'TierWinCard').BorderBrush   = Brush $(if ($colour -eq 'red')   { '#FF4265' } else { '#26FFFFFF' })
+    # The voice in use: its card is raised and shows the word ACTIVE.
+    Set-ThemeBrush (Find-El 'TierQwenCard')  'Fill' $(if ($colour -eq 'green') { 'ThemeGlassRaised' } else { 'ThemeGlass' })
+    Set-ThemeBrush (Find-El 'TierPiperCard') 'Fill' $(if ($colour -eq 'amber') { 'ThemeGlassRaised' } else { 'ThemeGlass' })
+    Set-ThemeBrush (Find-El 'TierWinCard')   'Fill' $(if ($colour -eq 'red')   { 'ThemeGlassRaised' } else { 'ThemeGlass' })
     (Find-El 'TierQwenTag').Visibility    = if ($colour -eq 'green') { 'Visible' } else { 'Collapsed' }
     (Find-El 'TierPiperTag').Visibility   = if ($colour -eq 'amber') { 'Visible' } else { 'Collapsed' }
     (Find-El 'TierWinTag').Visibility     = if ($colour -eq 'red')   { 'Visible' } else { 'Collapsed' }
@@ -2400,46 +2294,49 @@ function Update-LiveStatus {
     (Find-El 'MetaWow').Text  = $b.Wow
 }
 
-# ---- Interactive Voice Chatbox + WoW-style Up/Down History ----
+# ---- Voice chat: the typed line and Kafka's answer as two bubbles, with Up / Down history like WoW's chat ----
 $script:speakProc = $null
 $script:speakStartedAt = $null
 $script:activeReplyTag = $null
-$script:activeVoiceLabel = 'KAFKA'
 $script:chatHistory = New-Object System.Collections.Generic.List[string]
 $script:historyIdx = -1
 
-function Add-ChatBubble([string]$Sender, [string]$Body, [bool]$IsPlayer = $false, [string]$Accent = '#3EE6FF') {
+# Adds one bubble to the chat. Kafka's is raised glass on the left; the player's is a quiet tint of the brand on the
+# right, so the two voices differ by more than the side they sit on. Returns the bubble's header line (name and
+# time, "Kafka  12:06"); its Tag keeps that text, so a status can be written after it later ("...  speaking...").
+function Add-ChatBubble([string]$Sender, [string]$Body, [bool]$IsPlayer = $false) {
     $list = Find-El 'ChatList'
     $border = New-Object Windows.Controls.Border
-    $border.CornerRadius = if ($IsPlayer) { New-Object Windows.CornerRadius(14, 14, 4, 14) } else { New-Object Windows.CornerRadius(14, 14, 14, 4) }
-    $border.Padding = New-Object Windows.Thickness(13, 9, 13, 9)
-    $border.Margin  = if ($IsPlayer) { New-Object Windows.Thickness(78, 0, 0, 9) } else { New-Object Windows.Thickness(0, 0, 78, 9) }
+    $border.CornerRadius = New-Object Windows.CornerRadius(12)
+    $border.Padding = New-Object Windows.Thickness(12, 8, 12, 8)
+    $border.Margin  = if ($IsPlayer) { New-Object Windows.Thickness(80, 0, 0, 8) } else { New-Object Windows.Thickness(0, 0, 80, 8) }
     $border.HorizontalAlignment = if ($IsPlayer) { 'Right' } else { 'Left' }
-    $border.Background  = Brush $(if ($IsPlayer) { '#8E2D1A44' } else { '#8E13203A' })
-    $border.BorderBrush = Brush $(if ($IsPlayer) { '#66C82E86' } else { '#443EE6FF' })
     $border.BorderThickness = New-Object Windows.Thickness(1)
+    if ($IsPlayer) { $border.Background = Brush '#33DB2F8C' } else { Set-ThemeBrush $border 'Fill' 'ThemeGlassRaised' }
+    Set-ThemeBrush $border 'Edge' 'ThemeHairline'
     $tx = New-Object Windows.Media.TranslateTransform(0, 6)
     $border.RenderTransform = $tx
 
     $sp = New-Object Windows.Controls.StackPanel
     $hdr = New-Object Windows.Controls.TextBlock
-    $hdr.Text = "$Sender  $([char]0x00B7)  $((Get-Date).ToString('HH:mm:ss'))"
-    $hdr.Foreground = Brush $(if ($IsPlayer) { '#F4B99D' } else { $Accent })
-    $hdr.FontSize = 9
-    $hdr.FontWeight = 'Bold'
-    $hdr.Margin = New-Object Windows.Thickness(0, 0, 0, 3)
+    $hdr.Style = $window.Resources['KTextMeta']
+    $hdr.Text = "$Sender  $((Get-Date).ToString('HH:mm'))"
+    $hdr.Tag = $hdr.Text
+    $hdr.Margin = New-Object Windows.Thickness(0, 0, 0, 4)
+    # On the tinted bubble the muted ink would be too faint, so the player's header takes the body ink.
+    Set-ThemeBrush $hdr 'Ink' $(if ($IsPlayer) { 'ThemeInk' } else { 'ThemeInkMuted' })
 
     $msg = New-Object Windows.Controls.TextBlock
+    $msg.Style = $window.Resources['KTextBody']
     $msg.Text = $Body
-    $msg.Foreground = Brush '#F2F6FC'
-    $msg.FontSize = 11.5
-    $msg.LineHeight = 17
-    $msg.TextWrapping = 'Wrap'
+    Set-ThemeBrush $msg 'Ink' 'ThemeInkHi'
 
     [void]$sp.Children.Add($hdr)
     [void]$sp.Children.Add($msg)
     $border.Child = $sp
     [void]$list.Children.Add($border)
+    (Find-El 'ChatEmptyHint').Visibility = 'Collapsed'
+    (Find-El 'ClearChatBtn').IsEnabled = $true
 
     try {
         $ease = New-Object Windows.Media.Animation.CubicEase
@@ -2460,12 +2357,12 @@ function Stop-ActiveSpeech {
     if ($script:speakProc -and -not $script:speakProc.HasExited) {
         try { $script:speakProc.Kill() } catch { }
         if ($script:activeReplyTag) {
-            $script:activeReplyTag.Text = "$($script:activeVoiceLabel)  $([char]0x00B7)  STOPPED"
+            $script:activeReplyTag.Text = "$($script:activeReplyTag.Tag)  $([char]0x00B7)  stopped"
             $script:activeReplyTag = $null
         }
         (Find-El 'StopSpeakBtn').IsEnabled = $false
-        (Find-El 'SpeakFeedback').Text = "  $([char]0x00B7)  Speech stopped"
-        (Find-El 'SpeakFeedback').Foreground = Brush '#F4B99D'
+        (Find-El 'SpeakFeedback').Text = 'Speech stopped'
+        Set-ThemeBrush (Find-El 'SpeakFeedback') 'Ink' 'ThemeInkMuted'
     }
 }
 
@@ -2480,26 +2377,28 @@ function Invoke-SpeakLine([string]$line) {
     }
     $script:historyIdx = $script:chatHistory.Count
 
-    $engineTag = 'KAFKA'
-    $shortTag  = 'KAFKA'
-    $accent    = '#3EE6FF'
+    # Which voice will answer (named in the bubble header and the feedback line), with that voice's state colour.
+    $engine = ''
+    $stateKey = 'ThemeAccent'
     if ($null -ne $script:lastHealth) {
         if ("$($script:lastHealth.state)" -eq 'ready') {
-            $engineTag = 'KAFKA // QWEN 1.7B'; $shortTag = 'QWEN 1.7B'; $accent = '#7CEBFF'
+            $engine = 'Qwen 1.7B'
         } elseif ("$($script:lastHealth.voice)" -eq 'piper') {
-            $engineTag = 'KAFKA // PIPER CPU'; $shortTag = 'PIPER CPU'; $accent = '#FFD166'
+            $engine = 'Piper CPU'; $stateKey = 'ThemeWarn'
         }
     } else {
-        $engineTag = 'KAFKA // BACKUP'; $shortTag = 'BACKUP'; $accent = '#FF7A94'
+        $engine = 'Backup voice'; $stateKey = 'ThemeBad'
     }
-    $script:activeVoiceLabel = $engineTag
 
-    [void](Add-ChatBubble $script:playerName.ToUpper() $cleanLine $true '#E03B9D')
-    $script:activeReplyTag = Add-ChatBubble "$engineTag  $([char]0x00B7)  SPEAKING..." $cleanLine $false $accent
+    $dot = [char]0x00B7
+    [void](Add-ChatBubble $script:playerName $cleanLine $true)
+    $script:activeReplyTag = Add-ChatBubble 'Kafka' $cleanLine $false
+    if ($engine) { $script:activeReplyTag.Tag = "$($script:activeReplyTag.Tag)  $dot  $engine" }
+    $script:activeReplyTag.Text = "$($script:activeReplyTag.Tag)  $dot  speaking..."
     $script:speakStartedAt = Get-Date
     (Find-El 'StopSpeakBtn').IsEnabled = $true
-    (Find-El 'SpeakFeedback').Text = "  $([char]0x00B7)  Speaking via $shortTag..."
-    (Find-El 'SpeakFeedback').Foreground = Brush $accent
+    (Find-El 'SpeakFeedback').Text = if ($engine) { "Speaking with $engine..." } else { 'Speaking...' }
+    Set-ThemeBrush (Find-El 'SpeakFeedback') 'Ink' $stateKey
 
     $vEsc = $VoiceName.Replace("'", "''")
     $tEsc = $cleanLine.Replace("'", "''")
@@ -2548,7 +2447,13 @@ function Send-ChatInput {
 }
 (Find-El 'SpeakBtn').Add_Click({ Send-ChatInput })
 (Find-El 'StopSpeakBtn').Add_Click({ Stop-ActiveSpeech })
-(Find-El 'ClearChatBtn').Add_Click({ (Find-El 'ChatList').Children.Clear() })
+(Find-El 'ClearChatBtn').Add_Click({
+    # An empty chat shows its hint and has nothing left to clear.
+    (Find-El 'ChatList').Children.Clear()
+    (Find-El 'ChatEmptyHint').Visibility = 'Visible'
+    (Find-El 'ClearChatBtn').IsEnabled = $false
+    (Find-El 'SpeakInput').Focus() | Out-Null
+})
 (Find-El 'PlayGreetingBtn').Add_Click({ Invoke-SpeakLine (Format-GreetingLine $script:lastHealth) })
 
 (Find-El 'SpeakInput').Add_PreviewKeyDown({
@@ -2587,8 +2492,8 @@ function Save-PlayerName {
     (Find-El 'GreetingText').Text = Format-GreetingLine $script:lastHealth
     (Find-El 'NameSavedBadge').Visibility = 'Visible'
     $script:savedBadgeTicks = 30
-    (Find-El 'SpeakFeedback').Text = "  $([char]0x00B7)  Greeting name saved as '$val'"
-    (Find-El 'SpeakFeedback').Foreground = Brush '#3EE6FF'
+    (Find-El 'SpeakFeedback').Text = "Greeting name saved as '$val'"
+    Set-ThemeBrush (Find-El 'SpeakFeedback') 'Ink' 'ThemeOk'
 }
 (Find-El 'PlayerEditBox').Add_KeyDown({
     param($s, $e)
@@ -2604,7 +2509,7 @@ function Save-PlayerName {
 $script:copySpTicks = 0
 (Find-El 'CopySpBtn').Add_Click({
     try { [Windows.Clipboard]::SetText('/sp') } catch { }
-    (Find-El 'CopySpLabel').Text = 'COPIED  /sp !'
+    (Find-El 'CopySpLabel').Text = 'COPIED /sp'
     $script:copySpTicks = 26
 })
 
@@ -2619,7 +2524,8 @@ $script:copySpTicks = 0
     if (Test-Path -LiteralPath $helper) {
         $action = if ($null -ne $script:lastHealth) { 'Restart' } else { 'Start' }
         (Find-El 'StateLineText').Text = ($action + 'ing Kafka server...')
-        (Find-El 'StateLineText').Foreground = Brush '#FFD166'
+        Set-ThemeBrush (Find-El 'StateLineText') 'Ink' 'ThemeWarn'
+        Set-ThemeBrush (Find-El 'StateDot') 'Dot' 'ThemeWarn'
         Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden `
             -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$helper`"", '-Action', $action, '-TokenKey', "`"$TokenKey`""
     }
@@ -2704,16 +2610,16 @@ $animTimer.Add_Tick({
     }
     if ($script:copySpTicks -gt 0) {
         $script:copySpTicks--
-        if ($script:copySpTicks -eq 0) { (Find-El 'CopySpLabel').Text = 'COPY  /sp' }
+        if ($script:copySpTicks -eq 0) { (Find-El 'CopySpLabel').Text = 'COPY /sp' }
     }
 
     if ($script:speakProc -and $script:speakProc.HasExited -and $script:activeReplyTag) {
         $secs = [Math]::Round(((Get-Date) - $script:speakStartedAt).TotalSeconds, 1)
-        $script:activeReplyTag.Text = "$($script:activeVoiceLabel)  $([char]0x00B7)  SPOKEN ($($secs)s)"
+        $script:activeReplyTag.Text = "$($script:activeReplyTag.Tag)  $([char]0x00B7)  spoken in $($secs)s"
         $script:activeReplyTag = $null
         (Find-El 'StopSpeakBtn').IsEnabled = $false
-        (Find-El 'SpeakFeedback').Text = "  $([char]0x00B7)  Spoken cleanly ($($secs)s)"
-        (Find-El 'SpeakFeedback').Foreground = Brush '#7CEBFF'
+        (Find-El 'SpeakFeedback').Text = "Spoken in $($secs)s"
+        Set-ThemeBrush (Find-El 'SpeakFeedback') 'Ink' 'ThemeOk'
         Update-LiveStatus
     }
 
@@ -2768,7 +2674,7 @@ if ($env:KAFKA_UI_TAB) { $shotTab = 0; if ([int]::TryParse($env:KAFKA_UI_TAB, [r
 Update-LiveStatus
 Update-PcHealthChecks
 Update-WowAddonDetection
-[void](Add-ChatBubble 'KAFKA // VOICE STUDIO' "Type any sentence below and press Enter to test my voice live through Spoken Players, or click Play Greeting above." $false '#7CEBFF')
+[void](Add-ChatBubble 'Kafka' "Type a sentence below and press Enter to hear my voice through Spoken Players, or click Play greeting above." $false)
 (Find-El 'SpeakInput').Focus() | Out-Null
 # ---- Dev / CI screenshot hook (install/tests/ui_checks.ps1): KAFKA_UI_SHOT=<file.png> renders this window once, then closes ----
 if ($env:KAFKA_UI_SHOT) {

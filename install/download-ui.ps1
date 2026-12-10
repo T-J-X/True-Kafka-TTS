@@ -657,53 +657,6 @@ $xamlRaw = @'
       </Setter>
     </Style>
     <!-- KIT:END -->
-
-    <Style x:Key="WinCtrlBtn" TargetType="Button">
-      <Setter Property="Background" Value="#550C111D"/>
-      <Setter Property="Foreground" Value="#D6E0F2"/>
-      <Setter Property="Width" Value="32"/>
-      <Setter Property="Height" Value="28"/>
-      <Setter Property="BorderBrush" Value="#26FFFFFF"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#AA1E2A44"/>
-                <Setter TargetName="bd" Property="BorderBrush" Value="#AA3EE6FF"/>
-                <Setter Property="Foreground" Value="#FFFFFF"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <Style x:Key="WinCloseBtn" TargetType="Button" BasedOn="{StaticResource WinCtrlBtn}">
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#E03850"/>
-                <Setter TargetName="bd" Property="BorderBrush" Value="#FF8599"/>
-                <Setter Property="Foreground" Value="#FFFFFF"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
   </Window.Resources>
 
   <!-- Outer Full-Bleed 16:9 Glass Shell (1080x610 inner matches kafka_hero.png 1:1) -->
@@ -783,14 +736,14 @@ $xamlRaw = @'
             <Border HorizontalAlignment="Left" VerticalAlignment="Center" Background="#5210182E" BorderBrush="#34FFFFFF" BorderThickness="1" CornerRadius="12" Padding="11,4">
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Ellipse Width="6" Height="6" Fill="#3EE6FF" Margin="0,0,8,0"/>
-                <TextBlock Text="KIT DOWNLOADER  &#x00B7;  GITHUB RELEASE" Foreground="#D4E2FA" FontSize="9.5" FontWeight="Bold"/>
+                <TextBlock Text="KIT DOWNLOADER  &#x00B7;  GITHUB RELEASE" Foreground="#D4E2FA" FontSize="10" FontWeight="Bold"/>
               </StackPanel>
             </Border>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-              <Button x:Name="MinBtn" Style="{StaticResource WinCtrlBtn}" ToolTip="Minimize" Margin="0,0,6,0">
+              <Button x:Name="MinBtn" Style="{StaticResource KBtnIcon}" ToolTip="Minimize" Margin="0,0,6,0">
                 <Path Width="10" Height="2" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M0,0 H10 V1.5 H0 Z"/>
               </Button>
-              <Button x:Name="CloseBtn" Style="{StaticResource WinCloseBtn}" ToolTip="Hide progress window (download continues in PowerShell)">
+              <Button x:Name="CloseBtn" Style="{StaticResource KBtnIconClose}" ToolTip="Hide progress window (download continues in PowerShell)">
                 <Path Width="10" Height="10" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" Data="M1,1 L9,9 M9,1 L1,9"/>
               </Button>
             </StackPanel>
@@ -897,7 +850,7 @@ $xamlRaw = @'
                     </Border>
                   </Border>
 
-                  <TextBlock x:Name="SpeedLine" Text="Probing latest release kit..." Foreground="#E8F0FC" FontSize="11.5" FontWeight="Bold" Margin="0,0,0,5"/>
+                  <TextBlock x:Name="SpeedLine" Text="Probing latest release kit..." Foreground="#E8F0FC" FontSize="12" FontWeight="Bold" Margin="0,0,0,5"/>
                   <TextBlock x:Name="DetailLine" Text="Resumable download - once verified, the True Kafka TTS Installer opens automatically." Foreground="#8FA3C8" FontSize="10" LineHeight="15" TextWrapping="Wrap"/>
                 </StackPanel>
               </Grid>
@@ -905,18 +858,18 @@ $xamlRaw = @'
 
             <!-- 5 Frosted Stage Capsules -->
             <UniformGrid Columns="5">
-              <Border x:Name="Chip1" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="12" Padding="8,7" Margin="0,0,4,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="01 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10.5"/><TextBlock x:Name="Chip1T" Text="PROBE" Foreground="#96AAD0" FontSize="9.5" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip2" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="12" Padding="8,7" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="02 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10.5"/><TextBlock x:Name="Chip2T" Text="DOWNLOAD" Foreground="#96AAD0" FontSize="9.5" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip3" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="12" Padding="8,7" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="03 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10.5"/><TextBlock x:Name="Chip3T" Text="JOIN" Foreground="#96AAD0" FontSize="9.5" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip4" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="12" Padding="8,7" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="04 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10.5"/><TextBlock x:Name="Chip4T" Text="SHA-256" Foreground="#96AAD0" FontSize="9.5" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip5" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="12" Padding="8,7" Margin="4,0,0,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="05 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10.5"/><TextBlock x:Name="Chip5T" Text="UNPACK" Foreground="#96AAD0" FontSize="9.5" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip1" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="12" Padding="8,7" Margin="0,0,4,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="01 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="11"/><TextBlock x:Name="Chip1T" Text="PROBE" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip2" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="12" Padding="8,7" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="02 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="11"/><TextBlock x:Name="Chip2T" Text="DOWNLOAD" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip3" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="12" Padding="8,7" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="03 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="11"/><TextBlock x:Name="Chip3T" Text="JOIN" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip4" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="12" Padding="8,7" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="04 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="11"/><TextBlock x:Name="Chip4T" Text="SHA-256" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
+              <Border x:Name="Chip5" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="12" Padding="8,7" Margin="4,0,0,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="05 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="11"/><TextBlock x:Name="Chip5T" Text="UNPACK" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
             </UniformGrid>
           </StackPanel>
 
           <!-- FOOTER -->
           <Grid Grid.Row="2" Margin="4,12,4,0">
-            <TextBlock Text="TRUE KAFKA TTS  &#x00B7;  SPOKEN PLAYERS SAPI-5" Foreground="#7387AD" FontSize="9.5"/>
-            <TextBlock x:Name="FooterGh" Text="github.com/T-J-X/True-Kafka-TTS" Foreground="#3EE6FF" FontSize="9.5" HorizontalAlignment="Right" Cursor="Hand"/>
+            <TextBlock Text="TRUE KAFKA TTS  &#x00B7;  SPOKEN PLAYERS SAPI-5" Foreground="#7387AD" FontSize="10"/>
+            <TextBlock x:Name="FooterGh" Text="github.com/T-J-X/True-Kafka-TTS" Foreground="#3EE6FF" FontSize="10" HorizontalAlignment="Right" Cursor="Hand"/>
           </Grid>
         </Grid>
 
@@ -926,7 +879,7 @@ $xamlRaw = @'
                 Cursor="Hand" ToolTip="Open https://github.com/T-J-X/True-Kafka-TTS">
           <Border.Effect><DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="3" Direction="270" Opacity="0.72"/></Border.Effect>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <TextBlock Text="BY" Foreground="#D4E2FA" FontFamily="{StaticResource DisplayFont}" FontSize="10.5" FontWeight="ExtraBold"
+            <TextBlock Text="BY" Foreground="#D4E2FA" FontFamily="{StaticResource DisplayFont}" FontSize="11" FontWeight="ExtraBold"
                        VerticalAlignment="Center" Margin="0,0,8,0"/>
             <Grid Width="134" Height="54" ClipToBounds="False">
               <Image x:Name="LogoCyan" Width="134" Height="54" Stretch="Uniform" Opacity="0">
