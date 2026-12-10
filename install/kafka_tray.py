@@ -41,6 +41,8 @@ ASSETS = HERE / "assets"
 PROJECT_NAME = "True Kafka TTS"
 PROJECT_AUTHOR = "TJX"
 PROJECT_GITHUB = "https://github.com/T-J-X/True-Kafka-TTS"
+GITHUB_RELEASES_API = "https://api.github.com/repos/T-J-X/True-Kafka-TTS/releases?per_page=15"
+ONE_LINE_INSTALLER = "irm https://raw.githubusercontent.com/T-J-X/True-Kafka-TTS/main/get-kafka.ps1 | iex"
 CREATE_NO_WINDOW = 0x08000000
 CREATE_NEW_CONSOLE = 0x00000010
 log = logging.getLogger("kafkatray")
@@ -54,6 +56,62 @@ def log_dir() -> Path:
     if os.environ.get("KAFKA_TTS_LOG_DIR"):
         return Path(os.environ["KAFKA_TTS_LOG_DIR"])
     return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "KafkaTTS"
+
+
+def parse_kit_version(tag: str) -> int:
+    m = re.search(r"(?:kit-)?v(\d+)", str(tag or "").strip(), re.IGNORECASE)
+    return int(m.group(1)) if m else 0
+
+
+def installed_kit_version(install_dir: Path = HERE, local_appdata: Optional[Path] = None) -> str:
+    base = local_appdata or Path(os.environ.get("LOCALAPPDATA") or Path.home())
+    for candidate in (base / "KafkaKit" / "installed.txt", install_dir / "kit-version.txt"):
+        try:
+            if candidate.is_file():
+                line = candidate.read_text(encoding="utf-8", errors="replace").splitlines()[0].strip()
+                if line:
+                    return line
+        except (OSError, IndexError):
+            pass
+    return ""
+
+
+def find_ready_release(releases: list, installed_tag: str) -> Optional[str]:
+    """Return the newest non-draft kit-* tag that has kit.json uploaded (full build green) and is newer
+    than `installed_tag`, or None when already up to date."""
+    have_num = parse_kit_version(installed_tag)
+    best_tag: Optional[str] = None
+    best_num = have_num
+    for rel in releases or ():
+        if not isinstance(rel, dict) or rel.get("draft"):
+            continue
+        tag = str(rel.get("tag_name") or "")
+        if not tag.startswith("kit-"):
+            continue
+        assets = rel.get("assets") or ()
+        if not any(isinstance(a, dict) and a.get("name") == "kit.json" for a in assets):
+            continue
+        num = parse_kit_version(tag)
+        if num > best_num:
+            best_num = num
+            best_tag = tag
+    return best_tag
+
+
+def check_github_update(installed_tag: str, api_url: str = GITHUB_RELEASES_API,
+                        timeout: float = 4.0) -> Optional[str]:
+    try:
+        req = urllib.request.Request(
+            api_url,
+            headers={"User-Agent": "True-Kafka-TTS-Tray", "Accept": "application/vnd.github+json"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        if isinstance(data, list):
+            return find_ready_release(data, installed_tag)
+    except Exception:  # noqa: BLE001 - offline or GitHub rate limit
+        pass
+    return None
 
 
 # ---- reading what happened (no Windows needed: tested on any system) --------------------------------
@@ -540,6 +598,9 @@ class Tray:
         self.notices = Notices()
         self.tip = "Kafka voice: checking"
         self.quiet_mode = True   # quiet by default: the avatar ring shows status without spamming Windows toasts
+        self.update_tag: Optional[str] = None
+        self.notified_update_tag: Optional[str] = None
+        self._update_checking = False
         self.icon = None
         self.icon_shown = False
         self.stop = threading.Event()
@@ -588,14 +649,53 @@ class Tray:
                     "icon_shown": self.icon_shown, "console_window": console_window(),
                     "port": self.port, "token_key": self.token_key}
 
+    def _poll_update_bg(self) -> None:
+        if self._update_checking:
+            return
+        self._update_checking = True
+
+        def worker() -> None:
+            try:
+                tag = check_github_update(installed_kit_version(HERE))
+                if tag:
+                    changed = False
+                    should_notify = False
+                    with self.lock:
+                        if self.update_tag != tag:
+                            self.update_tag = tag
+                            changed = True
+                        if self.notified_update_tag != tag:
+                            self.notified_update_tag = tag
+                            should_notify = True
+                    if changed and self.icon is not None:
+                        try:
+                            self.icon.update_menu()
+                        except Exception:  # noqa: BLE001
+                            pass
+                    if should_notify:
+                        log.info("update ready on GitHub: %s", tag)
+                        self.notify(
+                            "True Kafka TTS update ready",
+                            f"{tag} is ready on GitHub. Right-click Kafka's tray icon -> Download update ({tag}).",
+                        )
+            finally:
+                self._update_checking = False
+
+        threading.Thread(target=worker, name="kafkatray-update", daemon=True).start()
+
     def loop(self) -> None:
         next_checks = 0.0
+        allow_updates = not self.args.no_icon and not (self.args.selftest and self.args.selftest > 0)
+        next_update = time.monotonic() + 15.0 if allow_updates else float("inf")
         while not self.stop.is_set():
             clock = time.monotonic()
             with_checks = clock >= next_checks or self.check_now.is_set()
             if with_checks:
                 self.check_now.clear()
                 next_checks = clock + self.args.checks_every
+            if allow_updates and clock >= next_update:
+                next_update = clock + 1800.0
+                self._poll_update_bg()
             try:
                 notes = self.refresh(with_checks)
                 self.show(notes)
@@ -656,6 +756,10 @@ class Tray:
         import webbrowser
         webbrowser.open(PROJECT_GITHUB)
 
+    def download_update(self, *_):
+        cmd = [powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ONE_LINE_INSTALLER]
+        subprocess.Popen(cmd, creationflags=CREATE_NEW_CONSOLE if sys.platform == "win32" else 0)
+
     def doctor(self, *_):
         self.open_console("Kafka Doctor.cmd")
 
@@ -710,6 +814,8 @@ class Tray:
         return Menu(
             Item(f"{PROJECT_NAME} by {PROJECT_AUTHOR}", None, enabled=False),
             Item("Open True Kafka Helper", self.open_tutorial_popup, default=True),
+            Item(lambda _item: f"Download update ({self.update_tag})" if self.update_tag else "Download update",
+                 self.download_update, visible=lambda _item: bool(self.update_tag)),
             Item("Show status notice", self.show_status),
             info("server"), info("last"), info("wow"), info("test"),
             Menu.SEPARATOR,

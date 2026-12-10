@@ -21,22 +21,25 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 # Single-instance mutex so clicking or double-clicking the tray icon focuses cleanly
-$createdNew = $false
-$mutex = New-Object System.Threading.Mutex($true, 'Local\KafkaTTS-HelperUI', [ref]$createdNew)
-if (-not $createdNew) {
-    try {
-        Add-Type -Namespace KafkaWin -Name Focus -MemberDefinition @'
+$mutex = $null
+if (-not $env:KAFKA_UI_SHOT) {
+    $createdNew = $false
+    $mutex = New-Object System.Threading.Mutex($true, 'Local\KafkaTTS-HelperUI', [ref]$createdNew)
+    if (-not $createdNew) {
+        try {
+            Add-Type -Namespace KafkaWin -Name Focus -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 '@ -ErrorAction SilentlyContinue
-        Get-Process -Name powershell -ErrorAction SilentlyContinue | Where-Object {
-            $_.MainWindowTitle -like 'True Kafka TTS*' -and $_.MainWindowHandle -ne [IntPtr]::Zero
-        } | Select-Object -First 1 | ForEach-Object {
-            [KafkaWin.Focus]::ShowWindow($_.MainWindowHandle, 9) | Out-Null
-            [KafkaWin.Focus]::SetForegroundWindow($_.MainWindowHandle) | Out-Null
-        }
-    } catch { }
-    return
+            Get-Process -Name powershell -ErrorAction SilentlyContinue | Where-Object {
+                $_.MainWindowTitle -like 'True Kafka TTS*' -and $_.MainWindowHandle -ne [IntPtr]::Zero
+            } | Select-Object -First 1 | ForEach-Object {
+                [KafkaWin.Focus]::ShowWindow($_.MainWindowHandle, 9) | Out-Null
+                [KafkaWin.Focus]::SetForegroundWindow($_.MainWindowHandle) | Out-Null
+            }
+        } catch { }
+        return
+    }
 }
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
@@ -985,10 +988,11 @@ $xamlRaw = @'
         </Border>
 
         <!-- ====================================================================== -->
-        <!-- LAYER 3: THE LEFT GLASS COLUMN (648px: title, tabs, the open tab, footer) -->
+        <!-- LAYER 3: THE LEFT GLASS COLUMN (648px: title, tabs, update banner, tab, footer) -->
         <!-- ====================================================================== -->
         <Grid HorizontalAlignment="Left" Width="648" Margin="24,44,0,16">
           <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -1127,9 +1131,31 @@ $xamlRaw = @'
             </Border>
           </Grid>
 
-          <!-- ROW 2: the open tab. Cards are the kit's KCard with padding 18,14 and 12 between them; their fill and
+          <!-- ROW 2: Update Ready banner (collapsed until a newer ready kit-* release with kit.json is live on GitHub) -->
+          <Border x:Name="UpdateBanner" Grid.Row="2" Style="{StaticResource KCard}" Padding="14,8" Margin="0,0,0,10"
+                  Background="{DynamicResource ThemeGlassRaised}" BorderBrush="{DynamicResource ThemeOk}" Visibility="Collapsed">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+              <Ellipse Grid.Column="0" Width="7" Height="7" Fill="{DynamicResource ThemeOk}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                <TextBlock x:Name="UpdateBannerTitle" Text="UPDATE READY" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeOk}"/>
+                <TextBlock x:Name="UpdateBannerDesc" Text="A new True Kafka TTS release is ready on GitHub." Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInk}"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="UpdateNowBtn" Content="DOWNLOAD UPDATE" Style="{StaticResource KBtnGlass}" Height="28" Padding="12,0" Margin="0,0,4,0"
+                        ToolTip="Download and install the newest True Kafka TTS kit from GitHub"/>
+                <Button x:Name="DismissUpdateBtn" Content="x" Style="{StaticResource KBtnGhost}" Padding="8,0" ToolTip="Dismiss"/>
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <!-- ROW 3: the open tab. Cards are the kit's KCard with padding 18,14 and 12 between them; their fill and
                edge come from the theme brushes. Text inside is set at the kit sizes in the theme inks. -->
-          <Grid x:Name="WorkspaceHost" Grid.Row="2">
+          <Grid x:Name="WorkspaceHost" Grid.Row="3">
             <Grid.RenderTransform>
               <TranslateTransform x:Name="WorkspaceSlide" Y="0"/>
             </Grid.RenderTransform>
@@ -1606,8 +1632,8 @@ $xamlRaw = @'
             </Grid>
           </Grid>
 
-          <!-- ROW 3: what WoW last did, the composer's keys, and the project link -->
-          <Grid Grid.Row="3" Margin="0,12,0,0">
+          <!-- ROW 4: what WoW last did, the composer's keys, and the project link -->
+          <Grid Grid.Row="4" Margin="0,12,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
               <TextBlock x:Name="MetaWow" Text="WoW: waiting" Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInkMuted}" Margin="0,0,12,0"/>
               <TextBlock x:Name="MetaLast" Text="Last: none yet" Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInkMuted}"/>
@@ -2027,7 +2053,7 @@ function Find-WowSpokenPlayers {
     $foundFlavors = New-Object System.Collections.Generic.List[string]
     $addonFlavors = New-Object System.Collections.Generic.List[string]
     foreach ($root in $wowRoots) {
-        foreach ($flav in @('_retail_', '_classic_', '_classic_era_', '_cata_', '_anniversary_', '_ptr_')) {
+        foreach ($flav in @('_retail_', '_forever_', '_classic_', '_classic_era_', '_cata_', '_anniversary_', '_ptr_')) {
             $fDir = Join-Path $root $flav
             if (-not (Test-Path -LiteralPath $fDir)) { continue }
             $label = $flav.Trim('_')
@@ -2581,6 +2607,89 @@ $animTimer.Add_Tick({
 })
 $animTimer.Start()
 
+# ---- Background GitHub Release Update Checker (only notifies when a newer kit-* release has kit.json ready) ----
+$script:dismissedUpdateTag = ''
+$script:availableUpdateTag = ''
+$script:updateClient = $null
+
+function Get-KitTagNumber([string]$tag) {
+    if ($tag -and ($tag.Trim() -match '(?:kit-)?v(\d+)')) { return [int]$Matches[1] }
+    return 0
+}
+
+function Get-InstalledKitTag {
+    $kitInstalled = Join-Path $env:LOCALAPPDATA 'KafkaKit\installed.txt'
+    if (Test-Path -LiteralPath $kitInstalled) {
+        $t = (Get-Content -LiteralPath $kitInstalled -TotalCount 1 -ErrorAction SilentlyContinue)
+        if ($t -and $t.Trim()) { return $t.Trim() }
+    }
+    foreach ($base in @($AppRoot, $Here, (Split-Path $Here -Parent))) {
+        if (-not $base) { continue }
+        $vf = Join-Path $base 'kit-version.txt'
+        if (Test-Path -LiteralPath $vf) {
+            $v = (Get-Content -LiteralPath $vf -TotalCount 1 -ErrorAction SilentlyContinue)
+            if ($v -and $v.Trim()) { return $v.Trim() }
+        }
+    }
+    return ''
+}
+
+function Start-UpdateCheck {
+    if ($PreviewState -or $env:KAFKA_UI_SHOT) { return }
+    if ($null -ne $script:updateClient) { return }
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $wc = New-Object Net.WebClient
+        $wc.Headers.Add('User-Agent', 'True-Kafka-TTS-Helper')
+        $wc.Headers.Add('Accept', 'application/vnd.github+json')
+        $wc.Add_DownloadStringCompleted({
+            param($sender, $ev)
+            $script:updateClient = $null
+            try { $sender.Dispose() } catch { }
+            if ($ev.Error -or $ev.Cancelled -or -not $ev.Result) { return }
+            try {
+                $rels = @($ev.Result | ConvertFrom-Json)
+                $installedNum = Get-KitTagNumber (Get-InstalledKitTag)
+                $best = $null; $bestNum = $installedNum
+                foreach ($r in $rels) {
+                    if ($r.draft -or -not $r.tag_name -or ($r.tag_name -notlike 'kit-*')) { continue }
+                    $assets = @($r.assets)
+                    $hasKitJson = (@($assets | Where-Object { $_.name -eq 'kit.json' }).Count -gt 0)
+                    if (-not $hasKitJson) { continue }
+                    $num = Get-KitTagNumber "$($r.tag_name)"
+                    if ($num -gt $bestNum) { $bestNum = $num; $best = $r }
+                }
+                if ($best -and "$($best.tag_name)" -ne $script:dismissedUpdateTag) {
+                    $tag = "$($best.tag_name)"
+                    $script:availableUpdateTag = $tag
+                    $dot = [char]0x00B7
+                    $window.Dispatcher.Invoke([action]{
+                        (Find-El 'UpdateBannerTitle').Text = "UPDATE READY  $dot  $($tag.ToUpper())"
+                        (Find-El 'UpdateBannerDesc').Text  = 'New True Kafka TTS release is built and ready on GitHub.'
+                        (Find-El 'UpdateBanner').Visibility = 'Visible'
+                    })
+                }
+            } catch { }
+        })
+        $script:updateClient = $wc
+        $wc.DownloadStringAsync((New-Object Uri('https://api.github.com/repos/T-J-X/True-Kafka-TTS/releases?per_page=15')))
+    } catch { $script:updateClient = $null }
+}
+
+(Find-El 'UpdateNowBtn').Add_Click({
+    $cmd = "irm https://raw.githubusercontent.com/T-J-X/True-Kafka-TTS/main/get-kafka.ps1 | iex"
+    Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $cmd
+})
+(Find-El 'DismissUpdateBtn').Add_Click({
+    $script:dismissedUpdateTag = $script:availableUpdateTag
+    (Find-El 'UpdateBanner').Visibility = 'Collapsed'
+})
+
+$updateTimer = New-Object Windows.Threading.DispatcherTimer
+$updateTimer.Interval = [TimeSpan]::FromMinutes(30)
+$updateTimer.Add_Tick({ Start-UpdateCheck })
+$updateTimer.Start()
+
 # ---- Live Health Poll Timer ----
 $pollTimer = New-Object Windows.Threading.DispatcherTimer
 $pollTimer.Interval = [TimeSpan]::FromMilliseconds(3500)
@@ -2591,6 +2700,8 @@ $window.Add_Closed({
     Stop-ActiveSpeech
     $animTimer.Stop()
     $pollTimer.Stop()
+    $updateTimer.Stop()
+    try { if ($script:updateClient) { $script:updateClient.CancelAsync() } } catch { }
     try { $mutex.ReleaseMutex(); $mutex.Dispose() } catch { }
 })
 
@@ -2600,6 +2711,7 @@ if ($env:KAFKA_UI_TAB) { $shotTab = 0; if ([int]::TryParse($env:KAFKA_UI_TAB, [r
 Update-LiveStatus
 Update-PcHealthChecks
 Update-WowAddonDetection
+Start-UpdateCheck
 [void](Add-ChatBubble 'Kafka' "Type a sentence below and press Enter to hear my voice through Spoken Players, or click Play greeting above." $false)
 (Find-El 'SpeakInput').Focus() | Out-Null
 # ---- Dev / CI screenshot hook (install/tests/ui_checks.ps1): KAFKA_UI_SHOT=<file.png> renders this window once, then closes ----

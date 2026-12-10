@@ -99,7 +99,7 @@ function Find-WowAddonStatus {
     }
     $wowFl = @(); $addFl = @()
     foreach ($r in $wowRoots) {
-        foreach ($fl in @('_retail_', '_classic_', '_classic_era_', '_cata_', '_anniversary_')) {
+        foreach ($fl in @('_retail_', '_forever_', '_classic_', '_classic_era_', '_cata_', '_anniversary_')) {
             $d = Join-Path $r $fl
             if (-not (Test-Path -LiteralPath $d)) { continue }
             $lbl = $fl.Trim('_'); if ($wowFl -notcontains $lbl) { $wowFl += $lbl }

@@ -201,6 +201,7 @@ class QwenBackend(Backend):
         self.tts = None
         self.fast = None       # a FasterQwen3TTS when its CUDA-graph loop is in use
         self.decoder = None
+        self._hi_stream = None # high-priority CUDA stream so fullscreen games do not starve decode steps
 
     def cuda_broken(self) -> bool:
         """After a driver reset (TDR) or update every CUDA call in this process fails, and a CUDA
@@ -242,7 +243,7 @@ class QwenBackend(Backend):
         log.info("loading %s on %s (%s) with faster-qwen3-tts", self.checkpoint, self.device, self.dtype)
         return FasterQwen3TTS.from_pretrained(self.checkpoint, device=self.device, dtype=getattr(torch, self.dtype),
                                               attn_implementation=self.attn_implementation or "sdpa",
-                                              max_seq_len=2048)
+                                              max_seq_len=768)
 
     def load(self) -> None:
         import torch
@@ -266,6 +267,12 @@ class QwenBackend(Backend):
         self.tts = tts
         self.decoder = StreamingDecoder(tts.model.speech_tokenizer.model.decoder,
                                         attn_context=self.attn_context, conv_context=self.conv_context)
+        self._hi_stream = None
+        if self.device.startswith("cuda") and torch.cuda.is_available():
+            try:
+                self._hi_stream = torch.cuda.Stream(device=self.device, priority=-1)
+            except Exception:  # noqa: BLE001 - fall back to default stream on older drivers
+                self._hi_stream = None
 
     def _prepare_voice(self, tts) -> None:
         """Checks the model fits the voice asked for; makes the voice-clone prompt once."""
@@ -289,6 +296,7 @@ class QwenBackend(Backend):
         self.fast = None
         self.clone = None
         self.decoder = None
+        self._hi_stream = None
         gc.collect()
         try:
             import torch
@@ -317,39 +325,46 @@ class QwenBackend(Backend):
         from .streaming import stream_line, stream_line_fast, whole_line
 
         cap = frame_cap(text)
+        if self.fast is not None:
+            cap = min(cap, 520)  # fits comfortably inside max_seq_len=768 alongside the reference prompt
         with self.lock:
             if self.tts is None:
                 # Unloaded between the ready check and here: load again for the next line. The
                 # client gets no audio and speaks this one with its fallback voice.
                 threading.Thread(target=self.ensure_loaded, daemon=True).start()
                 raise RuntimeError("model not loaded")
+            import contextlib
+            import torch
+
             t0 = time.perf_counter()
             if self.seed is not None and self.seed >= 0:
-                import torch
                 torch.manual_seed(self.seed)
-            if not self.stream:
-                wav = whole_line(self.tts, text, self.speaker, max_frames=cap, clone=self.clone)
-                emit(wav)
-                frames = int(len(wav) / SAMPLES_PER_FRAME)
-                elapsed = time.perf_counter() - t0
-                self.speed.add(frames, elapsed)
-                return {"frames": frames, "first_audio_ms": int(elapsed * 1000), "stopped": frames < cap - 1,
-                        "speed": frames / FRAME_RATE / max(elapsed, 1e-6)}
-            from .pacing import estimate_frames
-            # banked_s is seconds as heard (after the rate change); the pacer counts frames of the
-            # model's own speech.
-            pacer = Pacer(est_frames=estimate_frames(text), prior_speed=self.speed.value, playback=playback,
-                          first_frames=self.first_frames, banked_frames=int(banked_s * FRAME_RATE * playback),
-                          max_wait_s=max_wait_s)
-            if self.fast is not None:
-                sampling = {**(self.tts.generate_defaults or {}), **self.gen_overrides}
-                stats = stream_line_fast(self.fast, text, self.speaker, emit, pacer, self.decoder,
-                                         chunk_frames=self.chunk_frames, max_frames=cap, sampling=sampling,
-                                         alive=alive, clone=self.clone)
-            else:
-                stats = stream_line(self.tts, text, self.speaker, emit, pacer, self.decoder,
-                                    chunk_frames=self.chunk_frames, max_frames=cap,
-                                    gen_overrides=self.gen_overrides, alive=alive, clone=self.clone)
+            stream_ctx = torch.cuda.stream(self._hi_stream) if self._hi_stream is not None else contextlib.nullcontext()
+            with stream_ctx:
+                if not self.stream:
+                    wav = whole_line(self.tts, text, self.speaker, max_frames=cap, clone=self.clone)
+                    emit(wav)
+                    frames = int(len(wav) / SAMPLES_PER_FRAME)
+                    elapsed = time.perf_counter() - t0
+                    self.speed.add(frames, elapsed)
+                    return {"frames": frames, "first_audio_ms": int(elapsed * 1000), "stopped": frames < cap - 1,
+                            "speed": frames / FRAME_RATE / max(elapsed, 1e-6)}
+                from .pacing import estimate_frames
+                # banked_s is seconds as heard (after the rate change); the pacer counts frames of the
+                # model's own speech. margin=1.12 starts audio faster without risking stutter at >1.15x.
+                pacer = Pacer(est_frames=estimate_frames(text), prior_speed=self.speed.value, playback=playback,
+                              first_frames=self.first_frames, margin=1.12,
+                              banked_frames=int(banked_s * FRAME_RATE * playback),
+                              max_wait_s=max_wait_s)
+                if self.fast is not None:
+                    sampling = {**(self.tts.generate_defaults or {}), **self.gen_overrides}
+                    stats = stream_line_fast(self.fast, text, self.speaker, emit, pacer, self.decoder,
+                                             chunk_frames=self.chunk_frames, max_frames=cap, sampling=sampling,
+                                             alive=alive, clone=self.clone)
+                else:
+                    stats = stream_line(self.tts, text, self.speaker, emit, pacer, self.decoder,
+                                        chunk_frames=self.chunk_frames, max_frames=cap,
+                                        gen_overrides=self.gen_overrides, alive=alive, clone=self.clone)
             self.speed.add(stats.frames, stats.generate_s)
             return {"frames": stats.frames, "first_audio_ms": int(stats.first_audio_s * 1000),
                     "first_frame_ms": int(stats.first_frame_s * 1000), "stopped": stats.stopped,

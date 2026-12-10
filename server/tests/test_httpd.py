@@ -578,3 +578,20 @@ def test_without_a_service_a_failed_load_is_retried_now_and_then(monkeypatch):
     while backend.state != "ready" and time.time() < deadline:
         time.sleep(0.02)
     assert backend.state == "ready"
+
+
+def test_phrase_cache_persists_to_disk_and_respects_fingerprint(tmp_path):
+    from kafkatts.httpd import PhraseCache
+
+    cache_dir = tmp_path / "phrase_cache"
+    c1 = PhraseCache(max_bytes=1024 * 1024, disk_dir=cache_dir, fingerprint="modelA|ref1")
+    c1.put(("good game everyone", 0), b"\x01\x02" * 400)
+
+    # Fresh instance (simulating server reboot) hits disk cache immediately.
+    c2 = PhraseCache(max_bytes=1024 * 1024, disk_dir=cache_dir, fingerprint="modelA|ref1")
+    assert c2.get(("good game everyone", 0)) == b"\x01\x02" * 400
+    assert c2.hits == 1
+
+    # Different model/ref fingerprint misses cleanly (never serves stale voice audio).
+    c3 = PhraseCache(max_bytes=1024 * 1024, disk_dir=cache_dir, fingerprint="modelB|ref2")
+    assert c3.get(("good game everyone", 0)) is None

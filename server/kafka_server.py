@@ -73,6 +73,19 @@ def give_missing_streams_a_file() -> Path | None:
     return path
 
 
+def boost_worker_priority() -> None:
+    """Raise the Qwen worker process to ABOVE_NORMAL on Windows so a foreground game's CPU threads
+    do not starve the tiny per-token CUDA graph dispatches."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        above_normal = 0x00008000
+        ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), above_normal)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def die_on_crash() -> None:
     """A native crash (a CUDA or driver DLL) ends the process at once, so that the port closes and
     the voice starts a fresh server: Windows Error Reporting would otherwise keep it alive behind a
@@ -156,7 +169,7 @@ def parse_args(argv=None) -> argparse.Namespace:
                         "auto: fast when faster-qwen3-tts is installed and there is a CUDA GPU")
     p.add_argument("--no-stream", action="store_true", help="generate whole sentences (qwen_tts's own path)")
     p.add_argument("--first-frames", type=int, default=2, help="frames (80 ms each) before the first audio goes out, at least")
-    p.add_argument("--chunk-frames", type=int, default=4, help="frames per audio chunk after the first")
+    p.add_argument("--chunk-frames", type=int, default=2, help="frames per audio chunk after the first")
     p.add_argument("--idle-unload-minutes", type=float, default=0.0,
                    help="free the GPU after this long without a line (0: never). The next line then reloads it")
     p.add_argument("--cache-mb", type=int, default=64,
@@ -250,6 +263,7 @@ def main(argv=None) -> int:
     if args.stub:
         backend = StubBackend(speed=args.stub_speed, load_s=args.stub_load_s, fail=args.stub_fail)
     else:
+        boost_worker_priority()
         backend = QwenBackend(args.checkpoint, speaker=args.speaker, device=args.device, dtype=args.dtype,
                               attn_implementation=args.attn, stream=not args.no_stream,
                               first_frames=args.first_frames, chunk_frames=args.chunk_frames, engine=args.engine,
@@ -259,9 +273,11 @@ def main(argv=None) -> int:
     for name in ("sentence_pause_ms", "comma_pause_ms", "tempo", "tempo_min_chars", "air_db", "air_hz"):
         if getattr(args, name) is not None:
             setattr(prosody, name, getattr(args, name))
+    cache_fp = f"{args.checkpoint}|{args.speaker}|{args.ref_audio}|{args.seed}|{prosody}"
+    cache_dir = (Path(log_path).parent / "phrase_cache") if (not args.stub and args.cache_mb > 0) else None
     service = Service(backend, LexiconFile(args.lexicon), idle_unload_s=args.idle_unload_minutes * 60,
-                      cache=PhraseCache(max_bytes=args.cache_mb << 20), prosody=prosody,
-                      restarts_file=Path(log_path).parent / "restarts.txt")
+                      cache=PhraseCache(max_bytes=args.cache_mb << 20, disk_dir=cache_dir, fingerprint=cache_fp),
+                      prosody=prosody, restarts_file=Path(log_path).parent / "restarts.txt")
     try:
         server = make_server(service, args.host, args.port)
     except OSError as exc:

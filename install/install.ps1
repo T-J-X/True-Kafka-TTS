@@ -247,6 +247,7 @@ if ($dll -like '*\bridge\dist\kafka_sapi.dll' -and (Test-Path $dllSum)) {
     }
 }
 New-Item -ItemType Directory -Force -Path $InstallDir, (Join-Path $InstallDir 'server') | Out-Null
+if (Test-Path -LiteralPath $versionFile) { Copy-Item -LiteralPath $versionFile (Join-Path $InstallDir 'kit-version.txt') -Force }
 $dllTarget = Join-Path $InstallDir 'kafka_sapi.dll'
 try {
     Copy-Item $dll $dllTarget -Force

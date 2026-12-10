@@ -203,15 +203,46 @@ class Writer:
 
 class PhraseCache:
     """Lines said before, as they were said (after cleaning, at the same rate): raid chat repeats
-    itself ("inc", "pull in 3", "ty"), and a repeat then starts at once without the GPU."""
+    itself ("inc", "pull in 3", "ty"), and a repeat then starts at once without the GPU.
+    When `disk_dir` is given, entries also persist on disk across PC restarts (keyed by `fingerprint`
+    so switching models, reference clips or prosody never serves stale audio)."""
 
-    def __init__(self, max_bytes: int = 64 << 20, max_line_bytes: int = 15 * SAMPLE_RATE * 2):
+    def __init__(self, max_bytes: int = 64 << 20, max_line_bytes: int = 15 * SAMPLE_RATE * 2,
+                 disk_dir: Optional[Path] = None, fingerprint: str = ""):
         self.max_bytes = max_bytes
         self.max_line_bytes = max_line_bytes
+        self.disk_dir = Path(disk_dir) if disk_dir is not None else None
+        self.fingerprint = fingerprint
         self.lines: "OrderedDict[tuple, bytes]" = OrderedDict()
         self.size = 0
         self.hits = 0
         self.lock = threading.Lock()
+        if self.disk_dir is not None and self.max_bytes > 0:
+            try:
+                self.disk_dir.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                self.disk_dir = None
+
+    def _disk_path(self, key: tuple) -> Optional[Path]:
+        if self.disk_dir is None:
+            return None
+        import hashlib
+        digest = hashlib.sha256(f"{self.fingerprint}|{key[0]}|{key[1]}".encode("utf-8")).hexdigest()[:32]
+        return self.disk_dir / f"{digest}.pcm"
+
+    def _prune_disk(self) -> None:
+        if self.disk_dir is None:
+            return
+        try:
+            files = sorted(self.disk_dir.glob("*.pcm"), key=lambda p: p.stat().st_mtime)
+            total = sum(p.stat().st_size for p in files)
+            while total > self.max_bytes and files:
+                victim = files.pop(0)
+                sz = victim.stat().st_size
+                victim.unlink(missing_ok=True)
+                total -= sz
+        except OSError:
+            pass
 
     def get(self, key: tuple) -> Optional[bytes]:
         with self.lock:
@@ -219,7 +250,28 @@ class PhraseCache:
             if pcm is not None:
                 self.lines.move_to_end(key)
                 self.hits += 1
-            return pcm
+                return pcm
+        path = self._disk_path(key)
+        if path is not None and path.is_file():
+            try:
+                pcm = path.read_bytes()
+                if pcm and len(pcm) <= self.max_line_bytes:
+                    try:
+                        os.utime(path, None)
+                    except OSError:
+                        pass
+                    with self.lock:
+                        if key not in self.lines:
+                            self.lines[key] = pcm
+                            self.size += len(pcm)
+                            while self.size > self.max_bytes and self.lines:
+                                _, old = self.lines.popitem(last=False)
+                                self.size -= len(old)
+                        self.hits += 1
+                    return pcm
+            except OSError:
+                pass
+        return None
 
     def put(self, key: tuple, pcm: bytes) -> None:
         if self.max_bytes <= 0 or not pcm or len(pcm) > self.max_line_bytes:
@@ -232,6 +284,15 @@ class PhraseCache:
             while self.size > self.max_bytes and self.lines:
                 _, old = self.lines.popitem(last=False)
                 self.size -= len(old)
+        path = self._disk_path(key)
+        if path is not None and not path.exists():
+            try:
+                tmp = path.with_suffix(".tmp")
+                tmp.write_bytes(pcm)
+                os.replace(tmp, path)
+                self._prune_disk()
+            except OSError:
+                pass
 
 
 class Service:

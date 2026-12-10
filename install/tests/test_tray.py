@@ -149,3 +149,25 @@ def test_status_once_without_an_icon(tmp_path):
     status = json.loads(out.read_text())
     assert status["colour"] == tray.RED  # nothing listens on port 1
     assert "WoW loaded the voice" in status["lines"]["wow"] and "KAFKA spoke" in status["lines"]["test"]
+
+
+def test_find_ready_release_requires_kit_json_and_newer_version(tmp_path):
+    assert tray.parse_kit_version("kit-v8") == 8
+    assert tray.parse_kit_version("v7") == 7
+    assert tray.parse_kit_version("from the repository") == 0
+    releases = [
+        {"tag_name": "kit-v9", "draft": True, "assets": [{"name": "kit.json"}]},
+        {"tag_name": "kit-v8", "draft": False, "assets": [{"name": "KafkaTTS_v8.zip.001"}]},  # still uploading
+        {"tag_name": "kit-v7", "draft": False, "assets": [{"name": "kit.json"}]},
+        {"tag_name": "kit-v6", "draft": False, "assets": [{"name": "kit.json"}]},
+    ]
+    assert tray.find_ready_release(releases, "kit-v6") == "kit-v7"
+    assert tray.find_ready_release(releases, "kit-v7") is None
+    # Once kit-v8 finishes and kit.json is uploaded, it becomes available.
+    releases[1]["assets"].append({"name": "kit.json"})
+    assert tray.find_ready_release(releases, "kit-v7") == "kit-v8"
+    # installed_kit_version reads KafkaKit/installed.txt or kit-version.txt
+    kit_dir = tmp_path / "KafkaKit"
+    kit_dir.mkdir()
+    (kit_dir / "installed.txt").write_text("kit-v7\n", encoding="utf-8")
+    assert tray.installed_kit_version(tmp_path, local_appdata=tmp_path) == "kit-v7"
