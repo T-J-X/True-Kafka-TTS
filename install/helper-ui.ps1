@@ -1651,7 +1651,8 @@ function Find-WowSpokenPlayers {
     }
     foreach ($drv in @('C:', 'D:', 'E:', 'F:')) {
         foreach ($rel in @('Program Files (x86)\World of Warcraft', 'Program Files\World of Warcraft', 'World of Warcraft', 'Games\World of Warcraft', 'Battle.net\World of Warcraft')) {
-            $cand = Join-Path $drv $rel
+            # Plain string join: Join-Path throws on a drive letter this PC does not have
+            $cand = $drv + '\' + $rel
             if ((Test-Path -LiteralPath $cand) -and (-not $wowRoots.Contains($cand))) { [void]$wowRoots.Add($cand) }
         }
     }
