@@ -1157,7 +1157,8 @@ function Load-Bitmap([string]$path) {
 # drifts slowly in, and a change of hero cross-fades with a short tape glitch. The frosted glass on the left
 # blurs a live copy of the stage, so it always matches what is under it. Without the mask and the clean plate
 # the art is shown flat, with no threads. Motion stops when Windows' animations are off, when the window is
-# minimised or hidden, and for the screenshot runs (which get a still frame).
+# minimised or hidden, and for the screenshot runs (which get a still frame). At rest the threads are calm: dim,
+# slow and close round her. While she speaks they follow her voice (Set-HeroVoice): brighter, quicker, opening out.
 # Rings (art pixels): centre x, centre y, radius x, radius y, tilt in degrees, seconds per turn, direction
 # (1 or -1), share of the ring the light covers, line width. Focus: the point the camera drifts towards.
 $script:HeroSpec = @{
@@ -1180,7 +1181,7 @@ $script:heroBitmaps = @{}
 $script:heroBitmapOrder = New-Object Collections.ArrayList
 $script:heroTilt = @(0.0, 0.0)
 $script:heroTimer = $null
-$script:heroEnergy = 1.0
+$script:heroVoice = 0.0
 # Shared inks: recolouring these recolours every thread at once (Set-HeroTint).
 $script:heroInk = @{}
 foreach ($inkName in 'Silk', 'Tail', 'Body', 'Head', 'Glow') { $script:heroInk[$inkName] = New-Object Windows.Media.SolidColorBrush }
@@ -1268,7 +1269,8 @@ function New-HeroSlot {
     $scale = New-Object Windows.Media.ScaleTransform(1.03, 1.03)
     $root.RenderTransform = $scale
     $view.Child = $root
-    $slot = @{ View = $view; Root = $root; Scale = $scale; Id = ''; Art = $null }
+    $slot = @{ View = $view; Root = $root; Scale = $scale; Id = ''; Art = $null; Speed = 1.0
+               Clocks = (New-Object Collections.ArrayList); Swells = (New-Object Collections.ArrayList) }
     # Backdrop, far dust, threads behind her, Kafka, threads in front, near dust, glitch
     foreach ($layerName in 'Plate', 'Dust', 'Back', 'Fig', 'Front', 'Near', 'Glitch') {
         if ($layerName -eq 'Plate' -or $layerName -eq 'Fig') {
@@ -1313,12 +1315,18 @@ function Add-HeroRing($Slot, [string]$Def, [int]$Index, [bool]$Motion) {
     $headAt = ((0.2 + 0.1 * $Index) % 1.0) * $len
     $phase = if ($dir -ge 0) { $headAt - $tailLen } else { $headAt }
     $pad = 30 + 8 * $width
+    # The ring opens out a little with her voice (Set-HeroLook), about its own centre; both halves share it
+    $swell = New-Object Windows.Media.ScaleTransform(1.0, 1.0, $cx, $cy)
+    [void]$Slot.Swells.Add($swell)
     foreach ($half in 'Back', 'Front') {
         # The near half of a ring seen from a little above is its lower half: that half is drawn over Kafka,
         # the far half under her, and both fade to the same strength where they meet at the ring's ends.
         $layer = New-Object Windows.Controls.Canvas
         $layer.Width = $Slot.Root.Width; $layer.Height = $Slot.Root.Height
-        $layer.RenderTransform = New-Object Windows.Media.RotateTransform($roll, $cx, $cy)
+        $turn = New-Object Windows.Media.TransformGroup
+        [void]$turn.Children.Add($swell)
+        [void]$turn.Children.Add((New-Object Windows.Media.RotateTransform($roll, $cx, $cy)))
+        $layer.RenderTransform = $turn
         $top = if ($half -eq 'Front') { $cy } else { $cy - $ry - $pad }
         $layer.Clip = New-Object Windows.Media.RectangleGeometry((New-Object Windows.Rect(($cx - $rx - $pad), $top, (2 * ($rx + $pad)), ($ry + $pad))))
         $fade = New-Object Windows.Media.LinearGradientBrush
@@ -1369,7 +1377,10 @@ function Add-HeroRing($Slot, [string]$Def, [int]$Index, [bool]$Motion) {
             $from = (-$phase - $lead) / $w
             $to = $from - ($dir * $len / $w)
             if ($Motion) {
-                $p.BeginAnimation([Windows.Shapes.Shape]::StrokeDashOffsetProperty, (New-HeroLoop $from $to $period $false))
+                # One clock per stroke, kept so that her voice can change how fast the light runs (Set-HeroLook)
+                $clock = (New-HeroLoop $from $to $period $false).CreateClock()
+                $p.ApplyAnimationClock([Windows.Shapes.Shape]::StrokeDashOffsetProperty, $clock)
+                [void]$Slot.Clocks.Add($clock)
             } else {
                 $p.StrokeDashOffset = $from
             }
@@ -1424,8 +1435,16 @@ function Start-HeroDrift($Slot, [bool]$Motion) {
     $Slot.Scale.ScaleX = 1.03; $Slot.Scale.ScaleY = 1.03
 }
 
+function Stop-HeroClocks($Slot) {
+    # Stop the light running round a slot's threads (a clock left running would go on after its thread is gone)
+    foreach ($clock in @($Slot.Clocks)) { try { $clock.Controller.Remove() } catch { } }
+    $Slot.Clocks.Clear()
+    $Slot.Swells.Clear()
+}
+
 function Clear-HeroSlot($Slot) {
     if ($null -eq $Slot) { return }
+    Stop-HeroClocks $Slot
     foreach ($layerName in 'Dust', 'Back', 'Front', 'Near', 'Glitch') { $Slot[$layerName].Children.Clear() }
     foreach ($prop in [Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty) { $Slot.Scale.BeginAnimation($prop, $null) }
     $Slot.View.BeginAnimation([Windows.UIElement]::OpacityProperty, $null)
@@ -1435,6 +1454,7 @@ function Clear-HeroSlot($Slot) {
 
 function Set-HeroSlot($Slot, [string]$Id, [bool]$Motion) {
     $spec = $script:HeroSpec[$Id]
+    Stop-HeroClocks $Slot
     foreach ($layerName in 'Dust', 'Back', 'Front', 'Near', 'Glitch') { $Slot[$layerName].Children.Clear() }
     $art = Get-HeroBitmap $spec.Art
     if ($null -eq $art) { $art = Get-HeroBitmap 'kafka_hero.png' }
@@ -1463,8 +1483,7 @@ function Set-HeroSlot($Slot, [string]$Id, [bool]$Motion) {
     }
     Add-HeroMotes $Slot $Id $W $H $Motion $layered
     Start-HeroDrift $Slot $Motion
-    $Slot.Back.Opacity = $script:heroEnergy
-    $Slot.Front.Opacity = $script:heroEnergy
+    Set-HeroLook $Slot $false
     $Slot.Id = $Id
     $Slot.Art = $art
     return $layered
@@ -1574,10 +1593,57 @@ function Show-Hero([string]$Id) {
     }
 }
 
-function Set-HeroEnergy([double]$Level) {
-    # Brighter threads while Kafka speaks (Voice Studio), calmer when idle
-    $script:heroEnergy = $Level
-    if ($script:heroTop) { $script:heroTop.Back.Opacity = $Level; $script:heroTop.Front.Opacity = $Level }
+function Get-HeroLook([double]$Voice) {
+    # How the threads look for a voice of 0 (at rest) to 1 (speaking loudly)
+    return @{
+        Threads = 0.5 + 0.5 * $Voice    # both halves of every thread
+        Glow    = 0.28 + 0.72 * $Voice  # the soft halo round the light
+        Swell   = 1.0 + 0.05 * $Voice   # the rings open out
+        Speed   = 0.45 + 1.4 * $Voice   # how fast the light runs, against the seconds per turn in HeroSpec
+        Dust    = 0.6 + 0.4 * $Voice
+    }
+}
+
+function Set-HeroLook($Slot, [bool]$Ease) {
+    # Show the current voice level on a slot's threads: eased over a moment while she speaks, at once for a new picture
+    if ($null -eq $Slot) { return }
+    $look = Get-HeroLook $script:heroVoice
+    $targets = @(
+        @($Slot.Back, [Windows.UIElement]::OpacityProperty, $look.Threads),
+        @($Slot.Front, [Windows.UIElement]::OpacityProperty, $look.Threads),
+        @($Slot.Dust, [Windows.UIElement]::OpacityProperty, $look.Dust),
+        @($script:heroInk.Glow, [Windows.Media.Brush]::OpacityProperty, $look.Glow)
+    )
+    foreach ($swell in $Slot.Swells) {
+        $targets += , @($swell, [Windows.Media.ScaleTransform]::ScaleXProperty, $look.Swell)
+        $targets += , @($swell, [Windows.Media.ScaleTransform]::ScaleYProperty, $look.Swell)
+    }
+    foreach ($t in $targets) {
+        if ($Ease -and $script:heroMotion) {
+            $t[0].BeginAnimation($t[1], (New-Object Windows.Media.Animation.DoubleAnimation([double]$t[2], [TimeSpan]::FromMilliseconds(120))))
+        } else {
+            $t[0].BeginAnimation($t[1], $null)
+            $t[0].SetValue($t[1], [double]$t[2])
+        }
+    }
+    # Every stroke's clock gets the same speed on the same frame, so the two halves of a thread stay together
+    $speed = [Math]::Round($look.Speed, 2)
+    if (-not $Ease -or [Math]::Abs($speed - $Slot.Speed) -ge 0.03) {
+        foreach ($clock in $Slot.Clocks) { try { $clock.Controller.SpeedRatio = $speed } catch { } }
+        $Slot.Speed = $speed
+    }
+}
+
+function Set-HeroVoice([double]$Level) {
+    # Kafka's voice, 0 (silent) to 1 (loud), from Voice Studio's timer: the threads rise with it quickly and
+    # settle back slowly, the way a light follows a sound
+    $Level = [Math]::Max(0.0, [Math]::Min(1.0, $Level))
+    $before = $script:heroVoice
+    $k = if ($Level -gt $before) { 0.55 } else { 0.2 }
+    $script:heroVoice = $before + ($Level - $before) * $k
+    if ($script:heroVoice -lt 0.005) { $script:heroVoice = 0.0 }
+    if ([Math]::Abs($script:heroVoice - $before) -lt 0.002) { return }
+    Set-HeroLook $script:heroTop $true
 }
 
 function Set-HeroShift($Slot, [double]$Nx, [double]$Ny, [bool]$Ease) {
@@ -1630,6 +1696,7 @@ function Suspend-Hero {
     try {
         if ($script:heroTimer) { $script:heroTimer.Stop() }
         foreach ($slot in $script:heroSlots) {
+            Stop-HeroClocks $slot
             foreach ($layerName in 'Dust', 'Back', 'Front', 'Near', 'Glitch') { $slot[$layerName].Children.Clear() }
             foreach ($prop in [Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty) { $slot.Scale.BeginAnimation($prop, $null) }
         }

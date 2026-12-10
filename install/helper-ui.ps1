@@ -14,7 +14,10 @@ param(
     [string]$VoiceName = '',
     [string]$PlayerName = '',
     [ValidateSet('auto', 'green', 'amber', 'red')]
-    [string]$PreviewState = 'auto'
+    [string]$PreviewState = 'auto',
+    # Previews and CI shots: hold Kafka's threads at this voice level (0 at rest .. 1 loud) as if she were speaking
+    [ValidateRange(-1.0, 1.0)]
+    [double]$PreviewVoice = -1
 )
 
 $ErrorActionPreference = 'Stop'
@@ -1790,7 +1793,8 @@ function Load-Bitmap([string]$path) {
 # drifts slowly in, and a change of hero cross-fades with a short tape glitch. The frosted glass on the left
 # blurs a live copy of the stage, so it always matches what is under it. Without the mask and the clean plate
 # the art is shown flat, with no threads. Motion stops when Windows' animations are off, when the window is
-# minimised or hidden, and for the screenshot runs (which get a still frame).
+# minimised or hidden, and for the screenshot runs (which get a still frame). At rest the threads are calm: dim,
+# slow and close round her. While she speaks they follow her voice (Set-HeroVoice): brighter, quicker, opening out.
 # Rings (art pixels): centre x, centre y, radius x, radius y, tilt in degrees, seconds per turn, direction
 # (1 or -1), share of the ring the light covers, line width. Focus: the point the camera drifts towards.
 $script:HeroSpec = @{
@@ -1813,7 +1817,7 @@ $script:heroBitmaps = @{}
 $script:heroBitmapOrder = New-Object Collections.ArrayList
 $script:heroTilt = @(0.0, 0.0)
 $script:heroTimer = $null
-$script:heroEnergy = 1.0
+$script:heroVoice = 0.0
 # Shared inks: recolouring these recolours every thread at once (Set-HeroTint).
 $script:heroInk = @{}
 foreach ($inkName in 'Silk', 'Tail', 'Body', 'Head', 'Glow') { $script:heroInk[$inkName] = New-Object Windows.Media.SolidColorBrush }
@@ -1901,7 +1905,8 @@ function New-HeroSlot {
     $scale = New-Object Windows.Media.ScaleTransform(1.03, 1.03)
     $root.RenderTransform = $scale
     $view.Child = $root
-    $slot = @{ View = $view; Root = $root; Scale = $scale; Id = ''; Art = $null }
+    $slot = @{ View = $view; Root = $root; Scale = $scale; Id = ''; Art = $null; Speed = 1.0
+               Clocks = (New-Object Collections.ArrayList); Swells = (New-Object Collections.ArrayList) }
     # Backdrop, far dust, threads behind her, Kafka, threads in front, near dust, glitch
     foreach ($layerName in 'Plate', 'Dust', 'Back', 'Fig', 'Front', 'Near', 'Glitch') {
         if ($layerName -eq 'Plate' -or $layerName -eq 'Fig') {
@@ -1946,12 +1951,18 @@ function Add-HeroRing($Slot, [string]$Def, [int]$Index, [bool]$Motion) {
     $headAt = ((0.2 + 0.1 * $Index) % 1.0) * $len
     $phase = if ($dir -ge 0) { $headAt - $tailLen } else { $headAt }
     $pad = 30 + 8 * $width
+    # The ring opens out a little with her voice (Set-HeroLook), about its own centre; both halves share it
+    $swell = New-Object Windows.Media.ScaleTransform(1.0, 1.0, $cx, $cy)
+    [void]$Slot.Swells.Add($swell)
     foreach ($half in 'Back', 'Front') {
         # The near half of a ring seen from a little above is its lower half: that half is drawn over Kafka,
         # the far half under her, and both fade to the same strength where they meet at the ring's ends.
         $layer = New-Object Windows.Controls.Canvas
         $layer.Width = $Slot.Root.Width; $layer.Height = $Slot.Root.Height
-        $layer.RenderTransform = New-Object Windows.Media.RotateTransform($roll, $cx, $cy)
+        $turn = New-Object Windows.Media.TransformGroup
+        [void]$turn.Children.Add($swell)
+        [void]$turn.Children.Add((New-Object Windows.Media.RotateTransform($roll, $cx, $cy)))
+        $layer.RenderTransform = $turn
         $top = if ($half -eq 'Front') { $cy } else { $cy - $ry - $pad }
         $layer.Clip = New-Object Windows.Media.RectangleGeometry((New-Object Windows.Rect(($cx - $rx - $pad), $top, (2 * ($rx + $pad)), ($ry + $pad))))
         $fade = New-Object Windows.Media.LinearGradientBrush
@@ -2002,7 +2013,10 @@ function Add-HeroRing($Slot, [string]$Def, [int]$Index, [bool]$Motion) {
             $from = (-$phase - $lead) / $w
             $to = $from - ($dir * $len / $w)
             if ($Motion) {
-                $p.BeginAnimation([Windows.Shapes.Shape]::StrokeDashOffsetProperty, (New-HeroLoop $from $to $period $false))
+                # One clock per stroke, kept so that her voice can change how fast the light runs (Set-HeroLook)
+                $clock = (New-HeroLoop $from $to $period $false).CreateClock()
+                $p.ApplyAnimationClock([Windows.Shapes.Shape]::StrokeDashOffsetProperty, $clock)
+                [void]$Slot.Clocks.Add($clock)
             } else {
                 $p.StrokeDashOffset = $from
             }
@@ -2057,8 +2071,16 @@ function Start-HeroDrift($Slot, [bool]$Motion) {
     $Slot.Scale.ScaleX = 1.03; $Slot.Scale.ScaleY = 1.03
 }
 
+function Stop-HeroClocks($Slot) {
+    # Stop the light running round a slot's threads (a clock left running would go on after its thread is gone)
+    foreach ($clock in @($Slot.Clocks)) { try { $clock.Controller.Remove() } catch { } }
+    $Slot.Clocks.Clear()
+    $Slot.Swells.Clear()
+}
+
 function Clear-HeroSlot($Slot) {
     if ($null -eq $Slot) { return }
+    Stop-HeroClocks $Slot
     foreach ($layerName in 'Dust', 'Back', 'Front', 'Near', 'Glitch') { $Slot[$layerName].Children.Clear() }
     foreach ($prop in [Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty) { $Slot.Scale.BeginAnimation($prop, $null) }
     $Slot.View.BeginAnimation([Windows.UIElement]::OpacityProperty, $null)
@@ -2068,6 +2090,7 @@ function Clear-HeroSlot($Slot) {
 
 function Set-HeroSlot($Slot, [string]$Id, [bool]$Motion) {
     $spec = $script:HeroSpec[$Id]
+    Stop-HeroClocks $Slot
     foreach ($layerName in 'Dust', 'Back', 'Front', 'Near', 'Glitch') { $Slot[$layerName].Children.Clear() }
     $art = Get-HeroBitmap $spec.Art
     if ($null -eq $art) { $art = Get-HeroBitmap 'kafka_hero.png' }
@@ -2096,8 +2119,7 @@ function Set-HeroSlot($Slot, [string]$Id, [bool]$Motion) {
     }
     Add-HeroMotes $Slot $Id $W $H $Motion $layered
     Start-HeroDrift $Slot $Motion
-    $Slot.Back.Opacity = $script:heroEnergy
-    $Slot.Front.Opacity = $script:heroEnergy
+    Set-HeroLook $Slot $false
     $Slot.Id = $Id
     $Slot.Art = $art
     return $layered
@@ -2207,10 +2229,57 @@ function Show-Hero([string]$Id) {
     }
 }
 
-function Set-HeroEnergy([double]$Level) {
-    # Brighter threads while Kafka speaks (Voice Studio), calmer when idle
-    $script:heroEnergy = $Level
-    if ($script:heroTop) { $script:heroTop.Back.Opacity = $Level; $script:heroTop.Front.Opacity = $Level }
+function Get-HeroLook([double]$Voice) {
+    # How the threads look for a voice of 0 (at rest) to 1 (speaking loudly)
+    return @{
+        Threads = 0.5 + 0.5 * $Voice    # both halves of every thread
+        Glow    = 0.28 + 0.72 * $Voice  # the soft halo round the light
+        Swell   = 1.0 + 0.05 * $Voice   # the rings open out
+        Speed   = 0.45 + 1.4 * $Voice   # how fast the light runs, against the seconds per turn in HeroSpec
+        Dust    = 0.6 + 0.4 * $Voice
+    }
+}
+
+function Set-HeroLook($Slot, [bool]$Ease) {
+    # Show the current voice level on a slot's threads: eased over a moment while she speaks, at once for a new picture
+    if ($null -eq $Slot) { return }
+    $look = Get-HeroLook $script:heroVoice
+    $targets = @(
+        @($Slot.Back, [Windows.UIElement]::OpacityProperty, $look.Threads),
+        @($Slot.Front, [Windows.UIElement]::OpacityProperty, $look.Threads),
+        @($Slot.Dust, [Windows.UIElement]::OpacityProperty, $look.Dust),
+        @($script:heroInk.Glow, [Windows.Media.Brush]::OpacityProperty, $look.Glow)
+    )
+    foreach ($swell in $Slot.Swells) {
+        $targets += , @($swell, [Windows.Media.ScaleTransform]::ScaleXProperty, $look.Swell)
+        $targets += , @($swell, [Windows.Media.ScaleTransform]::ScaleYProperty, $look.Swell)
+    }
+    foreach ($t in $targets) {
+        if ($Ease -and $script:heroMotion) {
+            $t[0].BeginAnimation($t[1], (New-Object Windows.Media.Animation.DoubleAnimation([double]$t[2], [TimeSpan]::FromMilliseconds(120))))
+        } else {
+            $t[0].BeginAnimation($t[1], $null)
+            $t[0].SetValue($t[1], [double]$t[2])
+        }
+    }
+    # Every stroke's clock gets the same speed on the same frame, so the two halves of a thread stay together
+    $speed = [Math]::Round($look.Speed, 2)
+    if (-not $Ease -or [Math]::Abs($speed - $Slot.Speed) -ge 0.03) {
+        foreach ($clock in $Slot.Clocks) { try { $clock.Controller.SpeedRatio = $speed } catch { } }
+        $Slot.Speed = $speed
+    }
+}
+
+function Set-HeroVoice([double]$Level) {
+    # Kafka's voice, 0 (silent) to 1 (loud), from Voice Studio's timer: the threads rise with it quickly and
+    # settle back slowly, the way a light follows a sound
+    $Level = [Math]::Max(0.0, [Math]::Min(1.0, $Level))
+    $before = $script:heroVoice
+    $k = if ($Level -gt $before) { 0.55 } else { 0.2 }
+    $script:heroVoice = $before + ($Level - $before) * $k
+    if ($script:heroVoice -lt 0.005) { $script:heroVoice = 0.0 }
+    if ([Math]::Abs($script:heroVoice - $before) -lt 0.002) { return }
+    Set-HeroLook $script:heroTop $true
 }
 
 function Set-HeroShift($Slot, [double]$Nx, [double]$Ny, [bool]$Ease) {
@@ -2263,6 +2332,7 @@ function Suspend-Hero {
     try {
         if ($script:heroTimer) { $script:heroTimer.Stop() }
         foreach ($slot in $script:heroSlots) {
+            Stop-HeroClocks $slot
             foreach ($layerName in 'Dust', 'Back', 'Front', 'Near', 'Glitch') { $slot[$layerName].Children.Clear() }
             foreach ($prop in [Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty) { $slot.Scale.BeginAnimation($prop, $null) }
         }
@@ -2277,6 +2347,7 @@ function Resume-Hero {
     } catch { }
 }
 # HERO:END
+if ($PreviewVoice -ge 0) { $script:heroVoice = $PreviewVoice }
 Show-Hero 'studio'
 $avBmp = Load-Bitmap (Join-Path $Assets 'kafka_avatar.png')
 if ($avBmp) { (Find-El 'AvatarImg').Source = $avBmp }
@@ -3198,6 +3269,192 @@ $script:copySpTicks = 0
     }
 })
 
+# ---- Kafka's voice level, for the threads round her (Set-HeroVoice) ----
+# Windows' own level meter on the speech process's sound, so the threads move with what you hear: they stir while
+# she works out what to say, then rise and fall with her words. Where there is no meter (no sound device, or an
+# older Windows) the threads follow a speech-like flutter instead.
+$script:SpeechMeterCode = @'
+using System;
+using System.Runtime.InteropServices;
+
+namespace KafkaAudio
+{
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
+    }
+
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int Item(uint index, out IMMDevice device);
+    }
+
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice
+    {
+        [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+    }
+
+    [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionManager2
+    {
+        [PreserveSig] int GetAudioSessionControl(IntPtr sessionGuid, int flags, out IntPtr control);
+        [PreserveSig] int GetSimpleAudioVolume(IntPtr sessionGuid, int flags, out IntPtr volume);
+        [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator sessions);
+    }
+
+    [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionEnumerator
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int GetSession(int index, [MarshalAs(UnmanagedType.IUnknown)] out object session);
+    }
+
+    [ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionControl2
+    {
+        [PreserveSig] int GetState(out int state);
+        [PreserveSig] int GetDisplayName(out IntPtr name);
+        [PreserveSig] int SetDisplayName(IntPtr name, IntPtr context);
+        [PreserveSig] int GetIconPath(out IntPtr path);
+        [PreserveSig] int SetIconPath(IntPtr path, IntPtr context);
+        [PreserveSig] int GetGroupingParam(out Guid param);
+        [PreserveSig] int SetGroupingParam(IntPtr param, IntPtr context);
+        [PreserveSig] int RegisterAudioSessionNotification(IntPtr client);
+        [PreserveSig] int UnregisterAudioSessionNotification(IntPtr client);
+        [PreserveSig] int GetSessionIdentifier(out IntPtr id);
+        [PreserveSig] int GetSessionInstanceIdentifier(out IntPtr id);
+        [PreserveSig] int GetProcessId(out uint pid);
+    }
+
+    [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioMeterInformation
+    {
+        [PreserveSig] int GetPeakValue(out float peak);
+    }
+
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+    class MMDeviceEnumeratorCom { }
+
+    public static class Meter
+    {
+        static IAudioMeterInformation found;
+        static int foundPid = -1;
+        static int lookups;
+        static bool broken;
+        public static string LastError = "";
+
+        // The loudest sample the process has just played (0..1); 0 while it has no sound yet; -1 with no meter
+        public static float Peak(int pid)
+        {
+            try
+            {
+                if (pid != foundPid) { Forget(); foundPid = pid; lookups = 0; broken = false; }
+                if (broken) return -1f;
+                if (found == null)
+                {
+                    // Its sound appears only once the voice has been made: look again every third call until then
+                    if (lookups++ % 3 != 0) return 0f;
+                    found = Find(pid);
+                    if (found == null) return 0f;
+                }
+                float peak;
+                if (found.GetPeakValue(out peak) != 0) { Forget(); return 0f; }
+                return Math.Max(0f, Math.Min(1f, peak));
+            }
+            catch (Exception e)
+            {
+                LastError = e.Message;
+                broken = true;
+                Forget();
+                return -1f;
+            }
+        }
+
+        static void Forget()
+        {
+            if (found != null) { try { Marshal.ReleaseComObject(found); } catch { } }
+            found = null;
+        }
+
+        static IAudioMeterInformation Find(int pid)
+        {
+            IMMDeviceEnumerator devices = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+            IMMDeviceCollection outputs;
+            Marshal.ThrowExceptionForHR(devices.EnumAudioEndpoints(0, 1, out outputs));
+            uint count;
+            Marshal.ThrowExceptionForHR(outputs.GetCount(out count));
+            if (count == 0) throw new InvalidOperationException("no sound output device");
+            Guid iid = typeof(IAudioSessionManager2).GUID;
+            for (uint d = 0; d < count; d++)
+            {
+                IMMDevice device;
+                if (outputs.Item(d, out device) != 0 || device == null) continue;
+                object activated;
+                if (device.Activate(ref iid, 23, IntPtr.Zero, out activated) != 0 || activated == null) continue;
+                IAudioSessionEnumerator sessions;
+                if (((IAudioSessionManager2)activated).GetSessionEnumerator(out sessions) != 0 || sessions == null) continue;
+                int n;
+                if (sessions.GetCount(out n) != 0) continue;
+                for (int i = 0; i < n; i++)
+                {
+                    object session;
+                    if (sessions.GetSession(i, out session) != 0 || session == null) continue;
+                    IAudioSessionControl2 control = session as IAudioSessionControl2;
+                    uint owner;
+                    if (control != null && control.GetProcessId(out owner) == 0 && owner == (uint)pid)
+                    {
+                        IAudioMeterInformation meter = session as IAudioMeterInformation;
+                        if (meter != null) return meter;
+                    }
+                }
+            }
+            return null;
+        }
+    }
+}
+'@
+$script:speechMeter = $null   # $null: not built yet; $true: built; $false: could not be built
+
+function Get-SpeechPeak([int]$ProcessId) {
+    # -1 when there is no meter, else the loudest sample just played by that process (0..1)
+    if ($null -eq $script:speechMeter) {
+        $script:speechMeter = $false
+        try {
+            if (-not ('KafkaAudio.Meter' -as [type])) { Add-Type -TypeDefinition $script:SpeechMeterCode -ErrorAction Stop }
+            $script:speechMeter = $true
+        } catch {
+            if ($env:KAFKA_UI_SHOT) { [Console]::Out.WriteLine("ui-warn: speech meter: $($_.Exception.Message)") }
+        }
+    }
+    if (-not $script:speechMeter) { return -1.0 }
+    return [double][KafkaAudio.Meter]::Peak($ProcessId)
+}
+
+function Get-SpeechLevel([bool]$Speaking) {
+    # 0 (silent) to 1 (loud), for Set-HeroVoice
+    if ($PreviewVoice -ge 0) { return $PreviewVoice }
+    if (-not $Speaking) { return 0.0 }
+    $t = $script:tickCount
+    $peak = Get-SpeechPeak $script:speakProc.Id
+    if ($peak -ge 0) {
+        if ($peak -lt 0.004) { return 0.1 + 0.05 * [Math]::Sin($t * 0.2) }   # still working out what to say
+        return [Math]::Min(1.0, [Math]::Sqrt($peak) * 1.2)
+    }
+    return 0.45 + 0.3 * [Math]::Abs([Math]::Sin($t * 0.9)) * [Math]::Abs([Math]::Sin($t * 0.37 + 1.1))
+}
+if ($env:KAFKA_UI_SHOT -and $PreviewVoice -ge 0) {
+    # CI shots: build the meter and read it once (a machine with no sound device reads -1)
+    $shotPeak = Get-SpeechPeak $PID
+    if ($script:speechMeter) {
+        [Console]::Out.WriteLine('ui-info: speech meter ready')
+        [Console]::Out.WriteLine("ui-info: speech meter reads $shotPeak $([KafkaAudio.Meter]::LastError)")
+    }
+}
+
 # ---- Live Motion Timer (Equalizer, Pulsing Blue/Purple Kafka Rings, True Sliced VHS Glitch TJX Logo) ----
 $startUtc = Get-Date
 $script:tickCount = 0
@@ -3217,13 +3474,12 @@ $animTimer.Add_Tick({
 
     $isSpeaking = ($null -ne $script:speakProc -and -not $script:speakProc.HasExited)
 
-    # The portrait glow and Kafka's threads pulse brighter while she speaks
+    # Kafka's threads are calm at rest and follow her voice while she speaks; the portrait glow pulses with them
+    try { Set-HeroVoice (Get-SpeechLevel $isSpeaking) } catch { }
     $pulse = 0.5 + 0.5 * [Math]::Sin($script:tickCount * 0.16)
     if ($isSpeaking) {
-        Set-HeroEnergy (0.86 + 0.14 * $pulse)
         (Find-El 'AvatarGlow').Opacity     = 0.92 + 0.08 * $pulse
     } else {
-        Set-HeroEnergy 0.8
         (Find-El 'AvatarGlow').Opacity     = 0.72 + 0.18 * $pulse
     }
 

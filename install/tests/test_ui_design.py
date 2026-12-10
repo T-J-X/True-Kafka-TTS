@@ -318,3 +318,46 @@ def test_the_downloader_fetches_its_hero_files():
         wanted += [art.replace(".jpg", "_clean.jpg"), art.replace(".jpg", "_mask.png")]
     for file in wanted:
         assert f"/assets/{file}\"" in get, f"get-kafka.ps1 does not fetch {file} for the downloader"
+
+
+def hero_look():
+    """name -> (at rest, when loud) from the block's Get-HeroLook: 'Name = base + gain * $Voice'."""
+    body = re.search(r"function Get-HeroLook\(\[double\]\$Voice\) \{.*?return @\{\n(.*?)\n    \}", hero_of(SCREENS[0]), re.S)
+    assert body, "Get-HeroLook not found"
+    look = {}
+    for name, base, gain in re.findall(r"^\s*(\w+)\s*=\s*([\d.]+)\s*\+\s*([\d.]+)\s*\*\s*\$Voice", body.group(1), re.M):
+        look[name] = (float(base), float(base) + float(gain))
+    assert set(look) >= {"Threads", "Glow", "Swell", "Speed"}, f"Get-HeroLook sets {sorted(look)}"
+    return look
+
+
+def test_the_threads_are_calm_at_rest_and_follow_her_voice():
+    """At rest the threads are dim and slow; her voice makes every part of them rise. They open out only a
+    little when she is loud, so they still pass behind her and back over her (the ring test above)."""
+    look = hero_look()
+    for name, (rest, loud) in look.items():
+        assert loud > rest, f"{name}: does not rise with her voice ({rest} -> {loud})"
+    assert look["Threads"][0] <= 0.6 and look["Glow"][0] <= 0.4, "the threads are not calm at rest"
+    assert look["Speed"][0] < 0.7 <= 1.0 <= look["Speed"][1], "the light should run slower than listed at rest, faster when she speaks"
+    assert look["Swell"] == (1.0, look["Swell"][1]) and look["Swell"][1] <= 1.08, "the rings should only open out a little"
+    helper = script("helper-ui.ps1")
+    assert "Set-HeroVoice (Get-SpeechLevel $isSpeaking)" in helper, "Voice Studio's timer no longer feeds her voice to the threads"
+    for name in SCREENS:
+        assert "Set-HeroEnergy" not in script(name) and "heroEnergy" not in script(name), f"{name}: still uses the old energy call"
+
+
+def test_the_speech_meter_keeps_windows_own_return_codes():
+    """Every COM method in the meter is [PreserveSig]: without it .NET reads the method's return code as an extra
+    out value and every call lands one slot off."""
+    code = re.search(r"\$script:SpeechMeterCode = @'\n(.*?)\n'@", script("helper-ui.ps1"), re.S)
+    assert code, "the speech meter code is not in helper-ui.ps1"
+    for iface in re.findall(r"\[ComImport[^\]]*InterfaceIsIUnknown\)\]\s*interface (\w+)\s*\{(.*?)\}", code.group(1), re.S):
+        methods = [line.strip() for line in iface[1].splitlines() if "(" in line]
+        assert methods, f"{iface[0]}: no methods"
+        for m in methods:
+            assert m.startswith("[PreserveSig] int "), f"{iface[0]}: {m}"
+
+
+def test_ci_shows_her_speaking():
+    checks = script("tests/ui_checks.ps1")
+    assert "'-PreviewVoice', '0.9'" in checks and "'ui-info: speech meter ready'" in checks
