@@ -350,6 +350,34 @@ def test_the_threads_are_calm_at_rest_and_follow_her_voice():
         assert "Set-HeroEnergy" not in script(name) and "heroEnergy" not in script(name), f"{name}: still uses the old energy call"
 
 
+def hero_depths():
+    """layer -> how far it moves with the mouse (and how much more it grows as the camera drifts in)."""
+    table = re.search(r"\$script:HeroDepth = @\((.*)\)\n", hero_of(SCREENS[0]))
+    assert table, "HeroDepth not found"
+    return {name: float(depth) for name, depth in re.findall(r"@\('(\w+)', ([\d.]+)\)", table.group(1))}
+
+
+def test_the_scene_has_depth():
+    """Her shadow lies between the backdrop and her, her rim light moves exactly with her (so it never slides off
+    her outline), near layers move and grow more than far ones, and the rim light rises with her voice."""
+    depth = hero_depths()
+    assert depth["Plate"] < depth["Shade"] < depth["Fig"], f"her shadow should sit between the backdrop and her: {depth}"
+    for name in ("Aura", "Back", "Front"):
+        assert depth[name] == depth["Fig"], f"{name} must move with her"
+    assert depth["Near"] > depth["Fig"] > depth["Dust"] > depth["Plate"]
+    block = hero_of(SCREENS[0])
+    layers = re.search(r"foreach \(\$layerName in ((?:'\w+',? ?)+)\) \{\n        if \(\$layerName -eq 'Plate'", block)
+    assert layers, "the slot's layer list was not found"
+    order = re.findall(r"'(\w+)'", layers.group(1))
+    assert order.index("Plate") < order.index("Shade") < order.index("Aura") < order.index("Fig") < order.index("Front"), order
+    drift = block[block.index("function Start-HeroDrift"):block.index("function Stop-HeroDrift")]
+    assert "0.002 * $depth[1]" in drift and "27 $true" in drift, "each layer should grow by its depth on the camera's beat"
+    glow = block[block.index("function New-HeroGlow"):block.index("function New-HeroSlot")]
+    assert "BlurEffect" in glow and "BitmapCache" in glow, "the shadow and rim light are blurred once and kept"
+    look = hero_look()
+    assert "Aura" in look and look["Aura"][0] <= 0.5 < look["Aura"][1] <= 0.85, f"rim light: {look.get('Aura')}"
+
+
 def test_the_speech_meter_keeps_windows_own_return_codes():
     """Every COM method in the meter is [PreserveSig]: without it .NET reads the method's return code as an extra
     out value and every call lands one slot off."""

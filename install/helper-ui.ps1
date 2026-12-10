@@ -1792,7 +1792,9 @@ function Load-Bitmap([string]$path) {
 # in front, so her glowing silk threads wrap round her body. The mouse moves the layers by depth, the camera
 # drifts slowly in, and a change of hero cross-fades with a short tape glitch. The frosted glass on the left
 # blurs a live copy of the stage, so it always matches what is under it. Without the mask and the clean plate
-# the art is shown flat, with no threads. Motion stops when Windows' animations are off, when the window is
+# the art is shown flat, with no threads. Depth: a soft shadow of her falls on the backdrop, a rim of light in the
+# threads' colour glows round her from above (brighter while she speaks), and as the camera drifts in the nearer
+# layers grow a little more than the far ones, so the scene opens up in depth. Motion stops when Windows' animations are off, when the window is
 # minimised or hidden, and for the screenshot runs (which get a still frame). At rest the threads are calm: dim,
 # slow and close round her. While she speaks they follow her voice (Set-HeroVoice): brighter, quicker, opening out.
 # Rings (art pixels): centre x, centre y, radius x, radius y, tilt in degrees, seconds per turn, direction
@@ -1807,7 +1809,9 @@ $script:HeroSpec = @{
 }
 # How far each layer moves with the mouse (art pixels): nearer layers move further. Kafka and both halves of her
 # threads move together, so a thread never comes apart where it passes behind her.
-$script:HeroDepth = @(@('Plate', 4.0), @('Dust', 7.0), @('Back', 11.0), @('Fig', 11.0), @('Front', 11.0), @('Near', 20.0))
+# Her shadow sits between the backdrop and her; her rim light moves with her. The same depths set how much more
+# each layer grows as the camera drifts in (Start-HeroDrift).
+$script:HeroDepth = @(@('Plate', 4.0), @('Shade', 6.0), @('Dust', 7.0), @('Aura', 11.0), @('Back', 11.0), @('Fig', 11.0), @('Front', 11.0), @('Near', 20.0))
 $script:heroSlots = @()
 $script:heroTop = $null
 $script:heroOld = $null
@@ -1821,6 +1825,8 @@ $script:heroVoice = 0.0
 # Shared inks: recolouring these recolours every thread at once (Set-HeroTint).
 $script:heroInk = @{}
 foreach ($inkName in 'Silk', 'Tail', 'Body', 'Head', 'Glow') { $script:heroInk[$inkName] = New-Object Windows.Media.SolidColorBrush }
+$script:heroShadeInk = New-Object Windows.Media.SolidColorBrush(([Windows.Media.Color]::FromRgb(8, 0, 15)))
+$script:heroShadeInk.Freeze()
 
 function Write-HeroNote([string]$Kind, [string]$Text) {
     if ($env:KAFKA_UI_SHOT) { [Console]::Out.WriteLine("ui-$($Kind): $Text") }
@@ -1894,6 +1900,39 @@ function New-HeroLoop([double]$From, [double]$To, [double]$Seconds, [bool]$Rever
     return $a
 }
 
+function New-HeroGlow($Slot, [string]$Kind) {
+    # Her outline, filled and blurred: a dark shadow cast down and to the right (Shade), or light in the threads'
+    # colour round her, strongest at the top (Aura). The blur is drawn once and kept (BitmapCache): it only moves.
+    $outer = New-Object Windows.Controls.Grid
+    $outer.IsHitTestVisible = $false
+    $blur = New-Object Windows.Media.Effects.BlurEffect
+    $blur.Radius = if ($Kind -eq 'Shade') { 42 } else { 36 }
+    $blur.RenderingBias = [Windows.Media.Effects.RenderingBias]::Performance
+    $outer.Effect = $blur
+    $cache = New-Object Windows.Media.BitmapCache
+    $cache.RenderAtScale = 0.5
+    $outer.CacheMode = $cache
+    $fade = New-Object Windows.Controls.Grid
+    if ($Kind -eq 'Aura') {
+        $top = New-Object Windows.Media.LinearGradientBrush
+        $top.StartPoint = New-Object Windows.Point(0, 0)
+        $top.EndPoint = New-Object Windows.Point(0, 1)
+        [void]$top.GradientStops.Add((New-Object Windows.Media.GradientStop([Windows.Media.Colors]::Black, 0.0)))
+        [void]$top.GradientStops.Add((New-Object Windows.Media.GradientStop(([Windows.Media.Color]::FromArgb(64, 0, 0, 0)), 1.0)))
+        $top.Freeze()
+        $fade.OpacityMask = $top
+    }
+    $body = New-Object Windows.Shapes.Rectangle
+    $body.Width = 1920; $body.Height = 1080
+    $body.Fill = if ($Kind -eq 'Shade') { $script:heroShadeInk } else { $script:heroInk.Silk }
+    $body.RenderTransform = if ($Kind -eq 'Shade') { New-Object Windows.Media.TranslateTransform(26, 16) } else { New-Object Windows.Media.TranslateTransform(0, -4) }
+    [void]$fade.Children.Add($body)
+    [void]$outer.Children.Add($fade)
+    $Slot["$($Kind)Body"] = $body
+    if ($Kind -eq 'Shade') { $outer.Opacity = 0.45 }
+    return $outer
+}
+
 function New-HeroSlot {
     $view = New-Object Windows.Controls.Viewbox
     $view.Stretch = [Windows.Media.Stretch]::UniformToFill
@@ -1907,19 +1946,27 @@ function New-HeroSlot {
     $view.Child = $root
     $slot = @{ View = $view; Root = $root; Scale = $scale; Id = ''; Art = $null; Speed = 1.0
                Clocks = (New-Object Collections.ArrayList); Swells = (New-Object Collections.ArrayList) }
-    # Backdrop, far dust, threads behind her, Kafka, threads in front, near dust, glitch
-    foreach ($layerName in 'Plate', 'Dust', 'Back', 'Fig', 'Front', 'Near', 'Glitch') {
+    # Backdrop, her shadow, far dust, her rim light, threads behind her, Kafka, threads in front, near dust, glitch
+    foreach ($layerName in 'Plate', 'Shade', 'Dust', 'Aura', 'Back', 'Fig', 'Front', 'Near', 'Glitch') {
         if ($layerName -eq 'Plate' -or $layerName -eq 'Fig') {
             $el = New-Object Windows.Controls.Image
             $el.Stretch = [Windows.Media.Stretch]::Fill
             [Windows.Media.RenderOptions]::SetBitmapScalingMode($el, [Windows.Media.BitmapScalingMode]::HighQuality)
+        } elseif ($layerName -eq 'Shade' -or $layerName -eq 'Aura') {
+            $el = New-HeroGlow $slot $layerName
         } else {
             $el = New-Object Windows.Controls.Canvas
         }
+        # Each layer grows about the camera's focus as it drifts in (by depth), then moves with the mouse
+        $zoom = New-Object Windows.Media.ScaleTransform(1.0, 1.0)
         $shift = New-Object Windows.Media.TranslateTransform
-        $el.RenderTransform = $shift
+        $move = New-Object Windows.Media.TransformGroup
+        [void]$move.Children.Add($zoom)
+        [void]$move.Children.Add($shift)
+        $el.RenderTransform = $move
         [void]$root.Children.Add($el)
         $slot[$layerName] = $el
+        $slot["$($layerName)Zoom"] = $zoom
         $slot["$($layerName)Shift"] = $shift
     }
     [void](Find-El 'HeroStage').Children.Add($view)
@@ -2063,12 +2110,27 @@ function Add-HeroMotes($Slot, [string]$Id, [double]$W, [double]$H, [bool]$Motion
 }
 
 function Start-HeroDrift($Slot, [bool]$Motion) {
-    # The slow camera move: in towards her face and back out, about a minute for the round trip
+    # The slow camera move: in towards her face and back out, about a minute for the round trip. Each layer
+    # grows a little more the nearer it is, all on the same beat, so near things pass far ones as the camera moves.
+    Stop-HeroDrift $Slot
+    if (-not $Motion) { return }
+    foreach ($prop in [Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty) {
+        $Slot.Scale.BeginAnimation($prop, (New-HeroLoop 1.03 1.075 27 $true))
+        foreach ($depth in $script:HeroDepth) {
+            $Slot["$($depth[0])Zoom"].BeginAnimation($prop, (New-HeroLoop 1.0 (1.0 + 0.002 * $depth[1]) 27 $true))
+        }
+    }
+}
+
+function Stop-HeroDrift($Slot) {
     foreach ($prop in [Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty) {
         $Slot.Scale.BeginAnimation($prop, $null)
-        if ($Motion) { $Slot.Scale.BeginAnimation($prop, (New-HeroLoop 1.03 1.075 27 $true)) }
+        $Slot.Scale.SetValue($prop, 1.03)
+        foreach ($depth in $script:HeroDepth) {
+            $Slot["$($depth[0])Zoom"].BeginAnimation($prop, $null)
+            $Slot["$($depth[0])Zoom"].SetValue($prop, 1.0)
+        }
     }
-    $Slot.Scale.ScaleX = 1.03; $Slot.Scale.ScaleY = 1.03
 }
 
 function Stop-HeroClocks($Slot) {
@@ -2082,7 +2144,7 @@ function Clear-HeroSlot($Slot) {
     if ($null -eq $Slot) { return }
     Stop-HeroClocks $Slot
     foreach ($layerName in 'Dust', 'Back', 'Front', 'Near', 'Glitch') { $Slot[$layerName].Children.Clear() }
-    foreach ($prop in [Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty) { $Slot.Scale.BeginAnimation($prop, $null) }
+    Stop-HeroDrift $Slot
     $Slot.View.BeginAnimation([Windows.UIElement]::OpacityProperty, $null)
     $Slot.View.Opacity = 0
     $Slot.Id = ''
@@ -2101,18 +2163,32 @@ function Set-HeroSlot($Slot, [string]$Id, [bool]$Motion) {
     $Slot.Root.Width = $W; $Slot.Root.Height = $H
     $layered = [bool]($art -and $clean -and $mask -and $clean.PixelWidth -eq $art.PixelWidth -and $mask.PixelWidth -eq $art.PixelWidth)
     if ($layered) {
+        $outline = New-Object Windows.Media.ImageBrush($mask)
+        $outline.Freeze()
         $Slot.Plate.Source = $clean
         $Slot.Fig.Source = $art
-        $Slot.Fig.OpacityMask = New-Object Windows.Media.ImageBrush($mask)
+        $Slot.Fig.OpacityMask = $outline
         $Slot.Fig.Visibility = [Windows.Visibility]::Visible
+        foreach ($glow in 'Shade', 'Aura') {
+            $Slot["$($glow)Body"].Width = $W; $Slot["$($glow)Body"].Height = $H
+            $Slot["$($glow)Body"].OpacityMask = $outline
+            $Slot[$glow].Visibility = [Windows.Visibility]::Visible
+        }
     } else {
         $Slot.Plate.Source = $art
         $Slot.Fig.Source = $null
         $Slot.Fig.OpacityMask = $null
         $Slot.Fig.Visibility = [Windows.Visibility]::Collapsed
+        foreach ($glow in 'Shade', 'Aura') {
+            $Slot["$($glow)Body"].OpacityMask = $null
+            $Slot[$glow].Visibility = [Windows.Visibility]::Collapsed
+        }
     }
     $f = @(ConvertTo-HeroNumbers $spec.Focus)
-    if ($f.Count -ge 2) { $Slot.Scale.CenterX = $f[0] * $W; $Slot.Scale.CenterY = $f[1] * $H }
+    if ($f.Count -ge 2) {
+        $Slot.Scale.CenterX = $f[0] * $W; $Slot.Scale.CenterY = $f[1] * $H
+        foreach ($depth in $script:HeroDepth) { $z = $Slot["$($depth[0])Zoom"]; $z.CenterX = $f[0] * $W; $z.CenterY = $f[1] * $H }
+    }
     if ($layered -and $spec.Rings) {
         $i = 0
         foreach ($ring in @($spec.Rings -split ';' | Where-Object { $_.Trim() })) { Add-HeroRing $Slot $ring $i $Motion; $i++ }
@@ -2238,6 +2314,7 @@ function Get-HeroLook([double]$Voice) {
         Swell   = 1.0 + 0.05 * $Voice   # the rings open out
         Speed   = 0.45 + 1.4 * $Voice   # how fast the light runs, against the seconds per turn in HeroSpec
         Dust    = 0.6 + 0.4 * $Voice
+        Aura    = 0.45 + 0.35 * $Voice  # her rim light
     }
 }
 
@@ -2249,6 +2326,7 @@ function Set-HeroLook($Slot, [bool]$Ease) {
         @($Slot.Back, [Windows.UIElement]::OpacityProperty, $look.Threads),
         @($Slot.Front, [Windows.UIElement]::OpacityProperty, $look.Threads),
         @($Slot.Dust, [Windows.UIElement]::OpacityProperty, $look.Dust),
+        @($Slot.Aura, [Windows.UIElement]::OpacityProperty, $look.Aura),
         @($script:heroInk.Glow, [Windows.Media.Brush]::OpacityProperty, $look.Glow)
     )
     foreach ($swell in $Slot.Swells) {
@@ -2337,7 +2415,7 @@ function Suspend-Hero {
         foreach ($slot in $script:heroSlots) {
             Stop-HeroClocks $slot
             foreach ($layerName in 'Dust', 'Back', 'Front', 'Near', 'Glitch') { $slot[$layerName].Children.Clear() }
-            foreach ($prop in [Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty) { $slot.Scale.BeginAnimation($prop, $null) }
+            Stop-HeroDrift $slot
         }
     } catch { }
 }
