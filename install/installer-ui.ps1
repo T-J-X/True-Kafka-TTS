@@ -1,11 +1,10 @@
 <#
 .SYNOPSIS
-  True Kafka TTS by TJX - Graphical Installer (Windows 11 Full-Bleed 2027 Glassy Anime WPF).
-  Matches helper-ui.ps1, download-ui.ps1, and tutorial.html with a full 16:9 uncropped
-  Kafka backdrop, animated glowing Electric Blue & Neon Purple orbital rings, signature
-  bottom-right frosted-glass BY TJX lockup with multi-slice VHS chromatic glitching,
-  auto-detected WoW & Spoken Players Addon guidance, liquid-glass capsule buttons, and
-  live 7-step background install streaming.
+  True Kafka TTS by TJX - Graphical Installer (Windows 11 Dark Glass WPF).
+  Shares the Kafka Glass kit with helper-ui.ps1 and download-ui.ps1: full-bleed 16:9
+  Kafka artwork, animated orbital rings, frosted glass setup cards, live multi-source
+  install console (install, server, qwen, bridge and tray logs with in-place CR progress),
+  confirm-on-close protection, and clear done/failed states.
 #>
 [CmdletBinding()]
 param(
@@ -16,6 +15,23 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+function Write-FatalInstallerError([string]$Message) {
+    try {
+        $dir = Join-Path $env:LOCALAPPDATA 'KafkaTTS'
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        [IO.File]::WriteAllText((Join-Path $dir 'installer-error.log'), $Message)
+    } catch { }
+    if (-not $env:KAFKA_UI_SHOT) {
+        try {
+            Add-Type -AssemblyName PresentationFramework -ErrorAction SilentlyContinue
+            [Windows.MessageBox]::Show("True Kafka TTS installer could not start:`n`n$Message", 'True Kafka TTS by TJX', [Windows.MessageBoxButton]::OK, [Windows.MessageBoxImage]::Error) | Out-Null
+        } catch { }
+    }
+}
+
+try {
+
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 if (-not $PreviewOnly) {
@@ -60,7 +76,7 @@ $savedPlayer = Get-RegValue 'HKCU:\SOFTWARE\KafkaTTS' 'PlayerName'
 if (-not $savedPlayer) { $savedPlayer = Get-RegValue $SettingsKey 'PlayerName' }
 if ($savedPlayer -and -not $PSBoundParameters.ContainsKey('PlayerName')) { $PlayerName = "$savedPlayer" }
 $modeText = if ($existingInstall) { 'UPGRADE READY' } else { 'FRESH INSTALL' }
-$sourceText = if ($hasOfflineKit) { 'Offline Kit Ready' } else { 'Auto-Download Mode' }
+$sourceText = if ($hasOfflineKit) { 'All-in-one kit' } else { 'Online setup' }
 
 function Find-WowAddonStatus {
     $wowRoots = New-Object System.Collections.Generic.List[string]
@@ -95,7 +111,7 @@ function Find-WowAddonStatus {
         }
     }
     if ($addFl.Count -gt 0) {
-        return "Spoken Players addon already installed ($($addFl -join ', ')) - right next to WoW! Re-run this installer after any Voicepack update."
+        return "Spoken Players addon already installed ($($addFl -join ', ')) - right next to WoW. Re-run this installer after any Voicepack update."
     } elseif ($wowFl.Count -gt 0) {
         return "WoW ($($wowFl -join ', ')) detected - install Spoken Players from CurseForge (Voicepack first if used), then restart WoW."
     }
@@ -106,7 +122,7 @@ $wowAddonHint = Find-WowAddonStatus
 $xamlRaw = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="True Kafka TTS by TJX // Installer"
+        Title="True Kafka TTS by TJX - Installer"
         Width="1224" Height="700"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
@@ -224,7 +240,7 @@ $xamlRaw = @'
     </Style>
 
     <!-- Buttons. Every one has the same states: hover and press are a veil of the button's own text colour
-         (so they work on dark and light glass), press also sinks 3%, disabled fades, Tab shows the ring.
+         (matching the dark glass kit), press also sinks 3%, disabled fades, Tab shows the ring.
          KBtnPrimary: the one main action of a screen. KBtnGlass: other actions. KBtnGhost: quiet actions
          in a row or a card corner. KBtnChip: small presets. KBtnIcon / KBtnIconClose: round icon buttons. -->
     <Style x:Key="KBtnPrimary" TargetType="Button">
@@ -729,7 +745,7 @@ $xamlRaw = @'
     <!-- KIT:END -->
   </Window.Resources>
 
-  <!-- Outer Full-Bleed 16:9 Cinematic Storm Glass Shell (1200x676 inner matches kafka_hero.png 1:1) -->
+  <!-- Outer Full-Bleed 16:9 Dark Glass Shell -->
   <Border CornerRadius="20" Background="#0C111D" BorderBrush="#483EE6FF" BorderThickness="1.1" Margin="12">
     <Border.Effect>
       <DropShadowEffect Color="#000000" BlurRadius="28" ShadowDepth="6" Direction="270" Opacity="0.78"/>
@@ -749,9 +765,9 @@ $xamlRaw = @'
         <Rectangle IsHitTestVisible="False">
           <Rectangle.Fill>
             <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
-              <GradientStop Color="#C20A1022" Offset="0.00"/>
-              <GradientStop Color="#AA0E162E" Offset="0.46"/>
-              <GradientStop Color="#54121B36" Offset="0.56"/>
+              <GradientStop Color="#C40A1022" Offset="0.00"/>
+              <GradientStop Color="#AC0E162E" Offset="0.46"/>
+              <GradientStop Color="#58121B36" Offset="0.56"/>
               <GradientStop Color="#000C111D" Offset="0.65"/>
               <GradientStop Color="#000C111D" Offset="1.00"/>
             </LinearGradientBrush>
@@ -787,7 +803,7 @@ $xamlRaw = @'
           </Ellipse>
         </Canvas>
 
-        <!-- Sweeping storm-light beam -->
+        <!-- Subtle sweeping light beam -->
         <Rectangle Height="14" VerticalAlignment="Top" IsHitTestVisible="False" Opacity="0.11">
           <Rectangle.Fill>
             <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
@@ -800,15 +816,10 @@ $xamlRaw = @'
           <Rectangle.RenderTransform><TranslateTransform x:Name="VhsTrackY" Y="-24"/></Rectangle.RenderTransform>
         </Rectangle>
 
-        <!-- MINIMAL 2027 LIQUID-GLASS TOP BAR (Zero VCR/PLAY clutter!) -->
+        <!-- LAYER 2: TOP BAR (plain KTextLabel caption left, window buttons right, matching Voice Studio) -->
         <Border x:Name="DragBar" VerticalAlignment="Top" Height="44" Background="Transparent" Padding="24,10,16,0">
           <Grid>
-            <Border HorizontalAlignment="Left" VerticalAlignment="Center" Background="#5210182E" BorderBrush="#34FFFFFF" BorderThickness="1" CornerRadius="12" Padding="11,4">
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Ellipse Width="6" Height="6" Fill="#A855F7" Margin="0,0,8,0"/>
-                <TextBlock Text="INSTALLER  &#x00B7;  SPOKEN PLAYERS SAPI-5" Foreground="#D4E2FA" FontSize="10" FontWeight="Bold"/>
-              </StackPanel>
-            </Border>
+            <TextBlock Text="INSTALLER" Style="{StaticResource KTextLabel}" VerticalAlignment="Center"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
               <Button x:Name="MinBtn" Style="{StaticResource KBtnIcon}" ToolTip="Minimize" Margin="0,0,6,0">
                 <Path Width="10" Height="2" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M0,0 H10 V1.5 H0 Z"/>
@@ -820,7 +831,7 @@ $xamlRaw = @'
           </Grid>
         </Border>
 
-        <!-- LEFT FROSTED GLASS INSTALLER STUDIO (648px wide, leaving Kafka 100% open on right) -->
+        <!-- LAYER 3: LEFT FROSTED GLASS COLUMN (648px wide, matching Voice Studio) -->
         <Grid HorizontalAlignment="Left" Width="648" Margin="24,44,0,16">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -828,7 +839,7 @@ $xamlRaw = @'
             <RowDefinition Height="Auto"/>
           </Grid.RowDefinitions>
 
-          <!-- HEADER: GLOWING BLUE-PURPLE AVATAR RINGS + TITLE -->
+          <!-- HEADER: AVATAR RINGS + TITLE + HARDWARE SUMMARY -->
           <Grid Grid.Row="0" Margin="0,4,0,14">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto"/>
@@ -864,16 +875,15 @@ $xamlRaw = @'
             </Grid>
 
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-              <TextBlock x:Name="HeroTitle" Text="TRUE KAFKA TTS" Foreground="#F8FAFC"
-                         FontFamily="{StaticResource DisplayFont}" FontSize="26" FontWeight="Black">
+              <TextBlock x:Name="HeroTitle" Text="TRUE KAFKA TTS" Style="{StaticResource KTextTitle}">
                 <TextBlock.Effect><DropShadowEffect Color="#060912" BlurRadius="18" ShadowDepth="2" Direction="270" Opacity="0.95"/></TextBlock.Effect>
               </TextBlock>
-              <StackPanel Orientation="Horizontal" Margin="0,3,0,5">
-                <TextBlock x:Name="ModeBadge" Text="FRESH INSTALL" Foreground="#7CEBFF" FontFamily="{StaticResource DisplayFont}" FontSize="12" FontWeight="ExtraBold"/>
-                <TextBlock Text="  &#x00B7;  " Foreground="#607294" FontSize="12"/>
-                <TextBlock x:Name="GpuLabel" Text="Scanning GPU..." Foreground="#D8E4FA" FontSize="11" VerticalAlignment="Center"/>
+              <StackPanel Orientation="Horizontal" Margin="0,4,0,5">
+                <TextBlock x:Name="ModeBadge" Text="FRESH INSTALL" Foreground="{StaticResource KAccent}" FontFamily="{StaticResource DisplayFont}" FontSize="12" FontWeight="ExtraBold"/>
+                <TextBlock Text="  &#x00B7;  " Foreground="{StaticResource KInkFaint}" FontSize="12"/>
+                <TextBlock x:Name="GpuLabel" Text="Scanning GPU..." Foreground="{StaticResource KInk}" FontSize="11" VerticalAlignment="Center"/>
               </StackPanel>
-              <TextBlock x:Name="DiskLabel" Text="Checking disk..." Foreground="#8FA3C8" FontSize="10"/>
+              <TextBlock x:Name="DiskLabel" Text="Checking disk..." Style="{StaticResource KTextMeta}"/>
             </StackPanel>
           </Grid>
 
@@ -885,93 +895,46 @@ $xamlRaw = @'
               <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- Auto-detected WoW & Spoken Players Addon Tinted Liquid-Glass Strip -->
-            <Border Grid.Row="0" BorderThickness="1.1" CornerRadius="18" Margin="0,0,0,12" ClipToBounds="True">
-              <Border.BorderBrush>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                  <GradientStop Color="#72FFFFFF" Offset="0"/>
-                  <GradientStop Color="#3A3EE6FF" Offset="0.5"/>
-                  <GradientStop Color="#30A855F7" Offset="1"/>
-                </LinearGradientBrush>
-              </Border.BorderBrush>
-              <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                  <GradientStop Color="#8C182442" Offset="0"/>
-                  <GradientStop Color="#74101830" Offset="1"/>
-                </LinearGradientBrush>
-              </Border.Background>
-              <Grid>
-                <Rectangle IsHitTestVisible="False">
-                  <Rectangle.Fill>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0.6,1">
-                      <GradientStop Color="#22FFFFFF" Offset="0"/>
-                      <GradientStop Color="#00FFFFFF" Offset="0.6"/>
-                    </LinearGradientBrush>
-                  </Rectangle.Fill>
-                </Rectangle>
-                <StackPanel Margin="16,11">
-                  <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
-                    <TextBlock Text="WORLD OF WARCRAFT &amp; ADDON CHECK" Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontSize="11" FontWeight="ExtraBold"/>
-                    <TextBlock Text="  &#x00B7;  " Foreground="#607294" FontSize="11"/>
-                    <TextBlock x:Name="SourceLabel" Text="Offline Kit Ready" Foreground="#C084FC" FontSize="10" FontWeight="Bold" VerticalAlignment="Center"/>
-                  </StackPanel>
-                  <TextBlock x:Name="WowHintLabel" Text="Checking WoW..." Foreground="#E8F0FC" FontSize="11" LineHeight="15.5" TextWrapping="Wrap"/>
-                </StackPanel>
-              </Grid>
+            <!-- WoW & Spoken Players Addon Check (shared KCard surface) -->
+            <Border Grid.Row="0" Style="{StaticResource KCard}" Padding="18,12" Margin="0,0,0,12">
+              <StackPanel>
+                <Grid Margin="0,0,0,4">
+                  <TextBlock Text="WORLD OF WARCRAFT" Style="{StaticResource KTextLabel}" Foreground="{StaticResource KAccent}" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="SourceLabel" Text="All-in-one kit" Style="{StaticResource KTextLabel}" Foreground="{StaticResource KInkMuted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+                <TextBlock x:Name="WowHintLabel" Text="Checking World of Warcraft..." Style="{StaticResource KTextBody}" FontSize="11"/>
+              </StackPanel>
             </Border>
 
-            <!-- Tinted Liquid-Glass Configuration Card -->
-            <Border Grid.Row="1" BorderThickness="1.1" CornerRadius="20" Margin="0,0,0,14" ClipToBounds="True">
-              <Border.BorderBrush>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                  <GradientStop Color="#5EFFFFFF" Offset="0"/>
-                  <GradientStop Color="#283EE6FF" Offset="0.5"/>
-                  <GradientStop Color="#24A855F7" Offset="1"/>
-                </LinearGradientBrush>
-              </Border.BorderBrush>
-              <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0.5,1">
-                  <GradientStop Color="#88121B34" Offset="0"/>
-                  <GradientStop Color="#780C1225" Offset="1"/>
-                </LinearGradientBrush>
-              </Border.Background>
-              <Grid>
-                <Rectangle IsHitTestVisible="False">
-                  <Rectangle.Fill>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0.5,0.8">
-                      <GradientStop Color="#1AFFFFFF" Offset="0"/>
-                      <GradientStop Color="#00FFFFFF" Offset="0.5"/>
-                    </LinearGradientBrush>
-                  </Rectangle.Fill>
-                </Rectangle>
-                <StackPanel Margin="18,15">
-                  <TextBlock Text="YOUR NAME (HOW KAFKA GREETS YOU)" Foreground="#8FA3C8" FontSize="10" FontWeight="Bold" Margin="2,0,0,5"/>
-                  <TextBox x:Name="PlayerNameBox" Style="{StaticResource KInput}" Text="Louie" Margin="0,0,0,4"/>
-                  <TextBlock Text="Used in voice tests &amp; greetings (e.g. Louis is automatically spoken as Louie; editable anytime)." Foreground="#6F82A8" FontSize="10" Margin="2,0,0,13"/>
+            <!-- Configuration Card (shared KCard surface + KCheck + KWellCard) -->
+            <Border Grid.Row="1" Style="{StaticResource KCard}" Padding="18,15" Margin="0,0,0,14">
+              <StackPanel>
+                <TextBlock Text="YOUR NAME (HOW KAFKA GREETS YOU)" Style="{StaticResource KTextLabel}" Margin="2,0,0,5"/>
+                <TextBox x:Name="PlayerNameBox" Style="{StaticResource KInput}" Text="Louie" Margin="0,0,0,4"/>
+                <TextBlock Text="Used in voice tests and greetings (e.g. Louis is spoken as Louie; editable anytime)." Style="{StaticResource KTextMeta}" FontSize="10" Margin="2,0,0,12"/>
 
-                  <TextBlock Text="INSTALL FOLDER" Foreground="#8FA3C8" FontSize="10" FontWeight="Bold" Margin="2,0,0,5"/>
-                  <Grid Margin="0,0,0,14">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="*"/>
-                      <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBox x:Name="InstallDirBox" Grid.Column="0" Style="{StaticResource KInput}" Margin="0,0,8,0"/>
-                    <Button x:Name="BrowseDirBtn" Grid.Column="1" Content="BROWSE..." Style="{StaticResource KBtnGlass}"/>
-                  </Grid>
+                <TextBlock Text="INSTALL FOLDER" Style="{StaticResource KTextLabel}" Margin="2,0,0,5"/>
+                <Grid Margin="0,0,0,14">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBox x:Name="InstallDirBox" Grid.Column="0" Style="{StaticResource KInput}" Margin="0,0,8,0"/>
+                  <Button x:Name="BrowseDirBtn" Grid.Column="1" Content="BROWSE..." Style="{StaticResource KBtnGlass}"/>
+                </Grid>
 
-                  <CheckBox x:Name="ChkTasks" IsChecked="True" Foreground="#F2F6FC" FontSize="12" Margin="2,0,0,12">
-                    <TextBlock Text="Start Kafka voice server &amp; glowing tray icon automatically when Windows boots (recommended)" TextWrapping="Wrap"/>
-                  </CheckBox>
+                <CheckBox x:Name="ChkTasks" Style="{StaticResource KCheck}" IsChecked="True" Margin="2,0,0,12">
+                  <TextBlock Text="Start Kafka voice server and glowing tray icon when Windows boots (recommended)" TextWrapping="Wrap"/>
+                </CheckBox>
 
-                  <Border Background="#700B1120" BorderBrush="#22FFFFFF" BorderThickness="1" CornerRadius="12" Padding="13,10">
-                    <TextBlock Foreground="#CBD5E7" FontSize="10" LineHeight="15.5" TextWrapping="Wrap"
-                               Text="Includes Qwen3-TTS 1.7B GPU voice + instant Kafka Piper CPU fallback + per-PC signed 64-bit Rust SAPI 5 bridge ('Spoken Players Kafka') + live Voice Studio chatbox."/>
-                  </Border>
-                </StackPanel>
-              </Grid>
+                <Border Style="{StaticResource KWellCard}" Padding="13,10">
+                  <TextBlock Style="{StaticResource KTextMeta}" TextWrapping="Wrap" LineHeight="16"
+                             Text="Includes Qwen3-TTS 1.7B GPU voice, instant Kafka Piper CPU fallback, per-PC signed 64-bit Rust SAPI 5 bridge ('Spoken Players Kafka') and Voice Studio."/>
+                </Border>
+              </StackPanel>
             </Border>
 
-            <!-- Action Capsule Row -->
+            <!-- Action Row -->
             <Grid Grid.Row="2">
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
                 <Button x:Name="InstallBtn" Style="{StaticResource KBtnPrimary}" Margin="0,0,9,0">
@@ -983,11 +946,11 @@ $xamlRaw = @'
                 <Button x:Name="GuidePreviewBtn" Content="SETUP GUIDE" Style="{StaticResource KBtnGlass}" Margin="0,0,8,0"/>
                 <Button x:Name="HelperPreviewBtn" Content="VOICE STUDIO" Style="{StaticResource KBtnGlass}"/>
               </StackPanel>
-              <Button x:Name="CancelBtn" Content="CANCEL" Style="{StaticResource KBtnGhost}" Foreground="{StaticResource KWarn}" HorizontalAlignment="Right"/>
+              <Button x:Name="CancelBtn" Content="Cancel" Style="{StaticResource KBtnGhost}" Foreground="{StaticResource KInkMuted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
             </Grid>
           </Grid>
 
-          <!-- ==================== PANEL B: LIVE 7-STEP PROGRESS ==================== -->
+          <!-- ==================== PANEL B: LIVE 7-STEP INSTALL CONSOLE ==================== -->
           <Grid x:Name="ProgressPanel" Grid.Row="1" Visibility="Collapsed">
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto"/>
@@ -996,58 +959,166 @@ $xamlRaw = @'
               <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <Border Grid.Row="0" Background="#A211192E" BorderBrush="#3E58A6FF" BorderThickness="1" CornerRadius="16" Padding="16,12" Margin="0,0,0,10">
+            <!-- Progress Header Card (KCard + silk thread + diamond needle node) -->
+            <Border Grid.Row="0" Style="{StaticResource KCard}" Padding="18,13" Margin="0,0,0,10">
               <StackPanel>
                 <Grid>
-                  <TextBlock x:Name="StepTitle" Text="INITIALIZING TRUE KAFKA TTS..." Foreground="#F8FAFC"
-                             FontFamily="{StaticResource DisplayFont}" FontSize="15" FontWeight="ExtraBold"/>
-                  <TextBlock x:Name="StepPct" Text="0%" Foreground="#7CEBFF" FontFamily="{StaticResource DisplayFont}" FontSize="15" FontWeight="ExtraBold" HorizontalAlignment="Right"/>
+                  <TextBlock x:Name="StepTitle" Text="STEP 01 OF 07  &#x00B7;  PRE-FLIGHT CHECK" Style="{StaticResource KTextHeading}"
+                             VerticalAlignment="Center" Margin="0,0,130,0" TextTrimming="CharacterEllipsis"/>
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <TextBlock x:Name="StatusTag" Text="INSTALLING" Style="{StaticResource KTextLabel}" Foreground="{StaticResource KBrand}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBlock x:Name="StepPct" Text="0%" Foreground="{StaticResource KAccent}" FontFamily="{StaticResource DisplayFont}" FontSize="15" FontWeight="ExtraBold" VerticalAlignment="Center"/>
+                  </StackPanel>
                 </Grid>
-                <Border x:Name="ProgTrack" Height="10" Background="#90080D18" CornerRadius="5" Margin="0,9,0,6" ClipToBounds="True">
-                  <Border x:Name="ProgressFill" HorizontalAlignment="Left" Width="20" CornerRadius="5">
+
+                <!-- Silk thread progress track with glowing diamond needle node -->
+                <Grid x:Name="ProgTrack" Height="16" Margin="0,8,0,6">
+                  <Border Height="2" Background="#2EFFFFFF" CornerRadius="1" VerticalAlignment="Center"/>
+                  <Border x:Name="ProgressFill" Height="3" HorizontalAlignment="Left" Width="12" CornerRadius="1.5" VerticalAlignment="Center">
                     <Border.Background>
                       <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                        <GradientStop Color="#E03B9D" Offset="0"/>
-                        <GradientStop Color="#9A3CF5" Offset="0.5"/>
-                        <GradientStop Color="#3EE6FF" Offset="1"/>
+                        <GradientStop Color="#DB2F8C" Offset="0"/>
+                        <GradientStop Color="#8B3FE8" Offset="0.55"/>
+                        <GradientStop Color="#5EE1FF" Offset="1"/>
                       </LinearGradientBrush>
                     </Border.Background>
                   </Border>
-                </Border>
-                <TextBlock x:Name="StepSub" Text="Hands-free setup running... keep this window open." Foreground="#96AAD0" FontSize="10"/>
+                  <Border x:Name="ProgressNode" Width="9" Height="9" CornerRadius="1.5" Background="#FFFFFF"
+                          HorizontalAlignment="Left" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                    <Border.Effect>
+                      <DropShadowEffect x:Name="ProgressNodeGlow" Color="#5EE1FF" BlurRadius="12" ShadowDepth="0" Opacity="0.95"/>
+                    </Border.Effect>
+                    <Border.RenderTransform>
+                      <TransformGroup>
+                        <RotateTransform Angle="45"/>
+                        <TranslateTransform x:Name="ProgressNodeTx" X="8" Y="0"/>
+                      </TransformGroup>
+                    </Border.RenderTransform>
+                  </Border>
+                </Grid>
+
+                <TextBlock x:Name="StepSub" Text="Hands-free setup running - keep this window open." Style="{StaticResource KTextMeta}" TextWrapping="Wrap"/>
               </StackPanel>
             </Border>
 
-            <UniformGrid Grid.Row="1" Columns="7" Margin="0,0,0,10">
-              <Border x:Name="Chip1" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="0,0,3,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="01 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip1T" Text="CHECK" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip2" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="02 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip2T" Text="SIGN" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip3" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="03 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip3T" Text="PYTHON" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip4" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="04 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip4T" Text="SERVER" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip5" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="05 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip5T" Text="SAPI-5" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip6" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="06 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip6T" Text="TRAY" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip7" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="5,5" Margin="3,0,0,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="07 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="10"/><TextBlock x:Name="Chip7T" Text="TEST" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
+            <!-- 7-Step Rail (top rule per step: muted = to do, magenta = current, green + tick = done) -->
+            <UniformGrid Grid.Row="1" Columns="7" Margin="2,2,2,10">
+              <StackPanel Margin="0,0,6,0">
+                <Border x:Name="StepRule1" Height="2" CornerRadius="1" Background="#2EFFFFFF" Margin="0,0,0,5"/>
+                <StackPanel Orientation="Horizontal">
+                  <Path x:Name="StepTick1" Width="8" Height="8" Data="M1,4.5 L3.5,7 L7.5,1.5" Stroke="#4FD8A0" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="StepNum1" Text="01" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F" Margin="0,0,4,0"/>
+                  <TextBlock x:Name="StepName1" Text="CHECK" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Margin="0,0,6,0">
+                <Border x:Name="StepRule2" Height="2" CornerRadius="1" Background="#2EFFFFFF" Margin="0,0,0,5"/>
+                <StackPanel Orientation="Horizontal">
+                  <Path x:Name="StepTick2" Width="8" Height="8" Data="M1,4.5 L3.5,7 L7.5,1.5" Stroke="#4FD8A0" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="StepNum2" Text="02" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F" Margin="0,0,4,0"/>
+                  <TextBlock x:Name="StepName2" Text="SIGN" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Margin="0,0,6,0">
+                <Border x:Name="StepRule3" Height="2" CornerRadius="1" Background="#2EFFFFFF" Margin="0,0,0,5"/>
+                <StackPanel Orientation="Horizontal">
+                  <Path x:Name="StepTick3" Width="8" Height="8" Data="M1,4.5 L3.5,7 L7.5,1.5" Stroke="#4FD8A0" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="StepNum3" Text="03" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F" Margin="0,0,4,0"/>
+                  <TextBlock x:Name="StepName3" Text="PYTHON" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Margin="0,0,6,0">
+                <Border x:Name="StepRule4" Height="2" CornerRadius="1" Background="#2EFFFFFF" Margin="0,0,0,5"/>
+                <StackPanel Orientation="Horizontal">
+                  <Path x:Name="StepTick4" Width="8" Height="8" Data="M1,4.5 L3.5,7 L7.5,1.5" Stroke="#4FD8A0" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="StepNum4" Text="04" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F" Margin="0,0,4,0"/>
+                  <TextBlock x:Name="StepName4" Text="SERVER" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Margin="0,0,6,0">
+                <Border x:Name="StepRule5" Height="2" CornerRadius="1" Background="#2EFFFFFF" Margin="0,0,0,5"/>
+                <StackPanel Orientation="Horizontal">
+                  <Path x:Name="StepTick5" Width="8" Height="8" Data="M1,4.5 L3.5,7 L7.5,1.5" Stroke="#4FD8A0" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="StepNum5" Text="05" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F" Margin="0,0,4,0"/>
+                  <TextBlock x:Name="StepName5" Text="SAPI-5" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Margin="0,0,6,0">
+                <Border x:Name="StepRule6" Height="2" CornerRadius="1" Background="#2EFFFFFF" Margin="0,0,0,5"/>
+                <StackPanel Orientation="Horizontal">
+                  <Path x:Name="StepTick6" Width="8" Height="8" Data="M1,4.5 L3.5,7 L7.5,1.5" Stroke="#4FD8A0" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="StepNum6" Text="06" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F" Margin="0,0,4,0"/>
+                  <TextBlock x:Name="StepName6" Text="TRAY" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel>
+                <Border x:Name="StepRule7" Height="2" CornerRadius="1" Background="#2EFFFFFF" Margin="0,0,0,5"/>
+                <StackPanel Orientation="Horizontal">
+                  <Path x:Name="StepTick7" Width="8" Height="8" Data="M1,4.5 L3.5,7 L7.5,1.5" Stroke="#4FD8A0" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="StepNum7" Text="07" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F" Margin="0,0,4,0"/>
+                  <TextBlock x:Name="StepName7" Text="TEST" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F"/>
+                </StackPanel>
+              </StackPanel>
             </UniformGrid>
 
-            <Border Grid.Row="2" Background="#A6090E1B" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="16" Padding="10">
-              <TextBox x:Name="LogBox" Background="Transparent" Foreground="#DCE6F8" BorderThickness="0"
-                       IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontSize="11"/>
+            <!-- Live Multi-Source Install Console Card -->
+            <Border Grid.Row="2" Style="{StaticResource KCard}" Padding="14,10">
+              <Grid>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0" Margin="2,0,0,8">
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="INSTALL CONSOLE" Style="{StaticResource KTextLabel}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBlock x:Name="LogMetaLabel" Text="install, server, qwen, bridge and tray logs" Style="{StaticResource KTextMeta}" FontSize="10" VerticalAlignment="Center"/>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="CopyLogBtn" Content="Copy" Style="{StaticResource KBtnGhost}" Margin="0,0,2,0" ToolTip="Copy install console log to clipboard"/>
+                    <Button x:Name="OpenLogBtn" Content="Open log" Style="{StaticResource KBtnGhost}" ToolTip="Open install-live.log"/>
+                  </StackPanel>
+                </Grid>
+                <Border Grid.Row="1" Style="{StaticResource KWellCard}" Padding="10,8">
+                  <TextBox x:Name="LogBox" Background="Transparent" Foreground="{StaticResource KInk}" BorderThickness="0"
+                           IsReadOnly="True" IsReadOnlyCaretVisible="False" TextWrapping="Wrap"
+                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                           FontFamily="{StaticResource MonoFont}" FontSize="11"/>
+                </Border>
+              </Grid>
             </Border>
 
-            <Grid x:Name="DoneDock" Grid.Row="3" Margin="0,12,0,0" Visibility="Collapsed">
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                <Button x:Name="DoneHelperBtn" Content="OPEN VOICE STUDIO" Style="{StaticResource KBtnPrimary}" Margin="0,0,8,0"/>
-                <Button x:Name="DoneGuideBtn" Content="SETUP GUIDE" Style="{StaticResource KBtnGlass}" Margin="0,0,8,0"/>
-                <Button x:Name="DoneTestBtn" Content="TEST VOICE" Style="{StaticResource KBtnGlass}" Margin="0,0,8,0"/>
-                <Button x:Name="DoneSimBtn" Content="SIMULATE WOW" Style="{StaticResource KBtnGlass}"/>
-              </StackPanel>
-              <Button x:Name="DoneCloseBtn" Content="FINISH" Style="{StaticResource KBtnGlass}" HorizontalAlignment="Right"/>
+            <!-- Bottom Dock: Running / Done / Failed -->
+            <Grid Grid.Row="3" Margin="0,12,0,0">
+              <Grid x:Name="RunningDock" Visibility="Visible">
+                <TextBlock Text="Streaming live output. Do not close this window until setup finishes." Style="{StaticResource KTextMeta}" VerticalAlignment="Center"/>
+                <Button x:Name="AbortInstallBtn" Content="Cancel" Style="{StaticResource KBtnGhost}" Foreground="{StaticResource KInkMuted}" HorizontalAlignment="Right"/>
+              </Grid>
+
+              <Grid x:Name="DoneDock" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                  <Button x:Name="DoneHelperBtn" Content="OPEN VOICE STUDIO" Style="{StaticResource KBtnPrimary}" Margin="0,0,8,0"/>
+                  <Button x:Name="DoneGuideBtn" Content="SETUP GUIDE" Style="{StaticResource KBtnGlass}" Margin="0,0,8,0"/>
+                  <Button x:Name="DoneTestBtn" Content="TEST VOICE" Style="{StaticResource KBtnGlass}" Margin="0,0,8,0"/>
+                  <Button x:Name="DoneSimBtn" Content="SIMULATE WOW" Style="{StaticResource KBtnGlass}"/>
+                </StackPanel>
+                <Button x:Name="DoneCloseBtn" Content="FINISH" Style="{StaticResource KBtnGlass}" HorizontalAlignment="Right"/>
+              </Grid>
+
+              <Grid x:Name="FailedDock" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                  <Button x:Name="RetryInstallBtn" Content="TRY AGAIN" Style="{StaticResource KBtnPrimary}" Margin="0,0,8,0"/>
+                  <Button x:Name="FailCopyLogBtn" Content="COPY LOG" Style="{StaticResource KBtnGlass}" Margin="0,0,8,0"/>
+                  <Button x:Name="FailOpenLogsBtn" Content="OPEN LOGS FOLDER" Style="{StaticResource KBtnGlass}"/>
+                </StackPanel>
+                <Button x:Name="FailCloseBtn" Content="Close" Style="{StaticResource KBtnGhost}" Foreground="{StaticResource KInkMuted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+              </Grid>
             </Grid>
           </Grid>
 
           <!-- FOOTER TELEMETRY -->
           <Grid Grid.Row="2" Margin="4,10,4,0">
-            <TextBlock Text="QWEN3-TTS 1.7B GPU  &#x00B7;  PIPER CPU BACKUP  &#x00B7;  SIGNED RUST SAPI-5" Foreground="#7387AD" FontSize="10"/>
-            <TextBlock x:Name="FooterGh" Text="github.com/T-J-X/True-Kafka-TTS" Foreground="#3EE6FF" FontSize="10" HorizontalAlignment="Right" Cursor="Hand"/>
+            <TextBlock Text="QWEN3-TTS 1.7B GPU  &#x00B7;  PIPER CPU BACKUP  &#x00B7;  SIGNED RUST SAPI-5" Foreground="{StaticResource KInkFaint}" FontSize="10"/>
+            <TextBlock x:Name="FooterGh" Text="github.com/T-J-X/True-Kafka-TTS" Foreground="{StaticResource KAccent}" FontSize="10" HorizontalAlignment="Right" Cursor="Hand"/>
           </Grid>
         </Grid>
 
@@ -1148,7 +1219,9 @@ $dot = [char]0x00B7
 (Find-El 'MinBtn').Add_Click({ $window.WindowState = 'Minimized' })
 (Find-El 'CloseBtn').Add_Click({ $window.Close() })
 (Find-El 'CancelBtn').Add_Click({ $window.Close() })
+(Find-El 'AbortInstallBtn').Add_Click({ $window.Close() })
 (Find-El 'DoneCloseBtn').Add_Click({ $window.Close() })
+(Find-El 'FailCloseBtn').Add_Click({ $window.Close() })
 (Find-El 'TjxBadge').Add_MouseLeftButtonUp({ Start-Process $ProjectGitHub })
 (Find-El 'FooterGh').Add_MouseLeftButtonUp({ Start-Process $ProjectGitHub })
 
@@ -1195,8 +1268,7 @@ function Update-DirTelemetry([string]$dirPath) {
     } else { Start-Process (Join-Path $PSScriptRoot 'tutorial.html') }
 })
 
-# ---- Live Motion Timer (sweeping storm beam, clock, multi-slice VHS glitch on BY TJX logo) ----
-$startUtc = Get-Date
+# ---- Live Motion Timer (sweeping beam + multi-slice glitch on BY TJX logo) ----
 $script:tickCount = 0
 $script:trackY = -24.0
 $logoCyanEl = Find-El 'LogoCyan'
@@ -1234,75 +1306,336 @@ $timer.Add_Tick({
 })
 $timer.Start()
 
-# ---- Background install runner (streams stdout/stderr via shared log file; thread-safe in PS 5.1) ----
+# ---- Background install runner + multi-source live console (thread-safe in PS 5.1) ----
 $script:proc = $null
 $script:logFile = $null
 $script:logOffset = [int64]0
-$script:logTail = ''
+$script:logPendingCr = $false
+$script:curInstallLine = ''
+$script:crLineActive = $false
+$script:logLines = New-Object System.Collections.Generic.List[string]
+$script:maxLogLines = 2200
+$script:logDirty = $false
+$script:sideLogs = @()
 $script:currentStep = 0
 $script:finalDir = $InstallDir
 $script:finalVoice = $VoiceName
+$script:installStarted = $false
 $script:installSucceeded = $false
-$script:ansiRx = [regex]'(\x1B\[[0-9;]*[A-Za-z])'
+$script:ansiRx = [regex]'(\x1B\[[0-9;?]*[A-Za-z])'
 $bc = New-Object Windows.Media.BrushConverter
 function Brush([string]$h) { return $bc.ConvertFromString($h) }
 
-function Read-InstallLog {
-    if (-not $script:logFile -or -not (Test-Path -LiteralPath $script:logFile)) { return }
-    $fs = $null
-    try {
-        $fs = New-Object IO.FileStream($script:logFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
-        if ($fs.Length -le $script:logOffset) { return }
-        [void]$fs.Seek($script:logOffset, [IO.SeekOrigin]::Begin)
-        $len = [int]($fs.Length - $script:logOffset)
-        $buf = New-Object byte[] $len
-        $got = $fs.Read($buf, 0, $len)
-        $script:logOffset += $got
-        if ($got -le 0) { return }
-        $chunk = $script:logTail + [Text.Encoding]::UTF8.GetString($buf, 0, $got)
-        $parts = $chunk -split "`r?`n"
-        if ($chunk -match "`n$") {
-            $script:logTail = ''
-        } else {
-            $script:logTail = $parts[$parts.Length - 1]
-            if ($parts.Length -gt 1) { $parts = $parts[0..($parts.Length - 2)] } else { $parts = @() }
-        }
-        $box = Find-El 'LogBox'
-        $added = $false
-        foreach ($line in $parts) {
-            $clean = $script:ansiRx.Replace($line, '')
-            if ($clean -match '(?:STEP|PLAY)\s+0?(\d)/0?7') {
-                $n = [int]$Matches[1]
-                $names = @('', 'PRE-FLIGHT CHECK', 'RUST BRIDGE & SIGNING', 'PYTHON & PYTORCH', 'LOGON SERVER TASK', '64-BIT SAPI VOICE', 'WOW VERIFY & TRAY', 'LIVE VOICE TEST')
-                Set-StepUi $n $names[$n]
+function Set-ProgressBar([double]$pct, [string]$mode = 'running') {
+    $clamped = [Math]::Max(0.0, [Math]::Min(100.0, $pct))
+    $trackW = (Find-El 'ProgTrack').ActualWidth
+    if ($trackW -lt 100) { $trackW = 612.0 }
+    $fillW = [Math]::Max(10.0, ($trackW * $clamped / 100.0))
+    $fillEl = Find-El 'ProgressFill'
+    $fillEl.Width = $fillW
+    $nodeX = [Math]::Max(0.0, [Math]::Min($trackW - 9.0, $fillW - 5.0))
+    (Find-El 'ProgressNodeTx').X = $nodeX
+
+    $glow = Find-El 'ProgressNodeGlow'
+    $nodeEl = Find-El 'ProgressNode'
+    if ($mode -eq 'done') {
+        $fillEl.Background = Brush '#4FD8A0'
+        $nodeEl.Background = Brush '#4FD8A0'
+        $glow.Color = [Windows.Media.ColorConverter]::ConvertFromString('#4FD8A0')
+    } elseif ($mode -eq 'failed') {
+        $fillEl.Background = Brush '#FF6B81'
+        $nodeEl.Background = Brush '#FF6B81'
+        $glow.Color = [Windows.Media.ColorConverter]::ConvertFromString('#FF6B81')
+    } else {
+        $lg = New-Object Windows.Media.LinearGradientBrush
+        $lg.StartPoint = New-Object Windows.Point(0, 0)
+        $lg.EndPoint   = New-Object Windows.Point(1, 0)
+        $lg.GradientStops.Add((New-Object Windows.Media.GradientStop([Windows.Media.ColorConverter]::ConvertFromString('#DB2F8C'), 0.0)))
+        $lg.GradientStops.Add((New-Object Windows.Media.GradientStop([Windows.Media.ColorConverter]::ConvertFromString('#8B3FE8'), 0.55)))
+        $lg.GradientStops.Add((New-Object Windows.Media.GradientStop([Windows.Media.ColorConverter]::ConvertFromString('#5EE1FF'), 1.0)))
+        $fillEl.Background = $lg
+        $nodeEl.Background = Brush '#FFFFFF'
+        $glow.Color = [Windows.Media.ColorConverter]::ConvertFromString('#5EE1FF')
+    }
+    (Find-El 'StepPct').Text = "$([int][Math]::Round($clamped))%"
+}
+
+function Set-StepRail([int]$step, [string]$state = 'running') {
+    for ($i = 1; $i -le 7; $i++) {
+        $rule = Find-El "StepRule$i"
+        $tick = Find-El "StepTick$i"
+        $num  = Find-El "StepNum$i"
+        $name = Find-El "StepName$i"
+        if ($state -eq 'done' -or $i -lt $step) {
+            $rule.Background = Brush '#4FD8A0'
+            $tick.Visibility = 'Visible'
+            $num.Visibility  = 'Collapsed'
+            $name.Foreground = Brush '#D5DCEB'
+        } elseif ($i -eq $step) {
+            $tick.Visibility = 'Collapsed'
+            $num.Visibility  = 'Visible'
+            if ($state -eq 'failed') {
+                $rule.Background = Brush '#FF6B81'
+                $num.Foreground  = Brush '#FF6B81'
+                $name.Foreground = Brush '#FF6B81'
+            } else {
+                $rule.Background = Brush '#EC5AA8'
+                $num.Foreground  = Brush '#EC5AA8'
+                $name.Foreground = Brush '#F5F7FC'
             }
-            $box.AppendText($clean + "`r`n")
-            $added = $true
+        } else {
+            $rule.Background = Brush '#2EFFFFFF'
+            $tick.Visibility = 'Collapsed'
+            $num.Visibility  = 'Visible'
+            $num.Foreground  = Brush '#64718F'
+            $name.Foreground = Brush '#64718F'
         }
-        if ($added) { $box.ScrollToEnd() }
-    } catch { } finally {
-        if ($fs) { $fs.Dispose() }
     }
 }
 
-function Set-StepUi([int]$step, [string]$title) {
+function Set-StepUi([int]$step, [string]$title, [double]$pctOverride = -1) {
     $script:currentStep = $step
-    $pct = [Math]::Min(100, [int][Math]::Round($step * 100.0 / 7.0))
-    (Find-El 'StepTitle').Text = "STEP 0$step / 07  //  $title"
-    (Find-El 'StepPct').Text = "$pct%"
-    $trackW = (Find-El 'ProgTrack').ActualWidth
-    if ($trackW -lt 100) { $trackW = 612.0 }
-    (Find-El 'ProgressFill').Width = [Math]::Max(20, [int]($trackW * $pct / 100.0))
-    for ($i = 1; $i -le 7; $i++) {
-        $chip = Find-El "Chip$i"
-        $txt  = Find-El "Chip${i}T"
-        if ($i -lt $step) {
-            $chip.Background = Brush '#2C3EE6FF'; $chip.BorderBrush = Brush '#883EE6FF'; $txt.Foreground = Brush '#7CEBFF'
-        } elseif ($i -eq $step) {
-            $chip.Background = Brush '#4A9A3CF5'; $chip.BorderBrush = Brush '#3EE6FF'; $txt.Foreground = Brush '#FFFFFF'
+    $pct = if ($pctOverride -ge 0) { $pctOverride } else { [Math]::Min(96, [int][Math]::Round($step * 100.0 / 7.0)) }
+    (Find-El 'StepTitle').Text = "STEP 0$step OF 07  $dot  $title"
+    (Find-El 'StepTitle').Foreground = Brush '#F5F7FC'
+    (Find-El 'StatusTag').Text = 'INSTALLING'
+    (Find-El 'StatusTag').Foreground = Brush '#EC5AA8'
+    (Find-El 'StepPct').Foreground = Brush '#5EE1FF'
+    Set-ProgressBar $pct 'running'
+    Set-StepRail $step 'running'
+}
+
+function Add-ConsoleLine([string]$line, [bool]$isTagged = $false) {
+    if ($isTagged -and $script:crLineActive -and $script:logLines.Count -gt 0) {
+        $idx = $script:logLines.Count - 1
+        $script:logLines.Insert($idx, $line)
+    } else {
+        if ($script:crLineActive -and $script:logLines.Count -gt 0) {
+            $script:logLines[$script:logLines.Count - 1] = $line
+            $script:crLineActive = $false
+        } else {
+            $script:logLines.Add($line)
+        }
+    }
+    if ($script:logLines.Count -gt $script:maxLogLines) {
+        $script:logLines.RemoveRange(0, $script:logLines.Count - $script:maxLogLines)
+    }
+    $script:logDirty = $true
+}
+
+function Update-CrLine([string]$line) {
+    if ($script:crLineActive -and $script:logLines.Count -gt 0) {
+        $script:logLines[$script:logLines.Count - 1] = $line
+    } else {
+        $script:logLines.Add($line)
+        $script:crLineActive = $true
+        if ($script:logLines.Count -gt $script:maxLogLines) {
+            $script:logLines.RemoveRange(0, $script:logLines.Count - $script:maxLogLines)
+        }
+    }
+    $script:logDirty = $true
+}
+
+function Flush-ConsoleBox {
+    if (-not $script:logDirty) { return }
+    $script:logDirty = $false
+    $box = Find-El 'LogBox'
+    $atBottom = ($box.ExtentHeight -le $box.ViewportHeight + 4) -or (($box.VerticalOffset + $box.ViewportHeight) -ge ($box.ExtentHeight - 28))
+    $box.Text = [string]::Join("`r`n", $script:logLines)
+    if ($atBottom) { $box.ScrollToEnd() }
+}
+
+function Init-CompanionLogs {
+    $dirs = New-Object System.Collections.Generic.List[string]
+    $d1 = Join-Path $env:LOCALAPPDATA 'KafkaTTS'
+    [void]$dirs.Add($d1)
+    try {
+        $d2 = Get-LogDir
+        if ($d2 -and (-not ($dirs | Where-Object { $_ -ieq $d2 }))) { [void]$dirs.Add($d2) }
+    } catch { }
+    $script:sideLogs = @()
+    foreach ($dir in $dirs) {
+        foreach ($entry in @(
+            @{ Tag = 'server'; File = 'server.log' },
+            @{ Tag = 'qwen';   File = 'qwen.log' },
+            @{ Tag = 'bridge'; File = 'bridge.log' },
+            @{ Tag = 'tray';   File = 'tray.log' }
+        )) {
+            $p = Join-Path $dir $entry.File
+            $off = if (Test-Path -LiteralPath $p) { (Get-Item -LiteralPath $p).Length } else { [int64]0 }
+            $script:sideLogs += [pscustomobject]@{ Tag = $entry.Tag; Path = $p; Offset = $off; Tail = '' }
         }
     }
 }
+
+function Read-CompanionLogs {
+    foreach ($src in $script:sideLogs) {
+        if (-not (Test-Path -LiteralPath $src.Path)) { continue }
+        $fs = $null
+        try {
+            $fs = New-Object IO.FileStream($src.Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+            if ($fs.Length -lt $src.Offset) { $src.Offset = [int64]0; $src.Tail = '' }
+            if ($fs.Length -le $src.Offset) { continue }
+            [void]$fs.Seek($src.Offset, [IO.SeekOrigin]::Begin)
+            $len = [int][Math]::Min(65536, $fs.Length - $src.Offset)
+            $buf = New-Object byte[] $len
+            $got = $fs.Read($buf, 0, $len)
+            $src.Offset += $got
+            if ($got -le 0) { continue }
+            $chunk = $src.Tail + [Text.Encoding]::UTF8.GetString($buf, 0, $got)
+            $parts = $chunk -split "`r?`n"
+            if ($chunk -match "`n$") {
+                $src.Tail = ''
+            } else {
+                $src.Tail = $parts[$parts.Length - 1]
+                if ($parts.Length -gt 1) { $parts = $parts[0..($parts.Length - 2)] } else { $parts = @() }
+            }
+            foreach ($line in $parts) {
+                $clean = $script:ansiRx.Replace($line, '').TrimEnd()
+                if ($clean.Length -gt 0) {
+                    Add-ConsoleLine "[$($src.Tag)] $clean" $true
+                }
+            }
+        } catch { } finally {
+            if ($fs) { $fs.Dispose() }
+        }
+    }
+}
+
+function Process-InstallChunk([string]$rawChunk) {
+    $cleanChunk = $script:ansiRx.Replace($rawChunk, '')
+    $len = $cleanChunk.Length
+    $stepNames = @('', 'PRE-FLIGHT CHECK', 'RUST BRIDGE & SIGNING', 'PYTHON & PYTORCH', 'LOGON SERVER TASK', '64-BIT SAPI VOICE', 'WOW VERIFY & TRAY', 'LIVE VOICE TEST')
+    for ($i = 0; $i -lt $len; $i++) {
+        $ch = $cleanChunk[$i]
+        if ($script:logPendingCr) {
+            $script:logPendingCr = $false
+            if ($ch -eq "`n") {
+                # Previous CR + this LF = normal CRLF line end
+                $doneLine = $script:curInstallLine
+                $script:curInstallLine = ''
+                if ($doneLine -match '(?:STEP|PLAY)\s+0?(\d)/0?7') {
+                    $n = [int]$Matches[1]
+                    if ($n -ge 1 -and $n -le 7) { Set-StepUi $n $stepNames[$n] }
+                }
+                Add-ConsoleLine $doneLine $false
+                continue
+            } else {
+                # Previous CR was a standalone carriage return (in-place progress update)
+                if ($script:curInstallLine.Trim().Length -gt 0) {
+                    Update-CrLine $script:curInstallLine
+                }
+                $script:curInstallLine = ''
+            }
+        }
+        if ($ch -eq "`r") {
+            $script:logPendingCr = $true
+        } elseif ($ch -eq "`n") {
+            $doneLine = $script:curInstallLine
+            $script:curInstallLine = ''
+            if ($doneLine -match '(?:STEP|PLAY)\s+0?(\d)/0?7') {
+                $n = [int]$Matches[1]
+                if ($n -ge 1 -and $n -le 7) { Set-StepUi $n $stepNames[$n] }
+            }
+            Add-ConsoleLine $doneLine $false
+        } else {
+            $script:curInstallLine += $ch
+        }
+    }
+    # If an active partial progress line (e.g. pip download bar) sits in buffer, show it in place
+    if ($script:curInstallLine.Trim().Length -gt 0) {
+        Update-CrLine $script:curInstallLine
+    }
+}
+
+function Read-InstallLog {
+    if ($script:logFile -and (Test-Path -LiteralPath $script:logFile)) {
+        $fs = $null
+        try {
+            $fs = New-Object IO.FileStream($script:logFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+            if ($fs.Length -gt $script:logOffset) {
+                [void]$fs.Seek($script:logOffset, [IO.SeekOrigin]::Begin)
+                $len = [int][Math]::Min(131072, $fs.Length - $script:logOffset)
+                $buf = New-Object byte[] $len
+                $got = $fs.Read($buf, 0, $len)
+                $script:logOffset += $got
+                if ($got -gt 0) {
+                    $text = [Text.Encoding]::UTF8.GetString($buf, 0, $got)
+                    Process-InstallChunk $text
+                }
+            }
+        } catch { } finally {
+            if ($fs) { $fs.Dispose() }
+        }
+    }
+    Read-CompanionLogs
+    Flush-ConsoleBox
+}
+
+function Show-InstallDone {
+    $script:installSucceeded = $true
+    Set-StepRail 7 'done'
+    Set-ProgressBar 100 'done'
+    (Find-El 'StepTitle').Text = 'INSTALLATION COMPLETE'
+    (Find-El 'StepTitle').Foreground = Brush '#4FD8A0'
+    (Find-El 'StatusTag').Text = 'COMPLETE'
+    (Find-El 'StatusTag').Foreground = Brush '#4FD8A0'
+    (Find-El 'StepPct').Foreground = Brush '#4FD8A0'
+    (Find-El 'StepSub').Text = "Restart WoW, type /sp, and pick '$($script:finalVoice)'. Open Voice Studio anytime from the tray."
+    (Find-El 'RunningDock').Visibility = 'Collapsed'
+    (Find-El 'FailedDock').Visibility  = 'Collapsed'
+    (Find-El 'DoneDock').Visibility    = 'Visible'
+}
+
+function Show-InstallFailed([int]$exitCode, [int]$failedStep) {
+    $stepNum = if ($failedStep -ge 1 -and $failedStep -le 7) { $failedStep } else { 1 }
+    $pct = [Math]::Max(8, [int][Math]::Round($stepNum * 100.0 / 7.0))
+    Set-StepRail $stepNum 'failed'
+    Set-ProgressBar $pct 'failed'
+    (Find-El 'StepTitle').Text = "INSTALL STOPPED (EXIT CODE $exitCode)"
+    (Find-El 'StepTitle').Foreground = Brush '#FF6B81'
+    (Find-El 'StatusTag').Text = 'FAILED'
+    (Find-El 'StatusTag').Foreground = Brush '#FF6B81'
+    (Find-El 'StepPct').Foreground = Brush '#FF6B81'
+    (Find-El 'StepSub').Text = 'Review the error below, copy or open the log if needed, then click Try again.'
+    (Find-El 'RunningDock').Visibility = 'Collapsed'
+    (Find-El 'DoneDock').Visibility    = 'Collapsed'
+    (Find-El 'FailedDock').Visibility  = 'Visible'
+}
+
+function Copy-ConsoleToClipboard {
+    try {
+        $txt = (Find-El 'LogBox').Text
+        if ($txt) {
+            [Windows.Clipboard]::SetText($txt)
+            (Find-El 'LogMetaLabel').Text = 'Copied console log to clipboard'
+        }
+    } catch { }
+}
+
+function Open-LiveLogFile {
+    try {
+        if ($script:logFile -and (Test-Path -LiteralPath $script:logFile)) {
+            Start-Process $script:logFile
+        } else {
+            $dir = Join-Path $env:LOCALAPPDATA 'KafkaTTS'
+            if (Test-Path -LiteralPath $dir) { Start-Process $dir }
+        }
+    } catch { }
+}
+
+(Find-El 'CopyLogBtn').Add_Click({ Copy-ConsoleToClipboard })
+(Find-El 'FailCopyLogBtn').Add_Click({ Copy-ConsoleToClipboard })
+(Find-El 'OpenLogBtn').Add_Click({ Open-LiveLogFile })
+(Find-El 'FailOpenLogsBtn').Add_Click({
+    $dir = Join-Path $env:LOCALAPPDATA 'KafkaTTS'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Start-Process $dir
+})
+(Find-El 'RetryInstallBtn').Add_Click({
+    (Find-El 'ProgressPanel').Visibility = 'Collapsed'
+    (Find-El 'SetupPanel').Visibility = 'Visible'
+})
 
 $pollTimer = New-Object Windows.Threading.DispatcherTimer
 $pollTimer.Interval = [TimeSpan]::FromMilliseconds(150)
@@ -1311,35 +1644,24 @@ $pollTimer.Add_Tick({
     if ($script:proc -and $script:proc.HasExited) {
         $pollTimer.Stop()
         Read-InstallLog
-        if ($script:logTail) {
-            $box = Find-El 'LogBox'
-            $box.AppendText($script:ansiRx.Replace($script:logTail, '') + "`r`n")
-            $box.ScrollToEnd()
-            $script:logTail = ''
+        if ($script:curInstallLine.Trim().Length -gt 0) {
+            Add-ConsoleLine $script:curInstallLine $false
+            $script:curInstallLine = ''
+            $script:logPendingCr = $false
+            Flush-ConsoleBox
         }
         $code = $script:proc.ExitCode
         if ($code -eq 0) {
-            $script:installSucceeded = $true
-            Set-StepUi 7 'COMPLETE // SIGNAL LOCKED'
-            (Find-El 'Chip7').Background = Brush '#2C3EE6FF'; (Find-El 'Chip7').BorderBrush = Brush '#883EE6FF'; (Find-El 'Chip7T').Foreground = Brush '#7CEBFF'
-            (Find-El 'StepTitle').Text = 'INSTALLATION COMPLETE // TRUE KAFKA TTS READY'
-            (Find-El 'StepTitle').Foreground = Brush '#7CEBFF'
-            (Find-El 'StepPct').Text = '100%'
-            $trackW = (Find-El 'ProgTrack').ActualWidth; if ($trackW -lt 100) { $trackW = 612.0 }
-            (Find-El 'ProgressFill').Width = $trackW
-            (Find-El 'StepSub').Text = "Restart WoW, type /sp, and select '$($script:finalVoice)'. Click Kafka's tray icon anytime for Voice Studio."
+            Show-InstallDone
         } else {
-            (Find-El 'StepTitle').Text = "INSTALL STOPPED (EXIT CODE $code) // SEE LOG BELOW"
-            (Find-El 'StepTitle').Foreground = Brush '#FF4265'
-            (Find-El 'StepSub').Text = 'Review the message in the log above, fix the issue, and run Install Kafka again.'
+            Show-InstallFailed $code $script:currentStep
         }
-        (Find-El 'DoneDock').Visibility = 'Visible'
     }
 })
 
 (Find-El 'InstallBtn').Add_Click({
     if ($PreviewOnly) {
-        [Windows.MessageBox]::Show('Running in -PreviewOnly mode (no Admin changes). Launch Install.cmd as Administrator to install.', 'True Kafka TTS by TJX') | Out-Null
+        [Windows.MessageBox]::Show('Running in -PreviewOnly mode (no Admin changes). Launch Install Kafka.cmd as Administrator to install.', 'True Kafka TTS by TJX') | Out-Null
         return
     }
     $script:finalDir = (Find-El 'InstallDirBox').Text.Trim()
@@ -1347,17 +1669,30 @@ $pollTimer.Add_Tick({
     if (-not $script:finalDir) { $script:finalDir = Join-Path $env:ProgramFiles 'KafkaTTS' }
     if (-not $chosenName) { $chosenName = 'Louie' }
     $script:finalVoice = $VoiceName
+    $script:installStarted = $true
+    $script:installSucceeded = $false
 
     (Find-El 'SetupPanel').Visibility = 'Collapsed'
     (Find-El 'ProgressPanel').Visibility = 'Visible'
+    (Find-El 'RunningDock').Visibility = 'Visible'
+    (Find-El 'DoneDock').Visibility = 'Collapsed'
+    (Find-El 'FailedDock').Visibility = 'Collapsed'
+    (Find-El 'LogMetaLabel').Text = 'install, server, qwen, bridge and tray logs'
+
+    $script:logLines.Clear()
+    $script:curInstallLine = ''
+    $script:logPendingCr = $false
+    $script:crLineActive = $false
+    $script:logDirty = $true
+    Flush-ConsoleBox
     Set-StepUi 1 'PRE-FLIGHT CHECK'
 
     $logRoot = Join-Path $env:LOCALAPPDATA 'KafkaTTS'
     New-Item -ItemType Directory -Force -Path $logRoot | Out-Null
     $script:logFile = Join-Path $logRoot 'install-live.log'
     $script:logOffset = [int64]0
-    $script:logTail = ''
     [IO.File]::WriteAllText($script:logFile, '')
+    Init-CompanionLogs
 
     $instScript = Join-Path $PSScriptRoot 'install.ps1'
     $noTaskFlag = if (-not (Find-El 'ChkTasks').IsChecked) { ' -NoTask' } else { '' }
@@ -1401,10 +1736,86 @@ $pollTimer.Add_Tick({
     }
 })
 
+$window.Add_Closing({
+    param($sender, $e)
+    if ($script:proc -and (-not $script:proc.HasExited) -and (-not $env:KAFKA_UI_SHOT)) {
+        $ans = [Windows.MessageBox]::Show(
+            "True Kafka TTS is still installing. Closing now will leave setup unfinished.`n`nStop the install and close this window?",
+            'Install in progress',
+            [Windows.MessageBoxButton]::YesNo,
+            [Windows.MessageBoxImage]::Warning
+        )
+        if ($ans -ne [Windows.MessageBoxResult]::Yes) {
+            $e.Cancel = $true
+            return
+        }
+        try {
+            & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $script:proc.Id /T /F 2>&1 | Out-Null
+        } catch {
+            try { $script:proc.Kill() } catch { }
+        }
+    }
+})
+
 $window.Add_Closed({
     $timer.Stop()
     $pollTimer.Stop()
 })
+
+# ---- Preview panel state (used by install/tests/ui_checks.ps1 via KAFKA_UI_PANEL=progress|done|failed) ----
+function Apply-PreviewPanel([string]$panelName) {
+    if (-not $panelName) { return }
+    (Find-El 'SetupPanel').Visibility = 'Collapsed'
+    (Find-El 'ProgressPanel').Visibility = 'Visible'
+    $script:logLines.Clear()
+    $script:crLineActive = $false
+    if ($panelName -eq 'progress') {
+        Set-StepUi 3 'PYTHON & PYTORCH' 46
+        (Find-El 'RunningDock').Visibility = 'Visible'
+        (Find-El 'DoneDock').Visibility    = 'Collapsed'
+        (Find-El 'FailedDock').Visibility  = 'Collapsed'
+        @(
+            '  STEP 01/07 | Pre-flight checks passed (RTX 3070 Ti, 8 GB VRAM, 262 GB free)'
+            '  STEP 02/07 | Signed kafka_sapi.dll + 6 helper scripts with per-PC RSA-3072 cert'
+            '  STEP 03/07 | Setting up Python 3.12 virtual environment in C:\Program Files\KafkaTTS\venv'
+            '  Installing faster-qwen3-tts, qwen-tts-hf, piper-tts, pystray, pillow...'
+            '  Downloading torch-2.9.1+cu128-cp312-win_amd64.whl  [################--------] 68%  1.8/2.6 GB'
+            '[server] supervisor listening on 127.0.0.1:41729 (piper backup ready)'
+            '[qwen]   loading Qwen3-TTS-12Hz-1.7B-Base onto cuda:0...'
+        ) | ForEach-Object { Add-ConsoleLine $_ $false }
+        Flush-ConsoleBox
+    } elseif ($panelName -eq 'done') {
+        @(
+            '  STEP 01/07 | Pre-flight checks passed (RTX 3070 Ti, 8 GB VRAM)'
+            '  STEP 02/07 | Signed kafka_sapi.dll and trusted per-PC code-signing cert'
+            '  STEP 03/07 | Python 3.12 venv + PyTorch 2.9.1 cu128 + faster-qwen3-tts ready'
+            '  STEP 04/07 | Registered logon task "KafkaTTS Server"'
+            '  STEP 05/07 | Registered 64-bit SAPI voice "Spoken Players Kafka"'
+            '[server] Qwen3-TTS 1.7B warm on cuda:0 (2.1x realtime)'
+            '[qwen]   CUDA graph capture complete (24 kHz streaming ready)'
+            '[tray]   Kafka tray icon active (green ring, quiet mode)'
+            '[bridge] Spoken Players Kafka test line delivered via 127.0.0.1:41729 (qwen)'
+            '  STEP 07/07 | Live voice test passed: True Kafka spoke cleanly.'
+        ) | ForEach-Object { Add-ConsoleLine $_ $false }
+        Flush-ConsoleBox
+        Show-InstallDone
+    } elseif ($panelName -eq 'failed') {
+        @(
+            '  STEP 01/07 | Pre-flight checks passed (262 GB free on C:\)'
+            '  STEP 02/07 | Signed kafka_sapi.dll and trusted per-PC code-signing cert'
+            '  STEP 03/07 | Installing PyTorch 2.9.1+cu128 from local wheels...'
+            '  ERROR: Could not unpack torch wheel - C:\Program Files\KafkaTTS\venv\Lib\site-packages is locked.'
+            '[server] stopped (install aborted at step 3)'
+            '  Close any running Python or WoW window using KafkaTTS, then click Try again.'
+        ) | ForEach-Object { Add-ConsoleLine $_ $false }
+        Flush-ConsoleBox
+        Show-InstallFailed 1 3
+    }
+}
+
+if ($env:KAFKA_UI_PANEL) {
+    Apply-PreviewPanel $env:KAFKA_UI_PANEL
+}
 
 # ---- Dev / CI screenshot hook (install/tests/ui_checks.ps1): KAFKA_UI_SHOT=<file.png> renders this window once, then closes ----
 if ($env:KAFKA_UI_SHOT) {
@@ -1415,6 +1826,7 @@ if ($env:KAFKA_UI_SHOT) {
             param($sender, $tickArgs)
             $sender.Stop()
             try {
+                if ($env:KAFKA_UI_PANEL) { Apply-PreviewPanel $env:KAFKA_UI_PANEL }
                 # The designed size comes from the XAML: a screen smaller than the window (a CI runner) clamps the real one
                 $shotW = [int][Math]::Ceiling($window.ActualWidth)
                 $shotH = [int][Math]::Ceiling($window.ActualHeight)
@@ -1441,4 +1853,18 @@ if ($env:KAFKA_UI_SHOT) {
 }
 
 [void]$window.ShowDialog()
-if (-not $PreviewOnly -and -not $script:installSucceeded) { exit 1 }
+if (-not $PreviewOnly -and -not $script:installSucceeded) {
+    if (-not $script:installStarted) {
+        try {
+            $dir = Join-Path $env:LOCALAPPDATA 'KafkaTTS'
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            [IO.File]::WriteAllText((Join-Path $dir 'installer-status.txt'), 'cancelled')
+        } catch { }
+    }
+    exit 1
+}
+
+} catch {
+    Write-FatalInstallerError "$($_.Exception.Message)`n$($_.ScriptStackTrace)"
+    exit 1
+}

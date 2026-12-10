@@ -173,8 +173,9 @@ try {
         }
     }
     if (-not $zipSha) { Fail "The kit $tag has no SHA-256 to check it against." 'ask whoever sent you this line to publish the kit again.' }
+    $dot = [char]0x00B7
     Say "  kit $tag : $($parts.Count) parts, $(GB $zipSize) GB in all"
-    Set-DownloadHud @{ stage = 1; pct = 5; title = "FOUND RELEASE $($tag.ToUpper()) ($($parts.Count) PARTS)"; sub = "$(GB $zipSize) GB total  //  Qwen3-TTS 1.7B + Piper CPU + Rust SAPI-5"; detail = 'Checking disk space and preparing download...' }
+    Set-DownloadHud @{ stage = 1; pct = 5; title = "FOUND RELEASE $($tag.ToUpper()) ($($parts.Count) PARTS)"; sub = "$(GB $zipSize) GB total  $dot  Qwen3-TTS 1.7B + Piper CPU + Rust SAPI-5"; detail = 'Checking disk space and preparing download...' }
 
     # ---- 2. Already there? -----------------------------------------------------------------------
     New-Item -ItemType Directory -Force -Path $Root | Out-Null
@@ -185,6 +186,7 @@ try {
         Say "  The Kafka voice from kit $tag is already installed: nothing to download." 'Green'
         $answer = if ($Unattended) { 'n' } else { Read-Host '  Install it again anyway (it repairs a broken install)? (y/n)' }
         if ($answer -notmatch '^[yY]') {
+            Set-DownloadHud @{ close = $true }
             Say "  To hear her: right-click the Kafka tray icon > Test voice. Problems: 'Kafka Doctor' on the desktop."
             return
         }
@@ -228,7 +230,7 @@ try {
             Write-Host ("  |  GitHub  : https://github.com/T-J-X/True-Kafka-TTS".PadRight(72) + '|') -ForegroundColor Gray
             Write-Host '  +======================================================================+' -ForegroundColor Magenta
             $go = Read-Host '  Press Enter to start downloading (or type Q to cancel)'
-            if ($go -match '^[qQ]') { Say '  Cancelled.' 'Yellow'; return }
+            if ($go -match '^[qQ]') { Set-DownloadHud @{ close = $true }; Say '  Cancelled.' 'Yellow'; return }
         }
 
         # ---- 4. Download, resuming what is there -------------------------------------------------
@@ -249,7 +251,7 @@ try {
             }
             for ($try = 1; $try -le 2; $try++) {
                 Step "Downloading part $i of $($parts.Count): $($p.name), $(GB $want) GB"
-                Set-DownloadHud @{ stage = 2; doneBytes = $doneBytes; totalBytes = $zipSize; partialPath = $partial; title = "DOWNLOADING PART $i OF $($parts.Count) // $($p.name)"; detail = 'Auto-resumes automatically if your connection drops. Every part is SHA-256 verified.' }
+                Set-DownloadHud @{ stage = 2; doneBytes = $doneBytes; totalBytes = $zipSize; partialPath = $partial; title = "DOWNLOADING PART $i OF $($parts.Count)  $dot  $($p.name)"; detail = 'Auto-resumes automatically if your connection drops. Every part is SHA-256 verified.' }
                 if ((Test-Path -LiteralPath $partial) -and (Get-Item -LiteralPath $partial).Length -gt $want) { Remove-Item -LiteralPath $partial -Force }
                 $got = if (Test-Path -LiteralPath $partial) { (Get-Item -LiteralPath $partial).Length } else { 0 }
                 if ($got -gt 0 -and $got -lt $want) { Say "  carrying on from $(GB $got) GB" }
@@ -271,7 +273,7 @@ try {
                     if ($got -lt $want -and $got -le $before) { break }   # no further: the connection is down
                     if ($got -lt $want) {
                         Say "  the connection dropped at $(GB $got) GB: carrying on" 'Yellow'
-                        Set-DownloadHud @{ stage = 2; doneBytes = $doneBytes; totalBytes = $zipSize; partialPath = $partial; title = "RESUMING PART $i OF $($parts.Count) // $($p.name)"; detail = "Connection paused at $(GB $got) GB - resuming automatically..." }
+                        Set-DownloadHud @{ stage = 2; doneBytes = $doneBytes; totalBytes = $zipSize; partialPath = $partial; title = "RESUMING PART $i OF $($parts.Count)  $dot  $($p.name)"; detail = "Connection paused at $(GB $got) GB - resuming automatically..." }
                         Start-Sleep -Seconds 5
                     }
                 }
@@ -280,7 +282,7 @@ try {
                 }
                 if ($sha[$p.name]) {
                     Say '  checking it'
-                    Set-DownloadHud @{ stage = 2; doneBytes = ($doneBytes + $want); totalBytes = $zipSize; title = "VERIFYING PART $i OF $($parts.Count) // SHA-256"; detail = "Checking integrity of $($p.name)..." }
+                    Set-DownloadHud @{ stage = 2; doneBytes = ($doneBytes + $want); totalBytes = $zipSize; title = "VERIFYING PART $i OF $($parts.Count)  $dot  SHA-256"; detail = "Checking integrity of $($p.name)..." }
                     if ((Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash -ne $sha[$p.name].ToUpper()) {
                         Remove-Item -LiteralPath $partial -Force
                         if ($try -eq 1) { Say "  $($p.name) came down damaged: downloading it again" 'Yellow'; continue }
@@ -367,10 +369,14 @@ try {
         Read-Host '  World of Warcraft is running: close it completely, then press Enter here' | Out-Null
     }
     Step 'Installing: click Yes when Windows asks to allow changes. The True Kafka TTS installer opens its own window.'
-    Set-DownloadHud @{ stage = 5; pct = 100; done = $true; title = 'KIT READY // LAUNCHING INSTALLER...'; sub = 'Click Yes when Windows asks to allow changes'; detail = 'Closing downloader HUD and opening the True Kafka TTS installer window.' }
+    Set-DownloadHud @{ stage = 5; pct = 100; done = $true; title = "KIT READY  $dot  LAUNCHING INSTALLER"; sub = 'Click Yes when Windows asks to allow changes'; detail = 'Closing downloader window and opening the True Kafka TTS installer.' }
     Start-Sleep -Milliseconds 600
     Set-DownloadHud @{ close = $true }
     $uiScript = Join-Path $kitFolder 'install\installer-ui.ps1'
+    $instLogRoot = Join-Path $env:LOCALAPPDATA 'KafkaTTS'
+    $instErrFile = Join-Path $instLogRoot 'installer-error.log'
+    $instStatusFile = Join-Path $instLogRoot 'installer-status.txt'
+    Remove-Item -LiteralPath $instErrFile, $instStatusFile -Force -ErrorAction SilentlyContinue
     if (-not $Unattended -and (Test-Path -LiteralPath $uiScript)) {
         try {
             $run = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -Verb RunAs -WindowStyle Hidden -Wait -PassThru `
@@ -394,7 +400,18 @@ try {
         }
     }
     if ($run.ExitCode -ne 0) {
-        Fail 'The installer stopped (its window said why, in red).' "do what it said. $Again"
+        $statusWord = if (Test-Path -LiteralPath $instStatusFile) { (Get-Content -LiteralPath $instStatusFile -Raw -ErrorAction SilentlyContinue).Trim() } else { '' }
+        if ($statusWord -eq 'cancelled') {
+            Say '  Installation was cancelled before starting.' 'Yellow'
+            return
+        }
+        $errDetail = if (Test-Path -LiteralPath $instErrFile) { (Get-Content -LiteralPath $instErrFile -Raw -ErrorAction SilentlyContinue).Trim() } else { '' }
+        if ($errDetail) {
+            Fail "The installer failed to start: $errDetail" "check $instErrFile and run the same PowerShell line again."
+        }
+        $liveLog = Join-Path $instLogRoot 'install-live.log'
+        $hint = if (Test-Path -LiteralPath $liveLog) { "check the installer log ($liveLog). $Again" } else { "re-run the same PowerShell line, or launch $kitFolder\Install Kafka.cmd directly." }
+        Fail "The installer stopped (exit code $($run.ExitCode))." $hint
     }
     Set-Content -LiteralPath $installedFile -Value $tag
     Step 'TRUE KAFKA TTS // DONE'

@@ -207,7 +207,7 @@ $xamlRaw = @'
     </Style>
 
     <!-- Buttons. Every one has the same states: hover and press are a veil of the button's own text colour
-         (so they work on dark and light glass), press also sinks 3%, disabled fades, Tab shows the ring.
+         (matching the dark glass kit), press also sinks 3%, disabled fades, Tab shows the ring.
          KBtnPrimary: the one main action of a screen. KBtnGlass: other actions. KBtnGhost: quiet actions
          in a row or a card corner. KBtnChip: small presets. KBtnIcon / KBtnIconClose: round icon buttons. -->
     <Style x:Key="KBtnPrimary" TargetType="Button">
@@ -1909,7 +1909,7 @@ function Format-EtaText($health) {
 function Format-GreetingLine($health) {
     $who = if ($script:playerName) { $script:playerName } else { 'Louie' }
     if ($null -eq $health) {
-        return "Hi $who, the TTS server is not running yet. Click Restart above or wait a moment for it to warm up."
+        return "Hi $who, the TTS server is not running yet. Click Start above or wait a moment for it to warm up."
     }
     $st = "$($health.state)"
     if ($st -eq 'ready') {
@@ -2588,6 +2588,7 @@ $pollTimer.Add_Tick({ Update-LiveStatus })
 $pollTimer.Start()
 
 $window.Add_Closed({
+    Stop-ActiveSpeech
     $animTimer.Stop()
     $pollTimer.Stop()
     try { $mutex.ReleaseMutex(); $mutex.Dispose() } catch { }

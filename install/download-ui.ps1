@@ -36,7 +36,7 @@ $MonoFontSpec    = if ($FontUri) { "$FontUri#JetBrains Mono, JetBrains Mono, Cas
 $xamlRaw = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="True Kafka TTS by TJX // Downloading Kit"
+        Title="True Kafka TTS by TJX - Downloading Kit"
         Width="1104" Height="634"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
@@ -154,7 +154,7 @@ $xamlRaw = @'
     </Style>
 
     <!-- Buttons. Every one has the same states: hover and press are a veil of the button's own text colour
-         (so they work on dark and light glass), press also sinks 3%, disabled fades, Tab shows the ring.
+         (matching the dark glass kit), press also sinks 3%, disabled fades, Tab shows the ring.
          KBtnPrimary: the one main action of a screen. KBtnGlass: other actions. KBtnGhost: quiet actions
          in a row or a card corner. KBtnChip: small presets. KBtnIcon / KBtnIconClose: round icon buttons. -->
     <Style x:Key="KBtnPrimary" TargetType="Button">
@@ -730,15 +730,10 @@ $xamlRaw = @'
           <Rectangle.RenderTransform><TranslateTransform x:Name="TrackY" Y="-24"/></Rectangle.RenderTransform>
         </Rectangle>
 
-        <!-- MINIMAL 2027 LIQUID-GLASS TOP BAR (Zero VCR/PLAY clutter!) -->
+        <!-- LAYER 2: TOP BAR (plain KTextLabel caption left, window buttons right, matching Voice Studio) -->
         <Border x:Name="DragBar" VerticalAlignment="Top" Height="44" Background="Transparent" Padding="24,10,16,0">
           <Grid>
-            <Border HorizontalAlignment="Left" VerticalAlignment="Center" Background="#5210182E" BorderBrush="#34FFFFFF" BorderThickness="1" CornerRadius="12" Padding="11,4">
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Ellipse Width="6" Height="6" Fill="#3EE6FF" Margin="0,0,8,0"/>
-                <TextBlock Text="KIT DOWNLOADER  &#x00B7;  GITHUB RELEASE" Foreground="#D4E2FA" FontSize="10" FontWeight="Bold"/>
-              </StackPanel>
-            </Border>
+            <TextBlock Text="KIT DOWNLOADER" Style="{StaticResource KTextLabel}" VerticalAlignment="Center"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
               <Button x:Name="MinBtn" Style="{StaticResource KBtnIcon}" ToolTip="Minimize" Margin="0,0,6,0">
                 <Path Width="10" Height="2" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M0,0 H10 V1.5 H0 Z"/>
@@ -804,65 +799,90 @@ $xamlRaw = @'
             </StackPanel>
           </Grid>
 
-          <!-- MAIN TINTED LIQUID-GLASS PROGRESS DECK -->
+          <!-- MAIN GLASS PROGRESS DECK (KCard + silk thread with diamond needle + 5-step rail) -->
           <StackPanel Grid.Row="1" VerticalAlignment="Center">
-            <Border BorderThickness="1.1" CornerRadius="20" Margin="0,0,0,14" ClipToBounds="True">
-              <Border.BorderBrush>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                  <GradientStop Color="#72FFFFFF" Offset="0"/>
-                  <GradientStop Color="#3A3EE6FF" Offset="0.5"/>
-                  <GradientStop Color="#30A855F7" Offset="1"/>
-                </LinearGradientBrush>
-              </Border.BorderBrush>
-              <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0.5,1">
-                  <GradientStop Color="#8C182442" Offset="0"/>
-                  <GradientStop Color="#780D1428" Offset="1"/>
-                </LinearGradientBrush>
-              </Border.Background>
-              <Grid>
-                <Rectangle IsHitTestVisible="False">
-                  <Rectangle.Fill>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0.6,1">
-                      <GradientStop Color="#22FFFFFF" Offset="0"/>
-                      <GradientStop Color="#00FFFFFF" Offset="0.6"/>
-                    </LinearGradientBrush>
-                  </Rectangle.Fill>
-                </Rectangle>
-                <StackPanel Margin="20,18">
-                  <Grid Margin="0,0,0,10">
-                    <TextBlock x:Name="StageHeadline" Text="CONNECTING TO GITHUB RELEASES..." Foreground="#F8FAFC"
-                               FontFamily="{StaticResource DisplayFont}" FontSize="15" FontWeight="ExtraBold" VerticalAlignment="Center" Margin="0,0,70,0" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock x:Name="PctLabel" Text="0%" Foreground="#7CEBFF"
-                               FontFamily="{StaticResource DisplayFont}" FontSize="20" FontWeight="Black" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                  </Grid>
+            <Border Style="{StaticResource KCard}" Padding="20,18" Margin="0,0,0,16">
+              <StackPanel>
+                <Grid Margin="0,0,0,12">
+                  <TextBlock x:Name="StageHeadline" Text="CONNECTING TO GITHUB RELEASES..." Style="{StaticResource KTextHeading}"
+                             VerticalAlignment="Center" Margin="0,0,74,0" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock x:Name="PctLabel" Text="0%" Foreground="{StaticResource KAccent}"
+                             FontFamily="{StaticResource DisplayFont}" FontSize="20" FontWeight="Black" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
 
-                  <!-- Glowing Blue-Purple-Magenta Glass Progress Track -->
-                  <Border x:Name="BarTrack" Height="14" Background="#90070B15" BorderBrush="#28FFFFFF" BorderThickness="1" CornerRadius="7" ClipToBounds="True" Margin="0,0,0,12">
-                    <Border x:Name="BarFill" HorizontalAlignment="Left" Width="18" CornerRadius="6">
-                      <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                          <GradientStop Color="#E03B9D" Offset="0"/>
-                          <GradientStop Color="#9A3CF5" Offset="0.5"/>
-                          <GradientStop Color="#3EE6FF" Offset="1"/>
-                        </LinearGradientBrush>
-                      </Border.Background>
-                    </Border>
+                <!-- Silk thread progress track with glowing diamond needle node -->
+                <Grid x:Name="BarTrack" Height="18" Margin="0,0,0,12">
+                  <Border Height="2" Background="#2EFFFFFF" CornerRadius="1" VerticalAlignment="Center"/>
+                  <Border x:Name="BarFill" Height="3" HorizontalAlignment="Left" Width="12" CornerRadius="1.5" VerticalAlignment="Center">
+                    <Border.Background>
+                      <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#DB2F8C" Offset="0"/>
+                        <GradientStop Color="#8B3FE8" Offset="0.55"/>
+                        <GradientStop Color="#5EE1FF" Offset="1"/>
+                      </LinearGradientBrush>
+                    </Border.Background>
                   </Border>
+                  <Border x:Name="BarNode" Width="10" Height="10" CornerRadius="1.5" Background="#FFFFFF"
+                          HorizontalAlignment="Left" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                    <Border.Effect>
+                      <DropShadowEffect x:Name="BarNodeGlow" Color="#5EE1FF" BlurRadius="12" ShadowDepth="0" Opacity="0.95"/>
+                    </Border.Effect>
+                    <Border.RenderTransform>
+                      <TransformGroup>
+                        <RotateTransform Angle="45"/>
+                        <TranslateTransform x:Name="BarNodeTx" X="7" Y="0"/>
+                      </TransformGroup>
+                    </Border.RenderTransform>
+                  </Border>
+                </Grid>
 
-                  <TextBlock x:Name="SpeedLine" Text="Probing latest release kit..." Foreground="#E8F0FC" FontSize="12" FontWeight="Bold" Margin="0,0,0,5"/>
-                  <TextBlock x:Name="DetailLine" Text="Resumable download - once verified, the True Kafka TTS Installer opens automatically." Foreground="#8FA3C8" FontSize="10" LineHeight="15" TextWrapping="Wrap"/>
-                </StackPanel>
-              </Grid>
+                <TextBlock x:Name="SpeedLine" Text="Probing latest release kit..." Foreground="{StaticResource KInkHi}" FontSize="12" FontWeight="Bold" Margin="0,0,0,5"/>
+                <TextBlock x:Name="DetailLine" Text="Resumable download - once verified, the True Kafka TTS Installer opens automatically." Style="{StaticResource KTextMeta}" LineHeight="16" TextWrapping="Wrap"/>
+              </StackPanel>
             </Border>
 
-            <!-- 5 Frosted Stage Capsules -->
-            <UniformGrid Columns="5">
-              <Border x:Name="Chip1" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="12" Padding="8,7" Margin="0,0,4,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="01 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="11"/><TextBlock x:Name="Chip1T" Text="PROBE" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip2" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="12" Padding="8,7" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="02 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="11"/><TextBlock x:Name="Chip2T" Text="DOWNLOAD" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip3" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="12" Padding="8,7" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="03 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="11"/><TextBlock x:Name="Chip3T" Text="JOIN" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip4" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="12" Padding="8,7" Margin="2,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="04 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="11"/><TextBlock x:Name="Chip4T" Text="SHA-256" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
-              <Border x:Name="Chip5" Background="#80131C31" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="12" Padding="8,7" Margin="4,0,0,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="05 " Foreground="#3EE6FF" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="11"/><TextBlock x:Name="Chip5T" Text="UNPACK" Foreground="#96AAD0" FontSize="10" VerticalAlignment="Center"/></StackPanel></Border>
+            <!-- 5-Step Rail (top rule per step: muted = to do, magenta = current, green + tick = done) -->
+            <UniformGrid Columns="5" Margin="2,0">
+              <StackPanel Margin="0,0,10,0">
+                <Border x:Name="StepRule1" Height="2" CornerRadius="1" Background="#2EFFFFFF" Margin="0,0,0,6"/>
+                <StackPanel Orientation="Horizontal">
+                  <Path x:Name="StepTick1" Width="9" Height="9" Data="M1,4.5 L3.8,7.5 L8,1.5" Stroke="#4FD8A0" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="StepNum1" Text="01" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F" Margin="0,0,5,0"/>
+                  <TextBlock x:Name="StepName1" Text="PROBE" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Margin="0,0,10,0">
+                <Border x:Name="StepRule2" Height="2" CornerRadius="1" Background="#2EFFFFFF" Margin="0,0,0,6"/>
+                <StackPanel Orientation="Horizontal">
+                  <Path x:Name="StepTick2" Width="9" Height="9" Data="M1,4.5 L3.8,7.5 L8,1.5" Stroke="#4FD8A0" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="StepNum2" Text="02" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F" Margin="0,0,5,0"/>
+                  <TextBlock x:Name="StepName2" Text="DOWNLOAD" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Margin="0,0,10,0">
+                <Border x:Name="StepRule3" Height="2" CornerRadius="1" Background="#2EFFFFFF" Margin="0,0,0,6"/>
+                <StackPanel Orientation="Horizontal">
+                  <Path x:Name="StepTick3" Width="9" Height="9" Data="M1,4.5 L3.8,7.5 L8,1.5" Stroke="#4FD8A0" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="StepNum3" Text="03" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F" Margin="0,0,5,0"/>
+                  <TextBlock x:Name="StepName3" Text="JOIN" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Margin="0,0,10,0">
+                <Border x:Name="StepRule4" Height="2" CornerRadius="1" Background="#2EFFFFFF" Margin="0,0,0,6"/>
+                <StackPanel Orientation="Horizontal">
+                  <Path x:Name="StepTick4" Width="9" Height="9" Data="M1,4.5 L3.8,7.5 L8,1.5" Stroke="#4FD8A0" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="StepNum4" Text="04" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F" Margin="0,0,5,0"/>
+                  <TextBlock x:Name="StepName4" Text="SHA-256" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel>
+                <Border x:Name="StepRule5" Height="2" CornerRadius="1" Background="#2EFFFFFF" Margin="0,0,0,6"/>
+                <StackPanel Orientation="Horizontal">
+                  <Path x:Name="StepTick5" Width="9" Height="9" Data="M1,4.5 L3.8,7.5 L8,1.5" Stroke="#4FD8A0" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="StepNum5" Text="05" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F" Margin="0,0,5,0"/>
+                  <TextBlock x:Name="StepName5" Text="UNPACK" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold" FontSize="10" Foreground="#64718F"/>
+                </StackPanel>
+              </StackPanel>
             </UniformGrid>
           </StackPanel>
 
@@ -966,28 +986,63 @@ Start-RingSpin 'StageInnerRot' 360 0    26
 (Find-El 'TjxBadge').Add_MouseLeftButtonUp({ Start-Process $ProjectGitHub })
 (Find-El 'FooterGh').Add_MouseLeftButtonUp({ Start-Process $ProjectGitHub })
 
+$dot = [char]0x00B7
 $bc = New-Object Windows.Media.BrushConverter
 function Brush([string]$h) { return $bc.ConvertFromString($h) }
 
-function Set-StageChips([int]$stage, [bool]$allDone = $false) {
+function Set-StageChips([int]$stage, [bool]$allDone = $false, [bool]$isErr = $false) {
     for ($i = 1; $i -le 5; $i++) {
-        $chip = Find-El "Chip$i"
-        $txt  = Find-El "Chip${i}T"
+        $rule = Find-El "StepRule$i"
+        $tick = Find-El "StepTick$i"
+        $num  = Find-El "StepNum$i"
+        $name = Find-El "StepName$i"
         if ($allDone -or $i -lt $stage) {
-            $chip.Background = Brush '#2C3EE6FF'; $chip.BorderBrush = Brush '#883EE6FF'; $txt.Foreground = Brush '#7CEBFF'
+            $rule.Background = Brush '#4FD8A0'
+            $tick.Visibility = 'Visible'
+            $num.Visibility  = 'Collapsed'
+            $name.Foreground = Brush '#D5DCEB'
         } elseif ($i -eq $stage) {
-            $chip.Background = Brush '#4A9A3CF5'; $chip.BorderBrush = Brush '#3EE6FF'; $txt.Foreground = Brush '#FFFFFF'
+            $tick.Visibility = 'Collapsed'
+            $num.Visibility  = 'Visible'
+            if ($isErr) {
+                $rule.Background = Brush '#FF6B81'
+                $num.Foreground  = Brush '#FF6B81'
+                $name.Foreground = Brush '#FF6B81'
+            } else {
+                $rule.Background = Brush '#EC5AA8'
+                $num.Foreground  = Brush '#EC5AA8'
+                $name.Foreground = Brush '#F5F7FC'
+            }
         } else {
-            $chip.Background = Brush '#80131C31'; $chip.BorderBrush = Brush '#26FFFFFF'; $txt.Foreground = Brush '#96AAD0'
+            $rule.Background = Brush '#2EFFFFFF'
+            $tick.Visibility = 'Collapsed'
+            $num.Visibility  = 'Visible'
+            $num.Foreground  = Brush '#64718F'
+            $name.Foreground = Brush '#64718F'
         }
     }
 }
 
-function Set-ProgressBar([double]$pct) {
+function Set-ProgressBar([double]$pct, [string]$mode = 'running') {
     $clamped = [Math]::Max(0.0, [Math]::Min(100.0, $pct))
     $trackW = (Find-El 'BarTrack').ActualWidth
     if ($trackW -lt 100) { $trackW = 542.0 }
-    (Find-El 'BarFill').Width = [Math]::Max(18.0, ($trackW - 2.0) * $clamped / 100.0)
+    $fillW = [Math]::Max(10.0, $trackW * $clamped / 100.0)
+    $fillEl = Find-El 'BarFill'
+    $fillEl.Width = $fillW
+    $nodeX = [Math]::Max(0.0, [Math]::Min($trackW - 10.0, $fillW - 5.0))
+    (Find-El 'BarNodeTx').X = $nodeX
+    $nodeEl = Find-El 'BarNode'
+    $glowEl = Find-El 'BarNodeGlow'
+    if ($mode -eq 'done') {
+        $fillEl.Background = Brush '#4FD8A0'
+        $nodeEl.Background = Brush '#4FD8A0'
+        $glowEl.Color = [Windows.Media.ColorConverter]::ConvertFromString('#4FD8A0')
+    } elseif ($mode -eq 'error') {
+        $fillEl.Background = Brush '#FF6B81'
+        $nodeEl.Background = Brush '#FF6B81'
+        $glowEl.Color = [Windows.Media.ColorConverter]::ConvertFromString('#FF6B81')
+    }
     (Find-El 'PctLabel').Text = "$([int][Math]::Round($clamped))%"
 }
 
@@ -1049,8 +1104,8 @@ $pollTimer.Add_Tick({
         $doneGb = 7.79 * $p / 100.0
         $partIdx = [Math]::Min(5, [Math]::Max(1, [int][Math]::Ceiling($p / 14.0)))
         $heads = @('', 'FOUND RELEASE KIT (5 PARTS)', "DOWNLOADING PART $partIdx OF 5", 'JOINING 5 PARTS INTO KAFKATTS.ZIP', 'VERIFYING SHA-256 CHECKSUMS', 'UNPACKING TRUE KAFKA TTS KIT')
-        (Find-El 'StageHeadline').Text = if ($p -ge 100) { 'KIT READY // LAUNCHING INSTALLER...' } else { $heads[$stage] }
-        (Find-El 'SpeedLine').Text = ('{0:N2} GB / 7.79 GB  //  46.8 MB/s  //  PREVIEW MODE' -f $doneGb)
+        (Find-El 'StageHeadline').Text = if ($p -ge 100) { "KIT READY  $dot  LAUNCHING INSTALLER" } else { $heads[$stage] }
+        (Find-El 'SpeedLine').Text = ('{0:N2} GB / 7.79 GB  {1}  46.8 MB/s  {1}  PREVIEW MODE' -f $doneGb, $dot)
         return
     }
 
@@ -1074,15 +1129,16 @@ $pollTimer.Add_Tick({
     $stage = if ($st.PSObject.Properties['stage'] -and $st.stage) { [int]$st.stage } else { 1 }
     $isErr = ($st.PSObject.Properties['error'] -and $st.error)
     $isDone = ($st.PSObject.Properties['done'] -and $st.done)
-    Set-StageChips $stage $isDone
+    Set-StageChips $stage $isDone $isErr
 
     if ($st.PSObject.Properties['title'] -and $st.title) { (Find-El 'StageHeadline').Text = "$($st.title)" }
     if ($st.PSObject.Properties['detail'] -and $st.detail) { (Find-El 'DetailLine').Text = "$($st.detail)" }
     if ($isErr) {
-        (Find-El 'StageHeadline').Foreground = Brush '#FF4265'
-        (Find-El 'PctLabel').Foreground = Brush '#FF4265'
+        (Find-El 'StageHeadline').Foreground = Brush '#FF6B81'
+        (Find-El 'PctLabel').Foreground = Brush '#FF6B81'
         (Find-El 'SpeedLine').Text = "$($st.error)"
         (Find-El 'SpeedLine').Foreground = Brush '#FF879E'
+        Set-ProgressBar 100 'error'
         return
     }
 
@@ -1114,10 +1170,10 @@ $pollTimer.Add_Tick({
         $etaStr = ''
         if ($script:smoothBps -gt 100KB) {
             $remSec = [int](([double]$st.totalBytes - $curB) / $script:smoothBps)
-            if ($remSec -ge 60) { $etaStr = "  //  ~$([int][Math]::Floor($remSec / 60))m $($remSec % 60)s left" }
-            else { $etaStr = "  //  ~${remSec}s left" }
+            if ($remSec -ge 60) { $etaStr = "  $dot  ~$([int][Math]::Floor($remSec / 60))m $($remSec % 60)s left" }
+            else { $etaStr = "  $dot  ~${remSec}s left" }
         }
-        $spdPart = if ($mbps -ge 0.1) { ('  //  {0:N1} MB/s' -f $mbps) } else { '' }
+        $spdPart = if ($mbps -ge 0.1) { ('  {0}  {1:N1} MB/s' -f $dot, $mbps) } else { '' }
         $speedText = "$(Format-GB $curB) / $(Format-GB ([double]$st.totalBytes))$spdPart$etaStr"
     } elseif ($stage -eq 3 -and $st.PSObject.Properties['watchFile'] -and $st.watchFile -and $st.PSObject.Properties['totalBytes'] -and [double]$st.totalBytes -gt 0) {
         $fi = Get-Item -LiteralPath "$($st.watchFile)" -ErrorAction SilentlyContinue
@@ -1129,10 +1185,10 @@ $pollTimer.Add_Tick({
     }
 
     if ($speedText) { (Find-El 'SpeedLine').Text = $speedText }
-    Set-ProgressBar $pct
+    Set-ProgressBar $pct $(if ($isDone) { 'done' } else { 'running' })
     if ($isDone) {
-        (Find-El 'StageHeadline').Foreground = Brush '#7CEBFF'
-        (Find-El 'PctLabel').Foreground = Brush '#7CEBFF'
+        (Find-El 'StageHeadline').Foreground = Brush '#4FD8A0'
+        (Find-El 'PctLabel').Foreground = Brush '#4FD8A0'
     }
 })
 $pollTimer.Start()
