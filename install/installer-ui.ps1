@@ -1722,8 +1722,9 @@ $pollTimer.Add_Tick({
     if (Test-Path -LiteralPath $g) { Start-Process $g }
 })
 (Find-El 'DoneHelperBtn').Add_Click({
-    $ui = Join-Path $script:finalDir 'helper-ui.ps1'
-    if (-not (Test-Path -LiteralPath $ui)) { $ui = Join-Path $PSScriptRoot 'helper-ui.ps1' }
+    # The installed one, opened as the signed-in user (this window runs as administrator): common.ps1
+    if (Test-Path -LiteralPath (Join-Path $script:finalDir 'helper-ui.ps1')) { Start-VoiceStudio $script:finalDir; return }
+    $ui = Join-Path $PSScriptRoot 'helper-ui.ps1'
     if (Test-Path -LiteralPath $ui) {
         Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden `
             -ArgumentList '-STA', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$ui`""

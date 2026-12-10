@@ -83,6 +83,69 @@ $problems = @($checks | Where-Object { $_.Level -eq 'problem' })
 Check 'Get-VoiceChecks runs in strict mode and finds a missing voice' ($problems.Count -ge 2 -and @($problems | Where-Object { $_.Fix -match 'Install Kafka' }).Count -ge 1) "$why $(($checks | ForEach-Object { "$($_.Level) $($_.Name)" }) -join '; ')"
 $shown = @(Show-VoiceChecks $checks)
 Check 'Show-VoiceChecks returns the problems' ($shown.Count -eq $problems.Count)
+# Versions: kit-v0.12.0 is Alpha 0.12.0, the first kits kit-v1 .. kit-v11 count as 0.1.0 .. 0.11.0.
+Set-StrictMode -Version 2
+Check 'Get-KitVersion: a first kit tag is 0.N.0' ((Get-KitVersion 'kit-v11') -eq [version]'0.11.0')
+Check 'Get-KitVersion: a 0.x.y tag' ((Get-KitVersion 'kit-v0.12.3') -eq [version]'0.12.3')
+Check 'Get-KitVersion: a kit-version.txt line' ((Get-KitVersion 'kit-v0.12.0 (1a2b3c4)') -eq [version]'0.12.0' -and (Get-KitVersion 'v9') -eq [version]'0.9.0')
+Check 'Get-KitVersion: no version' ((Get-KitVersion 'from the repository') -eq [version]'0.0.0' -and (Get-KitVersion '') -eq [version]'0.0.0')
+Check 'Get-KitVersion: 0.12.0 is newer than the eleventh kit' ((Get-KitVersion 'kit-v0.12.0') -gt (Get-KitVersion 'kit-v11'))
+Check 'Format-KitVersion reads Alpha 0.x.y' ((Format-KitVersion 'kit-v11') -eq 'Alpha 0.11.0' -and (Format-KitVersion 'v0.12.1 (abc)') -eq 'Alpha 0.12.1' -and (Format-KitVersion 'kit-v1.0.0') -eq '1.0.0' -and (Format-KitVersion 'dev') -eq '')
+# GitHub's releases list, through Windows PowerShell 5.1's ConvertFrom-Json (which hands back a JSON array as
+# one object: Voice Studio's first update check skipped every release because of it).
+$releasesJson = @'
+[
+  {"tag_name": "kit-v0.13.0", "draft": true,  "prerelease": true,  "assets": [{"name": "kit.json"}]},
+  {"tag_name": "kit-v0.12.1", "draft": false, "prerelease": true,  "assets": [{"name": "KafkaTTS_v0.12.1.zip.001"}]},
+  {"tag_name": "kit-v0.12.0", "draft": false, "prerelease": true,  "assets": [{"name": "KafkaTTS_update.zip"}, {"name": "kit.json"}]},
+  {"tag_name": "kit-v11",     "draft": false, "prerelease": true,  "assets": [{"name": "kit.json"}]},
+  {"tag_name": "kit-v8",      "draft": false, "prerelease": false, "assets": [{"name": "kit.json"}]},
+  {"tag_name": "voices-1",    "draft": false, "prerelease": false, "assets": [{"name": "kit.json"}]}
+]
+'@
+try {
+    $alpha = Select-KitUpdate $releasesJson 'kit-v9' 'alpha'
+    $stable = Select-KitUpdate $releasesJson 'kit-v7' 'stable'
+    $none = Select-KitUpdate $releasesJson 'kit-v0.12.0' 'alpha'
+    $stableNone = Select-KitUpdate $releasesJson 'kit-v8' 'stable'
+    $fresh = Select-KitUpdate $releasesJson '' 'alpha'
+    $single = Select-KitUpdate '{"tag_name": "kit-v0.12.0", "draft": false, "assets": [{"name": "kit.json"}]}' 'kit-v11' 'alpha'
+    $why = ''
+} catch { $alpha = $stable = $none = $stableNone = $fresh = $single = $null; $why = "$_" }
+Check 'Select-KitUpdate: alpha takes the newest ready kit (not a draft, not one still uploading)' ($alpha -and $alpha.tag_name -eq 'kit-v0.12.0') "got '$(if ($alpha) { $alpha.tag_name })' $why"
+Check 'Select-KitUpdate: stable skips pre-releases' ($stable -and $stable.tag_name -eq 'kit-v8') "got '$(if ($stable) { $stable.tag_name })' $why"
+Check 'Select-KitUpdate: nothing newer, nothing to offer' ($null -eq $none -and $null -eq $stableNone) $why
+Check 'Select-KitUpdate: with no version installed, the newest ready kit' ($fresh -and $fresh.tag_name -eq 'kit-v0.12.0') $why
+Check 'Select-KitUpdate: a single release (not a list)' ($single -and $single.tag_name -eq 'kit-v0.12.0') $why
+# What is installed: the install folder's own kit-version.txt first (written while installing), then the
+# one-line installer's note (written only after the installer window closes: it said V9 after an update).
+$verDir = Join-Path ([IO.Path]::GetTempPath()) "kafka_ver_$PID"
+$savedAppData = $env:LOCALAPPDATA
+try {
+    New-Item -ItemType Directory -Force -Path (Join-Path $verDir 'KafkaKit'), (Join-Path $verDir 'app') | Out-Null
+    Set-Content -LiteralPath (Join-Path $verDir 'KafkaKit\installed.txt') -Value 'kit-v9'
+    $env:LOCALAPPDATA = $verDir
+    $noteOnly = Get-InstalledKitTag @((Join-Path $verDir 'app'))
+    Set-Content -LiteralPath (Join-Path $verDir 'app\kit-version.txt') -Value 'kit-v11 (1a2b3c4)'
+    $both = Get-InstalledKitTag @('', (Join-Path $verDir 'app'))
+    $why = ''
+} catch { $noteOnly = $both = ''; $why = "$_" } finally { $env:LOCALAPPDATA = $savedAppData }
+Check "Get-InstalledKitTag: the install folder's kit-version.txt comes first" ($both -eq 'kit-v11 (1a2b3c4)') "got '$both' $why"
+Check "Get-InstalledKitTag: else the one-line installer's note" ($noteOnly -eq 'kit-v9') "got '$noteOnly' $why"
+Remove-Item -Recurse -Force $verDir -ErrorAction SilentlyContinue
+# An open Voice Studio is closed before an update replaces its files (a stand-in: a powershell.exe whose
+# command line names helper-ui.ps1, with no window, so it takes the Terminate path).
+try { $wasOpen = Stop-VoiceStudio; $why = '' } catch { $wasOpen = $null; $why = "$_" }
+Check 'Stop-VoiceStudio with none open (strict mode)' ($wasOpen -eq $false) $why
+Set-StrictMode -Off
+$studio = Start-Process -FilePath powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 60 # helper-ui.ps1'
+Start-Sleep -Seconds 2
+Set-StrictMode -Version 2
+try { $wasOpen = Stop-VoiceStudio; $why = '' } catch { $wasOpen = $null; $why = "$_" }
+Set-StrictMode -Off
+Check 'Stop-VoiceStudio closes an open Voice Studio and says it was open' ($wasOpen -eq $true -and $studio.HasExited) "$why (exited: $($studio.HasExited))"
+try { if (-not $studio.HasExited) { $studio.Kill() } } catch { }
+
 $saved = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $install 'test-voice.ps1') -Voice 'Kafka Not Installed' -NoPlay 2>&1 | ForEach-Object { "$_" }) -join ' '
 $code = $LASTEXITCODE

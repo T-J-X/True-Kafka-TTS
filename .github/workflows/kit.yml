@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Kit version (the release is kit-<version>, the kit folder KafkaTTS_<version>)"
-        default: "v8"
+        description: "Version as 0.MINOR.PATCH, e.g. 0.12.0 (every 0.x.y reads as Alpha 0.x.y): the release is kit-v0.12.0, the kit folder KafkaTTS_v0.12.0. The first kits, kit-v1 to kit-v11, count as 0.1.0 to 0.11.0"
+        default: "0.12.0"
         required: true
       channel:
         description: "Release channel (alpha publishes as a GitHub pre-release; stable publishes as Latest)"
@@ -40,15 +40,18 @@ jobs:
     timeout-minutes: 300
     env:
       WORK: /mnt/kafka-kit
-      VERSION: ${{ inputs.version }}
+      VERSION_INPUT: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Check the version name
+      - name: Check the version (0.MINOR.PATCH; the release is kit-v0.MINOR.PATCH)
         run: |
-          [[ "$VERSION" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "version may only have letters, digits, . _ -"; exit 1; }
+          v="${VERSION_INPUT#v}"; v="${v#kit-v}"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version must be MAJOR.MINOR.PATCH, like 0.12.0 (got '$VERSION_INPUT')"; exit 1; }
+          echo "VERSION=v$v" >> "$GITHUB_ENV"
+          echo "kit version v$v: release kit-v$v" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Room on /mnt (inputs ~8 GB, the zip ~8 GB, its parts ~8 GB)
         run: |
           sudo mkdir -p "$WORK"
@@ -100,10 +103,10 @@ jobs:
           tag="kit-${VERSION}"
           cd "$WORK/release"
           if [ "$CHANNEL" = "alpha" ]; then
-            title="Kafka voice kit ${VERSION} [Alpha]"
+            title="True Kafka TTS Alpha ${VERSION#v}"
             pre_flag="--prerelease"
           else
-            title="Kafka voice kit ${VERSION}"
+            title="True Kafka TTS ${VERSION#v}"
             pre_flag="--prerelease=false"
           fi
           if gh release view "$tag" >/dev/null 2>&1; then

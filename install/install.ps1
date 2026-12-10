@@ -236,6 +236,10 @@ if ($clone) {
 Write-GlitchStep 2 7 'DEPLOYING RUST BRIDGE, PIPER FALLBACK & SIGNING CERTIFICATES'
 $taskWasOn = Suspend-ServerTask  # re-registered (enabled) below; enabled again if the install stops
 Stop-KafkaTray    # it runs from the venv too
+# An open Voice Studio would keep running (and showing) the old version, and opening it again would only bring
+# that one to the front: close it now, open it again at the end.
+$studioWasOpen = $false
+try { $studioWasOpen = Stop-VoiceStudio } catch { }
 Stop-KafkaServer  # a running server holds files in the venv and the server folder
 $dll = Find-BridgeDll -Kit $Kit
 $dllSum = Join-Path $Kit 'bridge\dist\kafka_sapi.dll.sha256'
@@ -247,7 +251,9 @@ if ($dll -like '*\bridge\dist\kafka_sapi.dll' -and (Test-Path $dllSum)) {
     }
 }
 New-Item -ItemType Directory -Force -Path $InstallDir, (Join-Path $InstallDir 'server') | Out-Null
+# What Voice Studio and the tray show as the installed version (Alpha 0.x.y): this kit's, or none
 if (Test-Path -LiteralPath $versionFile) { Copy-Item -LiteralPath $versionFile (Join-Path $InstallDir 'kit-version.txt') -Force }
+else { Remove-Item -LiteralPath (Join-Path $InstallDir 'kit-version.txt') -Force -ErrorAction SilentlyContinue }
 $dllTarget = Join-Path $InstallDir 'kafka_sapi.dll'
 try {
     Copy-Item $dll $dllTarget -Force
@@ -624,6 +630,10 @@ Write-Host "  In WoW: start the game AFTER this install (it reads the voice list
 Write-Host "  The tray icon turns green when Kafka is ready; right-click it for Test voice, How to Use (Tutorial), or Kafka Doctor."
 Write-Host "  Logs: %LOCALAPPDATA%\KafkaTTS (server.log, qwen.log, bridge.log, tray.log)"
 Write-Host "  Pronunciations: $lexicon (applies on the next line, no restart)"
+if ($studioWasOpen) {
+    Write-Host '  Opening Voice Studio again (it was open when the update started).'
+    try { Start-VoiceStudio $InstallDir } catch { Write-Warning "could not open Voice Studio again ($($_.Exception.Message)): it is in the Start menu" }
+}
 $finished = $true
 
 if ($interactiveInstall) {

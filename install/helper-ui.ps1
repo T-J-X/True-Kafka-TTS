@@ -1148,7 +1148,7 @@ $xamlRaw = @'
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
-              <Ellipse Grid.Column="0" Width="7" Height="7" Fill="{DynamicResource ThemeOk}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+              <Ellipse x:Name="UpdateBannerDot" Grid.Column="0" Width="7" Height="7" Fill="{DynamicResource ThemeOk}" VerticalAlignment="Center" Margin="0,0,10,0"/>
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
                 <TextBlock x:Name="UpdateBannerTitle" Text="UPDATE READY" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeOk}"/>
                 <TextBlock x:Name="UpdateBannerDesc" Text="A new True Kafka TTS release is ready on GitHub." Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInk}"/>
@@ -2908,31 +2908,21 @@ $animTimer.Add_Tick({
 })
 $animTimer.Start()
 
-# ---- Background GitHub Release Update Checker (only notifies when a newer kit-* release has kit.json ready) ----
+# ---- Updates from GitHub Releases ----
+# A check is a background download that a timer looks at from this (the window's) thread: a .NET event
+# handler would run script on another thread, which PowerShell cannot do. Only kit-* releases with kit.json
+# uploaded count, and versions read as Alpha 0.x.y (common.ps1: Select-KitUpdate, Format-KitVersion).
 $script:dismissedUpdateTag = ''
 $script:availableUpdateTag = ''
+$script:updateTask = $null
 $script:updateClient = $null
+$script:manualUpdateCheck = $false
+$script:updateStarted = [DateTime]::MinValue
 
-function Get-KitTagNumber([string]$tag) {
-    if ($tag -and ($tag.Trim() -match '(?:kit-)?v(\d+)')) { return [int]$Matches[1] }
-    return 0
-}
-
-function Get-InstalledKitTag {
-    $kitInstalled = Join-Path $env:LOCALAPPDATA 'KafkaKit\installed.txt'
-    if (Test-Path -LiteralPath $kitInstalled) {
-        $t = (Get-Content -LiteralPath $kitInstalled -TotalCount 1 -ErrorAction SilentlyContinue)
-        if ($t -and $t.Trim()) { return $t.Trim() }
-    }
-    foreach ($base in @($AppRoot, $Here, (Split-Path $Here -Parent))) {
-        if (-not $base) { continue }
-        $vf = Join-Path $base 'kit-version.txt'
-        if (Test-Path -LiteralPath $vf) {
-            $v = (Get-Content -LiteralPath $vf -TotalCount 1 -ErrorAction SilentlyContinue)
-            if ($v -and $v.Trim()) { return $v.Trim() }
-        }
-    }
-    return ''
+function Get-StudioKitTag {
+    $tag = Get-InstalledKitTag @($AppRoot, $Here, (Split-Path $Here -Parent))
+    if (-not $tag -and $PreviewState -ne 'auto') { $tag = 'kit-v11' }   # previews and CI shots
+    return $tag
 }
 
 function Get-UpdateChannel {
@@ -2942,12 +2932,8 @@ function Get-UpdateChannel {
 }
 
 function Update-StudioVersionLabel {
-    $dot = [char]0x00B7
-    $ch = (Get-UpdateChannel).ToUpper()
-    $tag = Get-InstalledKitTag
-    $verNum = Get-KitTagNumber $tag
-    $verPart = if ($verNum -gt 0) { "V$verNum $ch" } elseif ($PreviewState -ne 'auto') { "V10 $ch" } else { $ch }
-    (Find-El 'StudioVersionLabel').Text = "VOICE STUDIO  $dot  $verPart"
+    $name = Format-KitVersion (Get-StudioKitTag)
+    (Find-El 'StudioVersionLabel').Text = if ($name) { "VOICE STUDIO  $([char]0x00B7)  $($name.ToUpper())" } else { 'VOICE STUDIO' }
 }
 
 function Set-UpdateChannel([string]$ch) {
@@ -2957,107 +2943,129 @@ function Set-UpdateChannel([string]$ch) {
         Set-ItemProperty -Path 'HKCU:\SOFTWARE\KafkaTTS' -Name 'UpdateChannel' -Value $norm
     } catch { }
     (Find-El 'UpdateChannelBtn').Content = $norm.ToUpper()
-    Update-StudioVersionLabel
+    (Find-El 'UpdateCheckBtn').ToolTip = "Check for updates ($norm channel)"
     return $norm
 }
 
-$script:updateChannel = Get-UpdateChannel
-(Find-El 'UpdateChannelBtn').Content = $script:updateChannel.ToUpper()
-(Find-El 'UpdateCheckBtn').ToolTip   = "Check for updates ($($script:updateChannel.ToUpper()) channel)"
-Update-StudioVersionLabel
+function Show-UpdateBanner([string]$State, [string]$Title, [string]$Desc) {
+    # $State: checking, ready, current or failed
+    $tone = switch ($State) { 'ready' { 'ThemeOk' } 'failed' { 'ThemeWarn' } default { 'ThemeAccent' } }
+    (Find-El 'UpdateBannerTitle').Text = $Title
+    (Find-El 'UpdateBannerTitle').Foreground = $window.Resources[$tone]
+    (Find-El 'UpdateBannerDot').Fill = $window.Resources[$tone]
+    (Find-El 'UpdateBanner').BorderBrush = if ($State -in 'ready', 'failed') { $window.Resources[$tone] } else { $window.Resources['ThemeEdge'] }
+    (Find-El 'UpdateBannerDesc').Text = $Desc
+    (Find-El 'UpdateNowBtn').Visibility = if ($State -eq 'ready') { 'Visible' } else { 'Collapsed' }
+    (Find-El 'UpdateBanner').Visibility = 'Visible'
+}
+
+function Stop-UpdateDownload {
+    $updatePoll.Stop()
+    try { if ($script:updateClient) { $script:updateClient.CancelAsync(); $script:updateClient.Dispose() } } catch { }
+    $script:updateClient = $null
+    $script:updateTask = $null
+}
+
+function Complete-UpdateCheck([string]$Json) {
+    # $Json: GitHub's releases list, or '' when it could not be had.
+    $wasManual = $script:manualUpdateCheck
+    $script:manualUpdateCheck = $false
+    $ch = $script:updateChannel
+    $dot = [char]0x00B7
+    $have = Get-StudioKitTag
+    $haveName = Format-KitVersion $have
+    Update-StudioVersionLabel
+    $best = $null
+    if ($Json) {
+        try { $best = Select-KitUpdate $Json $have $ch } catch {
+            if ($env:KAFKA_UI_SHOT) { [Console]::Out.WriteLine("ui-warn: update check: $($_.Exception.Message)") }
+            $Json = ''
+        }
+    }
+    if (-not $Json) {
+        if ($wasManual) { Show-UpdateBanner 'failed' 'UPDATE CHECK FAILED' 'Could not read GitHub Releases just now. Try again in a moment.' }
+        return
+    }
+    if ($best) {
+        $tag = "$($best.tag_name)"
+        $name = Format-KitVersion $tag
+        if (-not $name) { $name = $tag }
+        $script:availableUpdateTag = $tag
+        (Find-El 'UpdateBtnDot').Visibility = 'Visible'
+        (Find-El 'UpdateCheckBtn').ToolTip = "Update ready: $name (click to see it)"
+        if ($env:KAFKA_UI_SHOT) { [Console]::Out.WriteLine("ui-info: update ready $tag") }
+        if ($wasManual -or $tag -ne $script:dismissedUpdateTag) {
+            $from = if ($haveName) { "You have $haveName. " } else { '' }
+            Show-UpdateBanner 'ready' "UPDATE READY  $dot  $($name.ToUpper())" "$($from)A fast update from the $ch channel keeps your voice model and settings."
+        }
+    } else {
+        $script:availableUpdateTag = ''
+        (Find-El 'UpdateBtnDot').Visibility = 'Collapsed'
+        (Find-El 'UpdateCheckBtn').ToolTip = "Check for updates ($ch channel)"
+        if ($wasManual) {
+            $label = if ($haveName) { $haveName.ToUpper() } else { 'NEWEST' }
+            Show-UpdateBanner 'current' "UP TO DATE  $dot  $label" "Nothing newer is ready on the $ch channel."
+        }
+    }
+}
+
+$updatePoll = New-Object Windows.Threading.DispatcherTimer
+$updatePoll.Interval = [TimeSpan]::FromMilliseconds(400)
+$updatePoll.Add_Tick({
+    $t = $script:updateTask
+    if (-not $t) { $updatePoll.Stop(); return }
+    if (-not $t.IsCompleted) {
+        if (([DateTime]::Now - $script:updateStarted).TotalSeconds -gt 45) { Stop-UpdateDownload; Complete-UpdateCheck '' }
+        return
+    }
+    $json = if ("$($t.Status)" -eq 'RanToCompletion') { "$($t.Result)" } else { '' }
+    Stop-UpdateDownload
+    Complete-UpdateCheck $json
+})
 
 function Start-UpdateCheck([switch]$Manual) {
-    if (($PreviewState -or $env:KAFKA_UI_SHOT) -and -not $Manual) { return }
-    if ($null -ne $script:updateClient) { return }
+    # On its own (at start and every 30 minutes) only in real use: not in previews or CI shots, unless a shot
+    # hands in a releases list (KAFKA_UI_RELEASES, a JSON file).
+    if (-not $Manual -and -not $env:KAFKA_UI_RELEASES -and ($PreviewState -ne 'auto' -or $env:KAFKA_UI_SHOT)) { return }
     $script:updateChannel = Get-UpdateChannel
-    $chUpper = $script:updateChannel.ToUpper()
-    (Find-El 'UpdateChannelBtn').Content = $chUpper
-    $script:manualUpdateCheck = [bool]$Manual
+    (Find-El 'UpdateChannelBtn').Content = $script:updateChannel.ToUpper()
     if ($Manual) {
+        $script:manualUpdateCheck = $true
         $script:dismissedUpdateTag = ''
-        $dot = [char]0x00B7
-        (Find-El 'UpdateBannerTitle').Text = "$chUpper  $dot  CHECKING FOR UPDATES..."
-        (Find-El 'UpdateBannerTitle').Foreground = $window.Resources['ThemeAccent']
-        (Find-El 'UpdateBanner').BorderBrush = $window.Resources['ThemeEdge']
-        (Find-El 'UpdateBannerDesc').Text  = "Checking GitHub Releases ($($script:updateChannel) channel)..."
-        (Find-El 'UpdateNowBtn').Visibility = 'Collapsed'
-        (Find-El 'UpdateBanner').Visibility = 'Visible'
+        Show-UpdateBanner 'checking' "CHECKING FOR UPDATES  $([char]0x00B7)  $($script:updateChannel.ToUpper()) CHANNEL" 'Asking GitHub Releases for the newest kit...'
+    }
+    if ($script:updateTask) {
+        if (([DateTime]::Now - $script:updateStarted).TotalSeconds -lt 45) { return }   # its answer shows the banner
+        Stop-UpdateDownload
+    }
+    if ($env:KAFKA_UI_RELEASES) {
+        $json = ''
+        try { $json = [IO.File]::ReadAllText($env:KAFKA_UI_RELEASES) } catch { }
+        Complete-UpdateCheck $json
+        return
     }
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         $wc = New-Object Net.WebClient
+        $wc.Encoding = [Text.Encoding]::UTF8
         $wc.Headers.Add('User-Agent', 'True-Kafka-TTS-Helper')
         $wc.Headers.Add('Accept', 'application/vnd.github+json')
-        $wc.Add_DownloadStringCompleted({
-            param($sender, $ev)
-            $script:updateClient = $null
-            $wasManual = $script:manualUpdateCheck
-            $script:manualUpdateCheck = $false
-            $ch = $script:updateChannel
-            $chU = $ch.ToUpper()
-            try { $sender.Dispose() } catch { }
-            if ($ev.Error -or $ev.Cancelled -or -not $ev.Result) {
-                if ($wasManual) {
-                    $window.Dispatcher.Invoke([action]{
-                        (Find-El 'UpdateBannerTitle').Text = "$chU  UPDATE CHECK FAILED"
-                        (Find-El 'UpdateBannerTitle').Foreground = $window.Resources['ThemeWarn']
-                        (Find-El 'UpdateBanner').BorderBrush = $window.Resources['ThemeWarn']
-                        (Find-El 'UpdateBannerDesc').Text  = 'Could not reach GitHub right now. Try again in a moment.'
-                        (Find-El 'UpdateNowBtn').Visibility = 'Collapsed'
-                        (Find-El 'UpdateBanner').Visibility = 'Visible'
-                    })
-                }
-                return
-            }
-            try {
-                $rels = @($ev.Result | ConvertFrom-Json)
-                $installedTag = Get-InstalledKitTag
-                $installedNum = Get-KitTagNumber $installedTag
-                $best = $null; $bestNum = $installedNum
-                $latestReady = $null; $latestReadyNum = 0
-                foreach ($r in $rels) {
-                    if ($r.draft -or -not $r.tag_name -or ($r.tag_name -notlike 'kit-*')) { continue }
-                    if ($ch -eq 'stable' -and $r.prerelease) { continue }
-                    $assets = @($r.assets)
-                    $hasKitJson = (@($assets | Where-Object { $_.name -eq 'kit.json' }).Count -gt 0)
-                    if (-not $hasKitJson) { continue }
-                    $num = Get-KitTagNumber "$($r.tag_name)"
-                    if ($num -gt $latestReadyNum) { $latestReadyNum = $num; $latestReady = $r }
-                    if ($num -gt $bestNum) { $bestNum = $num; $best = $r }
-                }
-                $dot = [char]0x00B7
-                if ($best -and ($wasManual -or "$($best.tag_name)" -ne $script:dismissedUpdateTag)) {
-                    $tag = "$($best.tag_name)"
-                    $script:availableUpdateTag = $tag
-                    $window.Dispatcher.Invoke([action]{
-                        (Find-El 'UpdateBtnDot').Visibility = 'Visible'
-                        (Find-El 'UpdateCheckBtn').ToolTip  = "Update ready ($chU): $tag (click to view)"
-                        (Find-El 'UpdateBannerTitle').Text = "$chU  $dot  UPDATE READY  $dot  $($tag.ToUpper())"
-                        (Find-El 'UpdateBannerTitle').Foreground = $window.Resources['ThemeOk']
-                        (Find-El 'UpdateBanner').BorderBrush = $window.Resources['ThemeOk']
-                        (Find-El 'UpdateBannerDesc').Text  = 'Fast update ready on GitHub (keeps your model and settings).'
-                        (Find-El 'UpdateNowBtn').Visibility = 'Visible'
-                        (Find-El 'UpdateBanner').Visibility = 'Visible'
-                    })
-                } elseif ($wasManual) {
-                    $verLabel = if ($installedTag) { $installedTag.ToUpper() } elseif ($latestReady) { "$($latestReady.tag_name)".ToUpper() } else { 'LATEST' }
-                    $window.Dispatcher.Invoke([action]{
-                        (Find-El 'UpdateBtnDot').Visibility = 'Collapsed'
-                        (Find-El 'UpdateCheckBtn').ToolTip  = "Check for updates ($chU channel)"
-                        (Find-El 'UpdateBannerTitle').Text = "$chU  $dot  UP TO DATE  $dot  $verLabel"
-                        (Find-El 'UpdateBannerTitle').Foreground = $window.Resources['ThemeAccent']
-                        (Find-El 'UpdateBanner').BorderBrush = $window.Resources['ThemeEdge']
-                        (Find-El 'UpdateBannerDesc').Text  = "You are running the newest ready release on the $ch channel."
-                        (Find-El 'UpdateNowBtn').Visibility = 'Collapsed'
-                        (Find-El 'UpdateBanner').Visibility = 'Visible'
-                    })
-                }
-            } catch { }
-        })
         $script:updateClient = $wc
-        $wc.DownloadStringAsync((New-Object Uri('https://api.github.com/repos/T-J-X/True-Kafka-TTS/releases?per_page=20')))
-    } catch { $script:updateClient = $null }
+        $script:updateStarted = [DateTime]::Now
+        $script:updateTask = $wc.DownloadStringTaskAsync('https://api.github.com/repos/T-J-X/True-Kafka-TTS/releases?per_page=50')
+        $updatePoll.Start()
+    } catch {
+        Stop-UpdateDownload
+        Complete-UpdateCheck ''
+    }
 }
+
+$script:updateChannel = Get-UpdateChannel
+(Find-El 'UpdateChannelBtn').Content = $script:updateChannel.ToUpper()
+(Find-El 'UpdateCheckBtn').ToolTip = "Check for updates ($($script:updateChannel) channel)"
+Update-StudioVersionLabel
+# An update installed while this window was open (or the version changing under it) shows on return to it
+$window.Add_Activated({ Update-StudioVersionLabel })
 
 (Find-El 'UpdateCheckBtn').Add_Click({ Start-UpdateCheck -Manual })
 (Find-El 'UpdateChannelBtn').Add_Click({
@@ -3067,7 +3075,8 @@ function Start-UpdateCheck([switch]$Manual) {
 })
 (Find-El 'UpdateNowBtn').Add_Click({
     $ch = Get-UpdateChannel
-    $cmd = "`$env:KAFKA_UPDATE_CHANNEL='$ch'; irm https://raw.githubusercontent.com/T-J-X/True-Kafka-TTS/main/get-kafka.ps1 | iex"
+    # KAFKA_KIT_PAUSE: after a stop the window waits for Enter, so what went wrong can be read
+    $cmd = "`$env:KAFKA_UPDATE_CHANNEL='$ch'; `$env:KAFKA_KIT_PAUSE='1'; irm https://raw.githubusercontent.com/T-J-X/True-Kafka-TTS/main/get-kafka.ps1 | iex"
     Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $cmd
 })
 (Find-El 'DismissUpdateBtn').Add_Click({
@@ -3091,7 +3100,7 @@ $window.Add_Closed({
     $animTimer.Stop()
     $pollTimer.Stop()
     $updateTimer.Stop()
-    try { if ($script:updateClient) { $script:updateClient.CancelAsync() } } catch { }
+    Stop-UpdateDownload
     try { $mutex.ReleaseMutex(); $mutex.Dispose() } catch { }
 })
 

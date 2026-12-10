@@ -58,14 +58,34 @@ def log_dir() -> Path:
     return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "KafkaTTS"
 
 
-def parse_kit_version(tag: str) -> int:
-    m = re.search(r"(?:kit-)?v(\d+)", str(tag or "").strip(), re.IGNORECASE)
-    return int(m.group(1)) if m else 0
+# A kit is tagged kit-v0.12.0 and reads "Alpha 0.12.0" (every 0.x.y is an Alpha); the first kits, kit-v1 ..
+# kit-v11, count as 0.1.0 .. 0.11.0. common.ps1 (Voice Studio, the installer) and get-kafka.ps1 read them alike.
+KIT_VERSION = re.compile(r"(?<![A-Za-z0-9])v(\d{1,6})(?:\.(\d{1,6}))?(?:\.(\d{1,6}))?", re.IGNORECASE)
+
+
+def parse_kit_version(tag: str) -> tuple[int, int, int]:
+    m = KIT_VERSION.search(str(tag or "").strip())
+    if not m:
+        return (0, 0, 0)
+    if m.group(2) is None:
+        return (0, int(m.group(1)), 0)
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
+
+
+def format_kit_version(tag: str) -> str:
+    """'Alpha 0.12.0' (a 1.x or later is just '1.2.0'); '' when the tag has no version."""
+    ver = parse_kit_version(tag)
+    if ver == (0, 0, 0):
+        return ""
+    num = ".".join(str(n) for n in ver)
+    return f"Alpha {num}" if ver[0] == 0 else num
 
 
 def installed_kit_version(install_dir: Path = HERE, local_appdata: Optional[Path] = None) -> str:
+    """The install folder's kit-version.txt (install.ps1 writes it while installing), else get-kafka.ps1's
+    note, which it writes only once the installer window is closed (read first, it still said V9 after an update)."""
     base = local_appdata or Path(os.environ.get("LOCALAPPDATA") or Path.home())
-    for candidate in (base / "KafkaKit" / "installed.txt", install_dir / "kit-version.txt"):
+    for candidate in (install_dir / "kit-version.txt", base / "KafkaKit" / "installed.txt"):
         try:
             if candidate.is_file():
                 line = candidate.read_text(encoding="utf-8", errors="replace").splitlines()[0].strip()
@@ -103,10 +123,10 @@ def write_update_channel(channel: str) -> str:
 def find_ready_release(releases: list, installed_tag: str, channel: str = "alpha") -> Optional[str]:
     """Return the newest non-draft kit-* tag that has kit.json uploaded (full build green) and is newer
     than `installed_tag`, respecting `channel` ('alpha' includes pre-releases; 'stable' skips them)."""
-    have_num = parse_kit_version(installed_tag)
+    have = parse_kit_version(installed_tag)
     ch = str(channel or "alpha").strip().lower()
     best_tag: Optional[str] = None
-    best_num = have_num
+    best = have
     for rel in releases or ():
         if not isinstance(rel, dict) or rel.get("draft"):
             continue
@@ -118,9 +138,9 @@ def find_ready_release(releases: list, installed_tag: str, channel: str = "alpha
         assets = rel.get("assets") or ()
         if not any(isinstance(a, dict) and a.get("name") == "kit.json" for a in assets):
             continue
-        num = parse_kit_version(tag)
-        if num > best_num:
-            best_num = num
+        ver = parse_kit_version(tag)
+        if ver > best:
+            best = ver
             best_tag = tag
     return best_tag
 
@@ -703,9 +723,10 @@ class Tray:
                             pass
                     if should_notify:
                         log.info("update ready on GitHub: %s", tag)
+                        name = format_kit_version(tag) or tag
                         self.notify(
                             "True Kafka TTS update ready",
-                            f"{tag} is ready on GitHub. Right-click Kafka's tray icon -> Download update ({tag}).",
+                            f"{name} is ready on GitHub. Right-click Kafka's tray icon -> Download update ({name}).",
                         )
             finally:
                 self._update_checking = False
@@ -787,7 +808,8 @@ class Tray:
 
     def download_update(self, *_):
         ch = read_update_channel()
-        cmd_str = f"$env:KAFKA_UPDATE_CHANNEL='{ch}'; {ONE_LINE_INSTALLER}"
+        # KAFKA_KIT_PAUSE: the window waits for Enter after a stop, so what went wrong can be read
+        cmd_str = f"$env:KAFKA_UPDATE_CHANNEL='{ch}'; $env:KAFKA_KIT_PAUSE='1'; {ONE_LINE_INSTALLER}"
         cmd = [powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd_str]
         subprocess.Popen(cmd, creationflags=CREATE_NEW_CONSOLE if sys.platform == "win32" else 0)
 
@@ -809,13 +831,15 @@ class Tray:
                 self.update_tag = tag
                 if self.icon is not None:
                     self.icon.update_menu()
-                self.notify(f"{PROJECT_NAME} update ready ({ch})",
-                            f"{tag} is ready on GitHub. Click 'Download update ({tag})' in the tray menu for a fast update.")
+                name = format_kit_version(tag) or tag
+                self.notify(f"{PROJECT_NAME} update ready ({ch} channel)",
+                            f"{name} is ready on GitHub. Click 'Download update ({name})' in the tray menu for a fast update.")
             else:
                 self.update_tag = None
                 if self.icon is not None:
                     self.icon.update_menu()
-                self.notify(PROJECT_NAME, f"You are up to date on {ch} ({cur or 'latest'}).")
+                have = format_kit_version(cur) or cur or "the newest kit"
+                self.notify(PROJECT_NAME, f"You are up to date: {have} ({ch} channel).")
         threading.Thread(target=_run, name="kafkatray-update-manual", daemon=True).start()
 
     def doctor(self, *_):
@@ -870,9 +894,11 @@ class Tray:
                         enabled=False, visible=lambda _item: i < len(self.lines["checks"]))
 
         return Menu(
-            Item(f"{PROJECT_NAME} by {PROJECT_AUTHOR}", None, enabled=False),
+            Item(lambda _item: f"{PROJECT_NAME} by {PROJECT_AUTHOR}  {format_kit_version(installed_kit_version(HERE))}".rstrip(),
+                 None, enabled=False),
             Item("Open True Kafka Helper", self.open_tutorial_popup, default=True),
-            Item(lambda _item: f"Download update ({self.update_tag})" if self.update_tag else "Download update",
+            Item(lambda _item: (f"Download update ({format_kit_version(self.update_tag) or self.update_tag})"
+                                if self.update_tag else "Download update"),
                  self.download_update, visible=lambda _item: bool(self.update_tag)),
             Item("Show status notice", self.show_status),
             info("server"), info("last"), info("wow"), info("test"),

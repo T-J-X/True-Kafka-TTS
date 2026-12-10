@@ -151,10 +151,23 @@ def test_status_once_without_an_icon(tmp_path):
     assert "WoW loaded the voice" in status["lines"]["wow"] and "KAFKA spoke" in status["lines"]["test"]
 
 
+def test_kit_versions_read_as_alpha_0_x_y():
+    # The first kits, kit-v1 .. kit-v11, count as 0.1.0 .. 0.11.0; from then on tags are kit-v0.x.y.
+    assert tray.parse_kit_version("kit-v8") == (0, 8, 0)
+    assert tray.parse_kit_version("v7") == (0, 7, 0)
+    assert tray.parse_kit_version("kit-v0.12.3") == (0, 12, 3)
+    assert tray.parse_kit_version("kit-v0.12.0 (1a2b3c4)") == (0, 12, 0)
+    assert tray.parse_kit_version("kit-v1.2") == (1, 2, 0)
+    assert tray.parse_kit_version("from the repository") == (0, 0, 0)
+    assert tray.parse_kit_version("dev") == (0, 0, 0)
+    assert tray.parse_kit_version("kit-v0.12.0") > tray.parse_kit_version("kit-v11")
+    assert tray.format_kit_version("kit-v11") == "Alpha 0.11.0"
+    assert tray.format_kit_version("v0.12.1 (abc)") == "Alpha 0.12.1"
+    assert tray.format_kit_version("kit-v1.0.0") == "1.0.0"
+    assert tray.format_kit_version("from the repository") == ""
+
+
 def test_find_ready_release_requires_kit_json_and_newer_version(tmp_path):
-    assert tray.parse_kit_version("kit-v8") == 8
-    assert tray.parse_kit_version("v7") == 7
-    assert tray.parse_kit_version("from the repository") == 0
     releases = [
         {"tag_name": "kit-v9", "draft": True, "assets": [{"name": "kit.json"}]},
         {"tag_name": "kit-v8", "draft": False, "assets": [{"name": "KafkaTTS_v8.zip.001"}]},  # still uploading
@@ -166,11 +179,23 @@ def test_find_ready_release_requires_kit_json_and_newer_version(tmp_path):
     # Once kit-v8 finishes and kit.json is uploaded, it becomes available.
     releases[1]["assets"].append({"name": "kit.json"})
     assert tray.find_ready_release(releases, "kit-v7") == "kit-v8"
-    # installed_kit_version reads KafkaKit/installed.txt or kit-version.txt
-    kit_dir = tmp_path / "KafkaKit"
-    kit_dir.mkdir()
-    (kit_dir / "installed.txt").write_text("kit-v7\n", encoding="utf-8")
-    assert tray.installed_kit_version(tmp_path, local_appdata=tmp_path) == "kit-v7"
+    # 0.x.y tags come after the first kits
+    releases.insert(0, {"tag_name": "kit-v0.12.0", "draft": False, "prerelease": True, "assets": [{"name": "kit.json"}]})
+    assert tray.find_ready_release(releases, "kit-v11") == "kit-v0.12.0"
+    assert tray.find_ready_release(releases, "kit-v0.12.0") is None
+
+
+def test_installed_version_is_the_install_folders_own_first(tmp_path):
+    # get-kafka.ps1 writes KafkaKit/installed.txt only after the installer window closes, so right after an
+    # update it still names the old kit: the install folder's kit-version.txt (written while installing) wins.
+    app, appdata = tmp_path / "app", tmp_path / "appdata"
+    (appdata / "KafkaKit").mkdir(parents=True)
+    app.mkdir()
+    (appdata / "KafkaKit" / "installed.txt").write_text("kit-v9\n", encoding="utf-8")
+    assert tray.installed_kit_version(app, local_appdata=appdata) == "kit-v9"
+    (app / "kit-version.txt").write_text("kit-v11 (1a2b3c4)\n", encoding="utf-8")
+    assert tray.installed_kit_version(app, local_appdata=appdata) == "kit-v11 (1a2b3c4)"
+    assert tray.format_kit_version(tray.installed_kit_version(app, local_appdata=appdata)) == "Alpha 0.11.0"
 
 
 def test_find_ready_release_respects_alpha_and_stable_channels():

@@ -117,14 +117,24 @@ if (-not $NoShots) {
         @{ Name = 'helper-health-green'; Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '2'; Theme = 'dark';  Panel = '' },
         @{ Name = 'helper-voice-amber';  Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'amber'); Tab = '0'; Theme = 'dark';  Panel = '' },
         @{ Name = 'helper-voice-red';    Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'red');   Tab = '0'; Theme = 'dark';  Panel = '' },
+        # The update check on GitHub's releases list as Windows PowerShell 5.1 reads it (a JSON file stands in)
+        @{ Name = 'helper-update-ready'; Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '0'; Theme = 'dark';  Panel = '';
+           Releases = $true; Expect = 'ui-info: update ready kit-v0.12.0' },
         @{ Name = 'installer';           Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = '' },
         @{ Name = 'installer-progress';  Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = 'progress' },
         @{ Name = 'installer-done';      Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = 'done' },
         @{ Name = 'installer-failed';    Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = 'failed' },
         @{ Name = 'downloader';          Script = 'download-ui.ps1';  Args = @('-Preview');               Tab = '';  Theme = '';      Panel = '' }
     )
+    $releasesFile = Join-Path $OutDir 'releases.json'
+    [IO.File]::WriteAllText($releasesFile, (@(
+        '[{"tag_name": "kit-v0.13.0", "draft": true, "prerelease": true, "assets": [{"name": "kit.json"}]},'
+        ' {"tag_name": "kit-v0.12.0", "draft": false, "prerelease": true, "assets": [{"name": "KafkaTTS_update.zip"}, {"name": "kit.json"}]},'
+        ' {"tag_name": "kit-v11", "draft": false, "prerelease": true, "assets": [{"name": "kit.json"}]}]'
+    ) -join "`n"))
     foreach ($shot in $shots) {
         $png = Join-Path $OutDir "$($shot.Name).png"
+        $env:KAFKA_UI_RELEASES = if ($shot['Releases']) { $releasesFile } else { '' }
         Remove-Item -LiteralPath $png, "$png.err" -Force -ErrorAction SilentlyContinue
         $env:KAFKA_UI_SHOT = $png
         $env:KAFKA_UI_TAB = $shot.Tab
@@ -136,7 +146,7 @@ if (-not $NoShots) {
             -RedirectStandardError $errFile -RedirectStandardOutput (Join-Path $OutDir "$($shot.Name).stdout.txt")
         $exited = $proc.WaitForExit(120000)
         if (-not $exited) { try { $proc.Kill() } catch { } }
-        $env:KAFKA_UI_SHOT = ''; $env:KAFKA_UI_TAB = ''; $env:KAFKA_UI_THEME = ''; $env:KAFKA_UI_PANEL = ''
+        $env:KAFKA_UI_SHOT = ''; $env:KAFKA_UI_TAB = ''; $env:KAFKA_UI_THEME = ''; $env:KAFKA_UI_PANEL = ''; $env:KAFKA_UI_RELEASES = ''
         $detail = ''
         if (Test-Path -LiteralPath "$png.err") { $detail += (Get-Content -LiteralPath "$png.err" -Raw) }
         if (Test-Path -LiteralPath $errFile) { $detail += ((Get-Content -LiteralPath $errFile -Raw) -replace '\s+', ' ') }
@@ -149,6 +159,10 @@ if (-not $NoShots) {
         $warns = @()
         if (Test-Path -LiteralPath $outFile) { $warns = @(Get-Content -LiteralPath $outFile | Where-Object { $_ -like 'ui-warn:*' }) }
         Check "$($shot.Name): no cosmetic step failed" ($warns.Count -eq 0) ($warns -join ' | ')
+        if ($shot['Expect']) {
+            $said = @(); if (Test-Path -LiteralPath $outFile) { $said = @(Get-Content -LiteralPath $outFile | Where-Object { $_ -like 'ui-info:*' }) }
+            Check "$($shot.Name): $($shot['Expect'])" ($said -contains $shot['Expect']) "(it said: $($said -join ' | '))"
+        }
 
         $img = [Drawing.Image]::FromFile($png)
         try {

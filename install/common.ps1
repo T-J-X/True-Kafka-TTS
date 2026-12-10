@@ -823,3 +823,110 @@ function Register-TrayTask([string]$Task, [string]$Pythonw, [string]$Script, [st
     Register-ScheduledTask -TaskName $Task -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
         -Description 'Kafka TTS: the tray icon that shows whether the Kafka voice works.' -Force | Out-Null
 }
+
+# ---- Versions and updates -----------------------------------------------------------------------
+# A kit is tagged kit-v0.12.0 on GitHub and reads "Alpha 0.12.0" (every 0.x.y is an Alpha). The first
+# kits were kit-v1 .. kit-v11: they count as 0.1.0 .. 0.11.0. get-kafka.ps1 and kafka_tray.py read
+# versions the same way (get-kafka.ps1 is fetched on its own, so it keeps its own copy).
+
+function Get-KitVersion([string]$Tag) {
+    # A [version] from a tag or a kit-version.txt line ('kit-v0.12.0', 'v0.12.0 (abc1234)', 'kit-v11'); 0.0.0 if none.
+    if ($Tag -and $Tag -match '(?<![A-Za-z0-9])v(\d{1,6})(?:\.(\d{1,6}))?(?:\.(\d{1,6}))?') {
+        if ($null -eq $Matches[2]) { return New-Object Version 0, ([int]$Matches[1]), 0 }
+        $patch = if ($null -ne $Matches[3]) { [int]$Matches[3] } else { 0 }
+        return New-Object Version ([int]$Matches[1]), ([int]$Matches[2]), $patch
+    }
+    return New-Object Version 0, 0, 0
+}
+
+function Format-KitVersion([string]$Tag) {
+    # 'Alpha 0.12.0' (a 1.x or later is just '1.2.0'); '' when the tag has no version.
+    $v = Get-KitVersion $Tag
+    if ($v -eq (New-Object Version 0, 0, 0)) { return '' }
+    $num = "$($v.Major).$($v.Minor).$($v.Build)"
+    if ($v.Major -eq 0) { return "Alpha $num" }
+    return $num
+}
+
+function Get-InstalledKitTag([string[]]$Folders) {
+    # What is installed: the install folder's kit-version.txt (install.ps1 writes it while it installs),
+    # else get-kafka.ps1's note (it writes that only after the installer window closes, so it lags).
+    foreach ($base in $Folders) {
+        if (-not $base) { continue }
+        $vf = Join-Path $base 'kit-version.txt'
+        if (Test-Path -LiteralPath $vf) {
+            $v = Get-Content -LiteralPath $vf -TotalCount 1 -ErrorAction SilentlyContinue
+            if ($v -and "$v".Trim()) { return "$v".Trim() }
+        }
+    }
+    if ($env:LOCALAPPDATA) {
+        $note = Join-Path $env:LOCALAPPDATA 'KafkaKit\installed.txt'
+        if (Test-Path -LiteralPath $note) {
+            $t = Get-Content -LiteralPath $note -TotalCount 1 -ErrorAction SilentlyContinue
+            if ($t -and "$t".Trim()) { return "$t".Trim() }
+        }
+    }
+    return ''
+}
+
+function Select-KitUpdate([string]$Json, [string]$InstalledTag, [string]$Channel = 'alpha') {
+    # The newest ready kit in GitHub's releases JSON that is newer than InstalledTag, or $null. Ready: not a
+    # draft, a kit-* tag, kit.json uploaded (the last file a build publishes). 'stable' skips pre-releases.
+    # Windows PowerShell 5.1's ConvertFrom-Json hands back a JSON array as one object: ForEach-Object unrolls it.
+    # Fields are read through PSObject.Properties: install.ps1 runs in strict mode, where a missing one throws.
+    $list = @(ConvertFrom-Json -InputObject $Json | ForEach-Object { $_ })
+    $best = $null
+    $bestVersion = Get-KitVersion $InstalledTag
+    foreach ($r in $list) {
+        if ($null -eq $r -or -not $r.PSObject) { continue }
+        $f = $r.PSObject.Properties
+        if ($f['draft'] -and $f['draft'].Value) { continue }
+        $tag = if ($f['tag_name']) { "$($f['tag_name'].Value)" } else { '' }
+        if ($tag -notlike 'kit-*') { continue }
+        if ($Channel -eq 'stable' -and $f['prerelease'] -and $f['prerelease'].Value) { continue }
+        $assets = if ($f['assets']) { @($f['assets'].Value) } else { @() }
+        $ready = @($assets | Where-Object { $_ -and $_.PSObject.Properties['name'] -and $_.PSObject.Properties['name'].Value -eq 'kit.json' })
+        if ($ready.Count -eq 0) { continue }
+        $v = Get-KitVersion $tag
+        if ($v -gt $bestVersion) { $bestVersion = $v; $best = $r }
+    }
+    return $best
+}
+
+# ---- Voice Studio (helper-ui.ps1) -----------------------------------------------------------------
+# An update replaces the files an open Voice Studio runs from, and a second Voice Studio only brings the
+# first to the front: the installer closes it first and opens it again once the update is in.
+
+function Get-VoiceStudioProcesses {
+    return @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*helper-ui.ps1*' })
+}
+
+function Stop-VoiceStudio {
+    # $true when a Voice Studio was open (it is closed now).
+    $open = Get-VoiceStudioProcesses
+    if ($open.Count -eq 0) { return $false }
+    foreach ($p in $open) {
+        try { [void](Get-Process -Id $p.ProcessId -ErrorAction Stop).CloseMainWindow() } catch { }
+    }
+    for ($i = 0; $i -lt 10 -and @(Get-VoiceStudioProcesses).Count -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
+    foreach ($p in (Get-VoiceStudioProcesses)) {
+        try { Invoke-CimMethod -InputObject $p -MethodName Terminate -ErrorAction Stop | Out-Null } catch { }
+    }
+    for ($i = 0; $i -lt 10 -and @(Get-VoiceStudioProcesses).Count -gt 0; $i++) { Start-Sleep -Milliseconds 300 }
+    return $true
+}
+
+function Start-VoiceStudio([string]$InstallDir) {
+    # Through Explorer and the Start menu entry when there is one, so that from an elevated installer it
+    # still opens as the signed-in user (not as administrator); else straight from the install folder.
+    $lnk = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Kafka voice\True Kafka Voice Studio.lnk'
+    if (Test-Path -LiteralPath $lnk) {
+        try { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$lnk`""; return } catch { }
+    }
+    $ps1 = Join-Path $InstallDir 'helper-ui.ps1'
+    if (Test-Path -LiteralPath $ps1) {
+        Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -WorkingDirectory $InstallDir `
+            -ArgumentList '-STA', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$ps1`""
+    }
+}

@@ -58,6 +58,17 @@ function Invoke-Get([hashtable]$Env = @{}) {
     $text = (Get-Content $out, "$out.err" -ErrorAction SilentlyContinue) -join "`n"
     return @($p.ExitCode, $text)
 }
+# As users run it: irm hands iex the text as it came, with any byte-order mark still at the front.
+function Invoke-GetIex {
+    $getPath = (Join-Path $repo 'get-kafka.ps1').Replace("'", "''")
+    $command = "Invoke-Expression ([Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes('$getPath')))"
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+    $out = Join-Path $work 'run-iex.out'
+    $p = Start-Process -FilePath powershell.exe -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError "$out.err" `
+        -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded
+    $text = (Get-Content $out, "$out.err" -ErrorAction SilentlyContinue) -join "`n"
+    return @($p.ExitCode, $text)
+}
 function Get-Requests { return @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue) }
 
 New-Item -ItemType Directory -Force -Path $releases, $root | Out-Null
@@ -105,6 +116,19 @@ try {
     Check 'a pinned version is installed' ($code -eq 0 -and (Get-Content (Join-Path $root 'fake-installed.txt')) -eq 'KafkaTTS_vT1') "exit $code`n$out"
     $code, $out = Invoke-Get @{ KAFKA_KIT_VERSION = 'v999' }
     Check 'a version that does not exist: says so (exit 1)' ($code -eq 1 -and $out -match 'No Kafka kit') "exit $code`n$out"
+
+    # 6. Versions: kit-v0.12.0 (Alpha 0.12.0) is newer than the eleventh kit kit-v11 (0.11.0), whichever was published
+    #    last (here the stand-in dates kit-v11 and the test kits later).
+    New-Kit 'v11'
+    New-Kit 'v0.12.0'
+    $code, $out = Invoke-Get
+    Check 'the newest version wins, not the newest upload, and reads Alpha 0.12.0' ($code -eq 0 -and $out -match 'Alpha 0\.12\.0' -and (Get-Content (Join-Path $root 'fake-installed.txt')) -eq 'KafkaTTS_v0.12.0') "exit $code`n$out"
+    $code, $out = Invoke-Get @{ KAFKA_KIT_VERSION = '0.11.0' }
+    Check 'a pinned 0.x.y finds its release (0.11.0 is kit-v0.11.0, not there: says so)' ($code -eq 1 -and $out -match 'No Kafka kit') "exit $code`n$out"
+
+    # 7. Through irm | iex, as users paste it: no error before it starts (a byte-order mark made one).
+    $code, $out = Invoke-GetIex
+    Check 'irm | iex: runs clean (already installed, no unknown command at the top)' ($code -eq 0 -and $out -match 'already installed' -and $out -notmatch 'is not recognized|CommandNotFoundException') "exit $code`n$out"
 } finally {
     Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
     Remove-Item -Path 'HKCU:\Software\KafkaKitTest' -Recurse -Force -ErrorAction SilentlyContinue

@@ -1,12 +1,16 @@
-﻿# True Kafka TTS by TJX: downloads the newest kit, checks it, unpacks it and installs it.
+# True Kafka TTS by TJX: downloads the newest kit, checks it, unpacks it and installs it.
 # In PowerShell (Start menu > type PowerShell > Enter), paste this line and press Enter:
 #
 #     irm https://raw.githubusercontent.com/T-J-X/True-Kafka-TTS/main/get-kafka.ps1 | iex
 #
 # The same line updates an older install, and after a stop (a closed window, a lost connection) it
 # carries on where it was: finished downloads are kept, a part cut short is resumed.
-# Options, set before the line:  $env:KAFKA_KIT_VERSION = 'v1'   a given kit instead of the newest
+# Options, set before the line:  $env:KAFKA_KIT_VERSION = 'v0.12.0'   a given kit instead of the newest
 #                                $env:KAFKA_KIT_DIR = 'D:\KafkaKit'   where the kit goes (default: %LOCALAPPDATA%\KafkaKit)
+#                                $env:KAFKA_UPDATE_CHANNEL = 'stable'   skip Alpha pre-releases
+#                                $env:KAFKA_KIT_PAUSE = '1'   wait for Enter after a stop (the update buttons set it)
+# Keep this file plain ASCII with no byte-order mark: irm hands iex the text with the mark still at the front,
+# where it turns the first line into an unknown command (a red error at the top of every run).
 # Needs Windows 10 or 11 and Windows PowerShell 5.1 (built in); no git, no GitHub account.
 
 & {
@@ -48,6 +52,23 @@ function Step([string]$Text) {
 # Stops with what failed and the one thing to do.
 function Fail([string]$What, [string]$Fix) { throw "$What`n  Do this: $Fix" }
 function GB([double]$Bytes) { return [Math]::Round($Bytes / 1GB, 1) }
+# Versions (as install\common.ps1 and the tray read them): kit-v0.12.0 is Alpha 0.12.0; the first kits,
+# kit-v1 .. kit-v11, count as 0.1.0 .. 0.11.0. A tag with no version (a test's) is shown as it is.
+function Get-KitVersion([string]$Tag) {
+    if ($Tag -and $Tag -match '(?<![A-Za-z0-9])v(\d{1,6})(?:\.(\d{1,6}))?(?:\.(\d{1,6}))?') {
+        if ($null -eq $Matches[2]) { return New-Object Version 0, ([int]$Matches[1]), 0 }
+        $patch = if ($null -ne $Matches[3]) { [int]$Matches[3] } else { 0 }
+        return New-Object Version ([int]$Matches[1]), ([int]$Matches[2]), $patch
+    }
+    return New-Object Version 0, 0, 0
+}
+function Get-KitName([string]$Tag) {
+    $v = Get-KitVersion $Tag
+    if ($v -eq (New-Object Version 0, 0, 0)) { return $Tag }
+    $num = "$($v.Major).$($v.Minor).$($v.Build)"
+    if ($v.Major -eq 0) { return "Alpha $num" }
+    return $num
+}
 
 $script:UiStateFile = $null
 function Set-DownloadHud([hashtable]$Data) {
@@ -143,14 +164,17 @@ try {
     $headers = @{ 'User-Agent' = 'kafka-kit-installer'; 'Accept' = 'application/vnd.github+json' }
     try {
         if ($env:KAFKA_KIT_VERSION) {
-            $release = Invoke-RestMethod -Uri "$Api/repos/$Repo/releases/tags/kit-$($env:KAFKA_KIT_VERSION)" -Headers $headers -TimeoutSec 30
+            $want = $env:KAFKA_KIT_VERSION.Trim() -replace '^kit-', ''
+            if ($want -match '^\d') { $want = "v$want" }   # 0.12.0 is the release kit-v0.12.0
+            $release = Invoke-RestMethod -Uri "$Api/repos/$Repo/releases/tags/kit-$want" -Headers $headers -TimeoutSec 30
         } else {
             $all = @(Invoke-RestMethod -Uri "$Api/repos/$Repo/releases?per_page=50" -Headers $headers -TimeoutSec 30)
             $release = @($all | ForEach-Object { $_ } | Where-Object {
                 $ra = @($_.assets)
                 $ready = (@($ra | Where-Object { $_.name -eq 'kit.json' -or $_.name -eq 'SHA256SUMS.txt' }).Count -gt 0)
                 (-not $_.draft) -and $ready -and ($_.tag_name -like 'kit-*') -and (($Channel -eq 'alpha') -or (-not $_.prerelease))
-            } | Sort-Object { [datetime]$_.published_at } -Descending)[0]
+            } | Sort-Object @{ Expression = { Get-KitVersion "$($_.tag_name)" }; Descending = $true },
+                            @{ Expression = { [datetime]$_.published_at }; Descending = $true })[0]
         }
     } catch {
         $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }
@@ -160,6 +184,8 @@ try {
     }
     if (-not $release) { Fail "No Kafka kit was found on GitHub ($Repo)." 'ask whoever sent you this line: the kit may not be published yet.' }
     $tag = "$($release.tag_name)"
+    $kitName = Get-KitName $tag
+    $kitLabel = if ($kitName -ne $tag) { "$kitName ($tag)" } else { $tag }
     $assets = @($release.assets)
     $parts = @($assets | Where-Object { $_.name -match '\.zip\.\d{3}$' } | Sort-Object name)
     if ($parts.Count -eq 0) { Fail "The kit $tag has no parts on GitHub." 'ask whoever sent you this line to publish the kit again.' }
@@ -184,8 +210,8 @@ try {
     }
     if (-not $zipSha) { Fail "The kit $tag has no SHA-256 to check it against." 'ask whoever sent you this line to publish the kit again.' }
     $dot = [char]0x00B7
-    Say "  kit $tag : $($parts.Count) parts, $(GB $zipSize) GB in all"
-    Set-DownloadHud @{ stage = 1; pct = 5; title = "FOUND RELEASE $($tag.ToUpper()) ($($parts.Count) PARTS)"; sub = "$(GB $zipSize) GB total  $dot  Qwen3-TTS 1.7B + Piper CPU + Rust SAPI-5"; detail = 'Checking disk space and preparing download...' }
+    Say "  $($kitLabel): $($parts.Count) parts, $(GB $zipSize) GB in all"
+    Set-DownloadHud @{ stage = 1; pct = 5; title = "FOUND $($kitName.ToUpper()) ($($parts.Count) PARTS)"; sub = "$(GB $zipSize) GB total  $dot  Qwen3-TTS 1.7B + Piper CPU + Rust SAPI-5"; detail = 'Checking disk space and preparing download...' }
 
     # ---- 2. Already there? -----------------------------------------------------------------------
     New-Item -ItemType Directory -Force -Path $Root | Out-Null
@@ -193,7 +219,7 @@ try {
     $installedTag = if (Test-Path -LiteralPath $installedFile) { (Get-Content -LiteralPath $installedFile -TotalCount 1).Trim() } else { '' }
     $hasVoice = Test-Path $SettingsKey
     if ($installedTag -eq $tag -and $hasVoice) {
-        Say "  The Kafka voice from kit $tag is already installed: nothing to download." 'Green'
+        Say "  The Kafka voice $kitLabel is already installed: nothing to download." 'Green'
         $answer = if ($Unattended) { 'n' } else { Read-Host '  Install it again anyway (it repairs a broken install)? (y/n)' }
         if ($answer -notmatch '^[yY]') {
             Set-DownloadHud @{ close = $true }
@@ -201,7 +227,7 @@ try {
             return
         }
     } elseif ($installedTag -and $hasVoice) {
-        Say "  kit $installedTag is installed: this updates it to $tag."
+        Say "  $(Get-KitName $installedTag) is installed: this updates it to $kitLabel."
     }
 
     $downloads = Join-Path $Root "download-$tag"
@@ -233,11 +259,11 @@ try {
     if ($fastUpdateMode) {
         $updSizeMB = if ($updateAsset -and $updateAsset.size) { [Math]::Round(([double]$updateAsset.size) / 1MB, 1) } else { 0 }
         $sizeNote = if ($updSizeMB -gt 0) { "$updSizeMB MB" } else { 'lightweight archive' }
-        Step "Fast update to $tag ($sizeNote - keeping your Qwen 1.7B model, Piper voice & Python runtime)"
+        Step "Fast update to $kitName ($sizeNote - keeping your Qwen 1.7B model, Piper voice and Python runtime)"
         New-Item -ItemType Directory -Force -Path $downloads | Out-Null
         $updZip = Join-Path $downloads 'KafkaTTS_update.zip'
         $updTotal = if ($updateAsset -and $updateAsset.size) { [int64]$updateAsset.size } else { [int64](15 * 1MB) }
-        Set-DownloadHud @{ stage = 2; doneBytes = 0; totalBytes = $updTotal; partialPath = $updZip; title = "FAST UPDATE  $dot  $($tag.ToUpper()) ($sizeNote)"; sub = 'Keeping existing Qwen 1.7B model, Piper voice and PyTorch venv'; detail = 'Downloading only the updated server, UI, bridge and guide files...' }
+        Set-DownloadHud @{ stage = 2; doneBytes = 0; totalBytes = $updTotal; partialPath = $updZip; title = "FAST UPDATE  $dot  $($kitName.ToUpper()) ($sizeNote)"; sub = 'Keeping existing Qwen 1.7B model, Piper voice and PyTorch venv'; detail = 'Downloading only the updated server, UI, bridge and guide files...' }
         $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
         if (Test-Path -LiteralPath $curl) {
             $curlArgs = @('-L', '--fail', '--retry', '5', '--retry-delay', '3', '--connect-timeout', '30', '-H', 'User-Agent: kafka-kit-installer', '-o', $updZip, $fastZipUrl)
@@ -506,7 +532,7 @@ try {
     }
     Set-Content -LiteralPath $installedFile -Value $tag
     Step 'TRUE KAFKA TTS // DONE'
-    Say "  True Kafka TTS ($tag) by TJX is installed. Start WoW, type /sp and pick 'Spoken Players Kafka'." 'Green'
+    Say "  True Kafka TTS $kitName by TJX is installed. Start WoW, type /sp and pick 'Spoken Players Kafka'." 'Green'
     Say "  Kafka's avatar icon by the clock shows live status (Red = offline, Amber = Piper backup, Green/Blue/Purple = full Kafka); click it to open the Helper."
     Say '  GitHub: https://github.com/T-J-X/True-Kafka-TTS' 'Cyan'
     if (-not $fastUpdateMode) {
@@ -518,5 +544,9 @@ try {
     Say "  STOPPED: $($_.Exception.Message)" 'Red'
     Say ''
     if ($Unattended) { exit 1 }   # tests: run as a file, the exit code tells
+    if ($env:KAFKA_KIT_PAUSE -eq '1') {
+        # Started by an update button in its own window, which would close before this could be read
+        try { Read-Host '  Press Enter to close this window' | Out-Null } catch { }
+    }
 }
 }
