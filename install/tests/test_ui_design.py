@@ -159,3 +159,93 @@ def test_glow_is_rare(name):
         if el.get("ShadowDepth") == "0" and not re.fullmatch(r"#(?:FF)?0[0-9A-Fa-f]{5}", el.get("Color", ""))
     ]
     assert len(glows) <= MAX_COLOURED_GLOWS, f"{name}: {len(glows)} coloured glows (at most {MAX_COLOURED_GLOWS})"
+
+
+# ---- Kafka in 3D (the HERO block) -----------------------------------------------------------------------
+
+ASSETS = INSTALL / "assets"
+
+
+def hero_of(name):
+    found = re.findall(r"^# HERO:BEGIN.*?^# HERO:END$", script(name), re.S | re.M)
+    assert len(found) == 1, f"{name}: expected one '# HERO:BEGIN' ... '# HERO:END' block"
+    return found[0]
+
+
+def hero_specs():
+    """id -> {Art, Focus, Rings} from the block's $script:HeroSpec table."""
+    table = re.search(r"\$script:HeroSpec = @\{\n(.*?)\n\}", hero_of(SCREENS[0]), re.S)
+    assert table, "HeroSpec table not found"
+    specs = {}
+    for line in table.group(1).splitlines():
+        row = re.match(r"\s*'(\w+)'\s*=\s*@\{(.*)\}\s*$", line)
+        assert row, f"HeroSpec line not understood: {line!r}"
+        fields = dict(re.findall(r"(\w+)\s*=\s*'([^']*)'", row.group(2)))
+        assert set(fields) == {"Art", "Focus", "Rings"}, f"{row.group(1)}: fields {sorted(fields)}"
+        specs[row.group(1)] = fields
+    return specs
+
+
+def test_the_hero_block_is_the_same_in_all_three_screens():
+    blocks = {name: hero_of(name) for name in SCREENS}
+    assert len(blocks[SCREENS[0]]) > 5000
+    for name in SCREENS[1:]:
+        assert blocks[name] == blocks[SCREENS[0]], f"{name}: its HERO block differs from {SCREENS[0]}'s"
+
+
+@pytest.mark.parametrize("name", SCREENS)
+def test_each_screen_shows_a_hero_the_block_knows(name):
+    shown = re.findall(r"Show-Hero '(\w+)'", script(name))
+    shown += re.findall(r"'(\w+)'", (re.search(r"\$script:tabHero = @\(([^)]*)\)", script(name)) or [None, ""])[1])
+    assert shown, f"{name}: never calls Show-Hero"
+    unknown = sorted(set(shown) - set(hero_specs()))
+    assert not unknown, f"{name}: shows heroes the HeroSpec table lacks: {unknown}"
+    assert "HeroStage" in names_outside_templates(tree_of(name)), f"{name}: no HeroStage in the XAML"
+
+
+@pytest.mark.parametrize("hero", sorted(hero_specs()))
+def test_hero_files_line_up(hero):
+    from PIL import Image
+
+    spec = hero_specs()[hero]
+    art = ASSETS / spec["Art"]
+    assert art.is_file(), f"{hero}: {spec['Art']} is missing"
+    clean = ASSETS / spec["Art"].replace(".jpg", "_clean.jpg")
+    mask = ASSETS / spec["Art"].replace(".jpg", "_mask.png")
+    rings = [r for r in spec["Rings"].split(";") if r.strip()]
+    if rings:
+        assert clean.is_file() and mask.is_file(), f"{hero}: threads need {clean.name} and {mask.name}"
+    assert clean.is_file() == mask.is_file(), f"{hero}: has one of {clean.name} / {mask.name} without the other"
+    with Image.open(art) as a:
+        size = a.size
+    if clean.is_file():
+        with Image.open(clean) as c, Image.open(mask) as m:
+            assert c.size == size, f"{clean.name} is {c.size}, the art is {size}"
+            assert m.size == size, f"{mask.name} is {m.size}, the art is {size}"
+            # WPF's OpacityMask reads alpha only: a grey mask without alpha would show the whole picture
+            assert m.mode in ("LA", "RGBA"), f"{mask.name}: mode {m.mode}, needs an alpha channel"
+            alpha = m.getchannel("A")
+            low, high = alpha.getextrema()
+            assert low == 0 and high == 255, f"{mask.name}: alpha {low}..{high}, expected a cut-out"
+            covered = sum(n for v, n in enumerate(alpha.histogram()) if v >= 128) / (size[0] * size[1])
+            assert 0.08 < covered < 0.6, f"{mask.name}: Kafka covers {covered:.0%} of the frame"
+    focus = [float(v) for v in spec["Focus"].split(",")]
+    assert len(focus) == 2 and all(0 <= v <= 1 for v in focus), f"{hero}: focus {spec['Focus']}"
+    for ring in rings:
+        v = [float(n) for n in ring.replace(",", " ").split()]
+        assert len(v) == 9, f"{hero}: ring '{ring}' needs 9 numbers"
+        cx, cy, rx, ry, roll, period, direction, frac, width = v
+        assert 0 < cx < size[0] and 0 < cy < size[1], f"{hero}: ring centre off the picture"
+        assert rx > 0 and ry > 0 and period >= 4, f"{hero}: ring '{ring}' too small or too fast"
+        assert direction in (1, -1) and 0 < frac < 1 and 0 < width <= 12, f"{hero}: ring '{ring}'"
+
+
+def test_the_downloader_fetches_its_hero_files():
+    """get-kafka.ps1 downloads download-ui.ps1 and its pictures from main before the kit exists."""
+    get = (INSTALL.parent / "get-kafka.ps1").read_text(encoding="ascii")
+    art = hero_specs()["download"]["Art"]
+    wanted = [art]
+    if (ASSETS / art.replace(".jpg", "_mask.png")).is_file():
+        wanted += [art.replace(".jpg", "_clean.jpg"), art.replace(".jpg", "_mask.png")]
+    for file in wanted:
+        assert f"/assets/{file}\"" in get, f"get-kafka.ps1 does not fetch {file} for the downloader"

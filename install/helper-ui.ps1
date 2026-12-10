@@ -845,9 +845,8 @@ $xamlRaw = @'
         <!-- ====================================================================== -->
         <!-- LAYER 0: FULL-BLEED BESPOKE KAFKA STUDIO HERO + LEFT FROSTED BLUR LENS -->
         <!-- ====================================================================== -->
-        <Image x:Name="HeroImage" Stretch="UniformToFill" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-        <!-- Each tab has its own Kafka art: the next one fades in on this layer, then becomes the base -->
-        <Image x:Name="HeroImageNext" Stretch="UniformToFill" HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0"/>
+        <!-- Kafka in 3D: backdrop, threads behind her, Kafka, threads in front (built by the HERO block below) -->
+        <Grid x:Name="HeroStage" IsHitTestVisible="False" ClipToBounds="True"/>
 
         <!-- Real GPU Backdrop Blur Lens behind the left UI studio (Kafka on right stays 100% razor-sharp!) -->
         <Border HorizontalAlignment="Left" Width="676" Margin="12,12,0,12" CornerRadius="18" ClipToBounds="True" Opacity="0.78" IsHitTestVisible="False">
@@ -890,64 +889,6 @@ $xamlRaw = @'
         <!-- Fine grain exactly over the blurred lens (same place, size and corners); the script fills it -->
         <Rectangle x:Name="LensGrain" HorizontalAlignment="Left" Width="676" Margin="12,12,0,12" RadiusX="18" RadiusY="18"
                    IsHitTestVisible="False" Opacity="0.05"/>
-
-        <!-- ====================================================================== -->
-        <!-- LAYER 1: GLOWING BLUE & PURPLE ORBITAL ENERGY RINGS AROUND KAFKA!      -->
-        <!-- Translucent stroked energy arcs on the open right showcase stage       -->
-        <!-- ====================================================================== -->
-        <Canvas IsHitTestVisible="False" HorizontalAlignment="Right" VerticalAlignment="Center" Width="560" Height="640" Margin="0,0,-10,0">
-          <!-- Outer soft glowing Electric Blue -> Neon Purple orbital arc -->
-          <Ellipse x:Name="StageRingOuter" Canvas.Left="95" Canvas.Top="18" Width="455" Height="455"
-                   StrokeThickness="2.2" StrokeDashArray="24 8 6 10" Opacity="0.46" RenderTransformOrigin="0.5,0.5">
-            <Ellipse.Stroke>
-              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#3EE6FF" Offset="0"/>
-                <GradientStop Color="#6378FF" Offset="0.42"/>
-                <GradientStop Color="#A855F7" Offset="0.75"/>
-                <GradientStop Color="#C82E86" Offset="1"/>
-              </LinearGradientBrush>
-            </Ellipse.Stroke>
-            <Ellipse.Effect>
-              <DropShadowEffect x:Name="StageGlowOuter" Color="#3EE6FF" BlurRadius="22" ShadowDepth="0" Opacity="0.85"/>
-            </Ellipse.Effect>
-            <Ellipse.RenderTransform>
-              <RotateTransform x:Name="StageOuterRot" Angle="0"/>
-            </Ellipse.RenderTransform>
-          </Ellipse>
-
-          <!-- Counter-rotating Neon Purple -> Electric Blue inner halo ring -->
-          <Ellipse x:Name="StageRingInner" Canvas.Left="138" Canvas.Top="61" Width="369" Height="369"
-                   StrokeThickness="1.8" StrokeDashArray="12 10 3 8" Opacity="0.42" RenderTransformOrigin="0.5,0.5">
-            <Ellipse.Stroke>
-              <LinearGradientBrush StartPoint="1,0" EndPoint="0,1">
-                <GradientStop Color="#B44CFF" Offset="0"/>
-                <GradientStop Color="#3EE6FF" Offset="0.55"/>
-                <GradientStop Color="#C82E86" Offset="1"/>
-              </LinearGradientBrush>
-            </Ellipse.Stroke>
-            <Ellipse.Effect>
-              <DropShadowEffect x:Name="StageGlowInner" Color="#A855F7" BlurRadius="20" ShadowDepth="0" Opacity="0.85"/>
-            </Ellipse.Effect>
-            <Ellipse.RenderTransform>
-              <RotateTransform x:Name="StageInnerRot" Angle="45"/>
-            </Ellipse.RenderTransform>
-          </Ellipse>
-
-          <!-- Subtle luminous ring whisper around her lower conduit / full pose -->
-          <Ellipse x:Name="StageRingHalo" Canvas.Left="68" Canvas.Top="115" Width="495" Height="495"
-                   StrokeThickness="1.2" StrokeDashArray="4 14" Opacity="0.24" RenderTransformOrigin="0.5,0.5">
-            <Ellipse.Stroke>
-              <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
-                <GradientStop Color="#3EE6FF" Offset="0"/>
-                <GradientStop Color="#9B4DFF" Offset="0.6"/>
-                <GradientStop Color="#00A855F7" Offset="1"/>
-              </LinearGradientBrush>
-            </Ellipse.Stroke>
-            <Ellipse.RenderTransform>
-              <RotateTransform x:Name="StageHaloRot" Angle="120"/>
-            </Ellipse.RenderTransform>
-          </Ellipse>
-        </Canvas>
 
         <!-- Subtle sweeping storm-light beam across the full window -->
         <Rectangle Height="14" VerticalAlignment="Top" IsHitTestVisible="False" Opacity="0.11">
@@ -1848,21 +1789,469 @@ function Load-Bitmap([string]$path) {
     return $bi
 }
 
-$heroBmp = Load-Bitmap (Join-Path $Assets 'kafka_studio_hero.jpg')
-if (-not $heroBmp) { $heroBmp = Load-Bitmap (Join-Path $Assets 'kafka_hero.png') }
-if ($heroBmp) {
-    (Find-El 'HeroImage').Source = $heroBmp
-    (Find-El 'HeroBlurImage').Source = $heroBmp
+# HERO:BEGIN  Kafka in 3D. This block is byte-identical in helper-ui.ps1, installer-ui.ps1 and download-ui.ps1
+# (install/tests/test_ui_design.py checks it, and that every file it names is in assets\ at the same size).
+# A hero is one picture in three files: the art, the art with Kafka painted out (_clean.jpg) and Kafka's
+# outline as an alpha mask (_mask.png). The stage stacks them as: backdrop, threads behind her, Kafka, threads
+# in front, so her glowing silk threads wrap round her body. The mouse moves the layers by depth, the camera
+# drifts slowly in, and a change of hero cross-fades with a short tape glitch. Without the mask and the clean
+# plate the art is shown flat, with no threads. Motion stops when Windows' animations are off, when the window
+# is minimised or hidden, and for the screenshot runs (which get a still frame).
+# Rings (art pixels): centre x, centre y, radius x, radius y, tilt in degrees, seconds per turn, direction
+# (1 or -1), share of the ring the light covers, line width. Focus: the point the camera drifts towards.
+$script:HeroSpec = @{
+    'download'      = @{ Art = 'kafka_download_hero.jpg';      Focus = '0.70,0.20'; Rings = '' }
+    'install'       = @{ Art = 'kafka_install_hero.jpg';       Focus = '0.80,0.18'; Rings = '' }
+    'studio'        = @{ Art = 'kafka_studio_hero.jpg';        Focus = '0.72,0.22'; Rings = '1390 690 300 54 -7 13 1 0.32 3.0; 1400 452 250 44 10 17 -1 0.26 2.4' }
+    'studio_wow'    = @{ Art = 'kafka_studio_hero_wow.jpg';    Focus = '0.68,0.18'; Rings = '' }
+    'studio_health' = @{ Art = 'kafka_studio_hero_health.jpg'; Focus = '0.74,0.18'; Rings = '' }
 }
-# One Kafka backdrop per tab (Voice, WoW, Health, Models). A missing file falls back to the studio art.
-$script:tabArt = @(
-    $heroBmp,
-    (Load-Bitmap (Join-Path $Assets 'kafka_studio_hero_wow.jpg')),
-    (Load-Bitmap (Join-Path $Assets 'kafka_studio_hero_health.jpg')),
-    (Load-Bitmap (Join-Path $Assets 'kafka_download_hero.jpg'))
-)
-for ($artIdx = 0; $artIdx -lt $script:tabArt.Count; $artIdx++) { if (-not $script:tabArt[$artIdx]) { $script:tabArt[$artIdx] = $heroBmp } }
-$script:shownArt = $heroBmp
+$script:heroSlots = @()
+$script:heroTop = $null
+$script:heroOld = $null
+$script:heroShown = ''
+$script:heroMotion = $false
+$script:heroBitmaps = @{}
+$script:heroBitmapOrder = New-Object Collections.ArrayList
+$script:heroTilt = @(0.0, 0.0)
+$script:heroTimer = $null
+$script:heroEnergy = 1.0
+# Shared inks: recolouring these recolours every thread at once (Set-HeroTint).
+$script:heroInk = @{}
+foreach ($inkName in 'Silk', 'Tail', 'Body', 'Head', 'Glow') { $script:heroInk[$inkName] = New-Object Windows.Media.SolidColorBrush }
+
+function Write-HeroNote([string]$Kind, [string]$Text) {
+    if ($env:KAFKA_UI_SHOT) { [Console]::Out.WriteLine("ui-$($Kind): $Text") }
+}
+
+function Set-HeroTint([string]$State) {
+    $c = switch ($State) {
+        'amber' { @('#F5B726', '#D97706', '#F59E0B', '#FFF4D6', '#FFD166') }
+        'red'   { @('#FF4265', '#9F1239', '#E11D48', '#FFE1E7', '#FF6B86') }
+        default { @('#E86AC8', '#C82E86', '#B44CFF', '#F2FCFF', '#3EE6FF') }
+    }
+    $i = 0
+    foreach ($inkName in 'Silk', 'Tail', 'Body', 'Head', 'Glow') {
+        $script:heroInk[$inkName].Color = [Windows.Media.ColorConverter]::ConvertFromString($c[$i]); $i++
+    }
+}
+Set-HeroTint 'green'
+
+function Test-HeroMotion {
+    if ($env:KAFKA_UI_SHOT) { return $false }
+    try { if (-not [Windows.SystemParameters]::ClientAreaAnimation) { return $false } } catch { }
+    try { if (([Windows.Media.RenderCapability]::Tier -shr 16) -lt 1) { return $false } } catch { }
+    return $true
+}
+
+function Get-HeroBitmap([string]$File) {
+    if ($script:heroBitmaps.ContainsKey($File)) {
+        $script:heroBitmapOrder.Remove($File)
+        [void]$script:heroBitmapOrder.Add($File)
+        return $script:heroBitmaps[$File]
+    }
+    $bmp = $null
+    $path = Join-Path $Assets $File
+    if (Test-Path -LiteralPath $path) {
+        try {
+            $bi = New-Object Windows.Media.Imaging.BitmapImage
+            $bi.BeginInit()
+            $bi.UriSource = New-Object Uri($path)
+            $bi.CacheOption = [Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+            $bi.EndInit()
+            $bi.Freeze()
+            $bmp = $bi
+        } catch { Write-HeroNote 'warn' "hero: $File did not load: $($_.Exception.Message)" }
+    }
+    if ($null -eq $bmp) { return $null }
+    $script:heroBitmaps[$File] = $bmp
+    [void]$script:heroBitmapOrder.Add($File)
+    # Two heroes' worth of full-size pictures at most (about 50 MB); an older one loads again when it is needed
+    while ($script:heroBitmapOrder.Count -gt 6) {
+        $script:heroBitmaps.Remove($script:heroBitmapOrder[0])
+        $script:heroBitmapOrder.RemoveAt(0)
+    }
+    return $bmp
+}
+
+function ConvertTo-HeroNumbers([string]$Text) {
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    return @($Text.Trim() -split '[\s,]+' | Where-Object { $_ } | ForEach-Object { [double]::Parse($_, $inv) })
+}
+
+function New-HeroEase([string]$Kind = 'Sine') {
+    $e = if ($Kind -eq 'Cubic') { New-Object Windows.Media.Animation.CubicEase } else { New-Object Windows.Media.Animation.SineEase }
+    $e.EasingMode = if ($Kind -eq 'Cubic') { [Windows.Media.Animation.EasingMode]::EaseOut } else { [Windows.Media.Animation.EasingMode]::EaseInOut }
+    return $e
+}
+
+function New-HeroLoop([double]$From, [double]$To, [double]$Seconds, [bool]$Reverse) {
+    $a = New-Object Windows.Media.Animation.DoubleAnimation($From, $To, [TimeSpan]::FromSeconds($Seconds))
+    $a.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever
+    if ($Reverse) { $a.AutoReverse = $true; $a.EasingFunction = New-HeroEase 'Sine' }
+    return $a
+}
+
+function New-HeroSlot {
+    $view = New-Object Windows.Controls.Viewbox
+    $view.Stretch = [Windows.Media.Stretch]::UniformToFill
+    $view.HorizontalAlignment = [Windows.HorizontalAlignment]::Right
+    $view.VerticalAlignment = [Windows.VerticalAlignment]::Center
+    $view.Opacity = 0
+    $root = New-Object Windows.Controls.Grid
+    $root.Width = 1920; $root.Height = 1080
+    $scale = New-Object Windows.Media.ScaleTransform(1.03, 1.03)
+    $root.RenderTransform = $scale
+    $view.Child = $root
+    $slot = @{ View = $view; Root = $root; Scale = $scale; Id = '' }
+    foreach ($layerName in 'Plate', 'Back', 'Fig', 'Front', 'Glitch') {
+        if ($layerName -eq 'Plate' -or $layerName -eq 'Fig') {
+            $el = New-Object Windows.Controls.Image
+            $el.Stretch = [Windows.Media.Stretch]::Fill
+            [Windows.Media.RenderOptions]::SetBitmapScalingMode($el, [Windows.Media.BitmapScalingMode]::HighQuality)
+        } else {
+            $el = New-Object Windows.Controls.Canvas
+        }
+        $shift = New-Object Windows.Media.TranslateTransform
+        $el.RenderTransform = $shift
+        [void]$root.Children.Add($el)
+        $slot[$layerName] = $el
+        $slot["$($layerName)Shift"] = $shift
+    }
+    [void](Find-El 'HeroStage').Children.Add($view)
+    return $slot
+}
+
+function Add-HeroRing($Slot, [string]$Def, [int]$Index, [bool]$Motion) {
+    $v = @(ConvertTo-HeroNumbers $Def)
+    if ($v.Count -lt 9) { return }
+    $cx = $v[0]; $cy = $v[1]; $rx = $v[2]; $ry = $v[3]; $roll = $v[4]; $period = $v[5]; $dir = $v[6]; $frac = $v[7]; $width = $v[8]
+    $geo = New-Object Windows.Media.EllipseGeometry((New-Object Windows.Point($cx, $cy)), $rx, $ry)
+    $geo.Freeze()
+    # The ring's true length, so that one glowing stretch goes round exactly once per turn
+    $len = 0.0
+    foreach ($fig in $geo.GetFlattenedPathGeometry(0.2, [Windows.Media.ToleranceType]::Absolute).Figures) {
+        $prev = $fig.StartPoint
+        foreach ($seg in $fig.Segments) {
+            $pts = @()
+            if ($seg -is [Windows.Media.PolyLineSegment]) { $pts = $seg.Points } elseif ($seg -is [Windows.Media.LineSegment]) { $pts = @($seg.Point) }
+            foreach ($p in $pts) { $len += [Math]::Sqrt(($p.X - $prev.X) * ($p.X - $prev.X) + ($p.Y - $prev.Y) * ($p.Y - $prev.Y)); $prev = $p }
+        }
+        $s0 = $fig.StartPoint
+        $len += [Math]::Sqrt(($s0.X - $prev.X) * ($s0.X - $prev.X) + ($s0.Y - $prev.Y) * ($s0.Y - $prev.Y))
+    }
+    if ($len -le 1) { $len = [Math]::PI * (3 * ($rx + $ry) - [Math]::Sqrt((3 * $rx + $ry) * ($rx + 3 * $ry))) }
+    $phase = ((0.17 + 0.37 * $Index) % 1.0) * $len
+    $pad = 30 + 8 * $width
+    foreach ($half in 'Back', 'Front') {
+        # The near half of a ring seen from a little above is its lower half: that half is drawn over Kafka,
+        # the far half under her, and both fade to the same strength where they meet at the ring's ends.
+        $layer = New-Object Windows.Controls.Canvas
+        $layer.Width = $Slot.Root.Width; $layer.Height = $Slot.Root.Height
+        $layer.RenderTransform = New-Object Windows.Media.RotateTransform($roll, $cx, $cy)
+        $top = if ($half -eq 'Front') { $cy } else { $cy - $ry - $pad }
+        $layer.Clip = New-Object Windows.Media.RectangleGeometry((New-Object Windows.Rect(($cx - $rx - $pad), $top, (2 * ($rx + $pad)), ($ry + $pad))))
+        $fade = New-Object Windows.Media.LinearGradientBrush
+        $fade.MappingMode = [Windows.Media.BrushMappingMode]::Absolute
+        $fade.StartPoint = New-Object Windows.Point(($cx - $rx), $cy)
+        $fade.EndPoint = New-Object Windows.Point(($cx + $rx), $cy)
+        $mid = if ($half -eq 'Front') { 1.0 } else { 0.34 }
+        foreach ($stop in @(@(0.0, 0.46), @(0.5, $mid), @(1.0, 0.46))) {
+            $col = [Windows.Media.Color]::FromArgb([byte][Math]::Round(255 * $stop[1]), 255, 255, 255)
+            [void]$fade.GradientStops.Add((New-Object Windows.Media.GradientStop($col, $stop[0])))
+        }
+        $layer.OpacityMask = $fade
+        # The silk itself: a faint whole thread the light runs along
+        $silk = New-Object Windows.Shapes.Path
+        $silk.Data = $geo
+        $silk.Stroke = $script:heroInk.Silk
+        $silk.StrokeThickness = [Math]::Max(0.8, $width * 0.32)
+        $silk.Opacity = if ($half -eq 'Front') { 0.22 } else { 0.16 }
+        [void]$layer.Children.Add($silk)
+        # The light: a long magenta tail, a violet body and a white-hot head, leading edges together
+        $runs = @(
+            @{ Ink = 'Tail'; Op = 0.34; W = $width * 0.8;  L = $frac },
+            @{ Ink = 'Body'; Op = 0.62; W = $width;        L = $frac * 0.5 },
+            @{ Ink = 'Head'; Op = 0.96; W = $width * 1.2;  L = $frac * 0.1 }
+        )
+        if ($half -eq 'Front') { $runs = @(@{ Ink = 'Glow'; Op = 0.16; W = $width * 5.5; L = $frac * 0.22 }) + $runs }
+        $tailLen = $frac * $len
+        foreach ($run in $runs) {
+            $L = $run.L * $len
+            $w = $run.W
+            $p = New-Object Windows.Shapes.Path
+            $p.Data = $geo
+            $p.Stroke = $script:heroInk[$run.Ink]
+            $p.StrokeThickness = $w
+            $p.Opacity = $run.Op
+            $p.StrokeDashCap = [Windows.Media.PenLineCap]::Round
+            $dash = New-Object Windows.Media.DoubleCollection
+            [void]$dash.Add($L / $w)
+            [void]$dash.Add([Math]::Max(0.01, ($len - $L) / $w))
+            $p.StrokeDashArray = $dash
+            $lead = if ($dir -ge 0) { $tailLen - $L } else { 0.0 }
+            $from = (-$phase - $lead) / $w
+            $to = $from - ($dir * $len / $w)
+            if ($Motion) {
+                $p.BeginAnimation([Windows.Shapes.Shape]::StrokeDashOffsetProperty, (New-HeroLoop $from $to $period $false))
+            } else {
+                $p.StrokeDashOffset = $from
+            }
+            [void]$layer.Children.Add($p)
+        }
+        [void]$Slot[$half].Children.Add($layer)
+    }
+}
+
+function Add-HeroMotes($Slot, [string]$Id, [double]$W, [double]$H, [bool]$Motion, [bool]$Layered) {
+    # Dust in the light: small sparks behind her, a few big soft ones floating in front
+    $seed = 7
+    foreach ($ch in $Id.ToCharArray()) { $seed = ($seed * 31 + [int]$ch) % 1000003 }
+    $rnd = New-Object Random($seed)
+    for ($i = 0; $i -lt 18; $i++) {
+        $near = ($i % 3 -eq 0) -and $Layered
+        $size = if ($near) { 12 + 26 * $rnd.NextDouble() } else { 3 + 5 * $rnd.NextDouble() }
+        $hue = if ($rnd.NextDouble() -lt 0.55) { 'FF7AD9' } else { '8FEFFF' }
+        $g = New-Object Windows.Media.RadialGradientBrush
+        [void]$g.GradientStops.Add((New-Object Windows.Media.GradientStop(([Windows.Media.ColorConverter]::ConvertFromString("#FF$hue")), 0.0)))
+        [void]$g.GradientStops.Add((New-Object Windows.Media.GradientStop(([Windows.Media.ColorConverter]::ConvertFromString("#00$hue")), 1.0)))
+        $dot = New-Object Windows.Shapes.Ellipse
+        $dot.Width = $size; $dot.Height = $size
+        $dot.Fill = $g
+        $dot.IsHitTestVisible = $false
+        $op = if ($near) { 0.10 + 0.14 * $rnd.NextDouble() } else { 0.30 + 0.40 * $rnd.NextDouble() }
+        $dot.Opacity = $op
+        [Windows.Controls.Canvas]::SetLeft($dot, $W * (0.54 + 0.44 * $rnd.NextDouble()))
+        [Windows.Controls.Canvas]::SetTop($dot, $H * (0.06 + 0.88 * $rnd.NextDouble()))
+        $move = New-Object Windows.Media.TranslateTransform
+        $dot.RenderTransform = $move
+        $layer = if ($near) { $Slot.Front } else { $Slot.Back }
+        [void]$layer.Children.Add($dot)
+        if ($Motion) {
+            $rise = -(40 + 110 * $rnd.NextDouble())
+            $move.BeginAnimation([Windows.Media.TranslateTransform]::YProperty, (New-HeroLoop 0 $rise (9 + 12 * $rnd.NextDouble()) $true))
+            $sway = 8 + 22 * $rnd.NextDouble()
+            $move.BeginAnimation([Windows.Media.TranslateTransform]::XProperty, (New-HeroLoop (-$sway) $sway (5 + 7 * $rnd.NextDouble()) $true))
+            if (-not $near) {
+                $dot.BeginAnimation([Windows.UIElement]::OpacityProperty, (New-HeroLoop ($op * 0.35) $op (2.5 + 4 * $rnd.NextDouble()) $true))
+            }
+        }
+    }
+}
+
+function Start-HeroDrift($Slot, [bool]$Motion) {
+    # The slow camera move: in towards her face and back out, about a minute for the round trip
+    foreach ($prop in [Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty) {
+        $Slot.Scale.BeginAnimation($prop, $null)
+        if ($Motion) { $Slot.Scale.BeginAnimation($prop, (New-HeroLoop 1.03 1.075 27 $true)) }
+    }
+    $Slot.Scale.ScaleX = 1.03; $Slot.Scale.ScaleY = 1.03
+}
+
+function Clear-HeroSlot($Slot) {
+    if ($null -eq $Slot) { return }
+    foreach ($layerName in 'Back', 'Front', 'Glitch') { $Slot[$layerName].Children.Clear() }
+    foreach ($prop in [Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty) { $Slot.Scale.BeginAnimation($prop, $null) }
+    $Slot.View.BeginAnimation([Windows.UIElement]::OpacityProperty, $null)
+    $Slot.View.Opacity = 0
+    $Slot.Id = ''
+}
+
+function Set-HeroSlot($Slot, [string]$Id, [bool]$Motion) {
+    $spec = $script:HeroSpec[$Id]
+    foreach ($layerName in 'Back', 'Front', 'Glitch') { $Slot[$layerName].Children.Clear() }
+    $art = Get-HeroBitmap $spec.Art
+    if ($null -eq $art) { $art = Get-HeroBitmap 'kafka_hero.png' }
+    $clean = Get-HeroBitmap ($spec.Art -replace '\.jpg$', '_clean.jpg')
+    $mask = Get-HeroBitmap ($spec.Art -replace '\.jpg$', '_mask.png')
+    $W = 1920.0; $H = 1080.0
+    if ($art) { $W = [double]$art.PixelWidth; $H = [double]$art.PixelHeight }
+    $Slot.Root.Width = $W; $Slot.Root.Height = $H
+    $layered = [bool]($art -and $clean -and $mask -and $clean.PixelWidth -eq $art.PixelWidth -and $mask.PixelWidth -eq $art.PixelWidth)
+    if ($layered) {
+        $Slot.Plate.Source = $clean
+        $Slot.Fig.Source = $art
+        $Slot.Fig.OpacityMask = New-Object Windows.Media.ImageBrush($mask)
+        $Slot.Fig.Visibility = [Windows.Visibility]::Visible
+    } else {
+        $Slot.Plate.Source = $art
+        $Slot.Fig.Source = $null
+        $Slot.Fig.OpacityMask = $null
+        $Slot.Fig.Visibility = [Windows.Visibility]::Collapsed
+    }
+    $f = @(ConvertTo-HeroNumbers $spec.Focus)
+    if ($f.Count -ge 2) { $Slot.Scale.CenterX = $f[0] * $W; $Slot.Scale.CenterY = $f[1] * $H }
+    if ($layered -and $spec.Rings) {
+        $i = 0
+        foreach ($ring in @($spec.Rings -split ';' | Where-Object { $_.Trim() })) { Add-HeroRing $Slot $ring $i $Motion; $i++ }
+    }
+    Add-HeroMotes $Slot $Id $W $H $Motion $layered
+    Start-HeroDrift $Slot $Motion
+    $Slot.Back.Opacity = $script:heroEnergy
+    $Slot.Front.Opacity = $script:heroEnergy
+    $Slot.Id = $Id
+    return $layered
+}
+
+function Start-HeroGlitch($Slot, $Art) {
+    # Two quick frames of torn tape (horizontal slices knocked sideways, a cyan and a magenta scan line) while
+    # the new picture fades in: two flashes inside 0.3 seconds, then nothing (under three a second).
+    $g = $Slot.Glitch
+    $g.Children.Clear()
+    if ($null -eq $Art) { return }
+    $W = $Slot.Root.Width; $H = $Slot.Root.Height
+    $rnd = New-Object Random(([int]$H + $script:heroShown.Length * 977))
+    for ($i = 0; $i -lt 6; $i++) {
+        $sy = ($H - 90) * $rnd.NextDouble()
+        $sh = 10 + 60 * $rnd.NextDouble()
+        $slice = New-Object Windows.Shapes.Rectangle
+        $slice.Width = $W; $slice.Height = $sh
+        $b = New-Object Windows.Media.ImageBrush($Art)
+        $b.ViewboxUnits = [Windows.Media.BrushMappingMode]::RelativeToBoundingBox
+        $b.Viewbox = New-Object Windows.Rect(0, ($sy / $H), 1, ($sh / $H))
+        $slice.Fill = $b
+        [Windows.Controls.Canvas]::SetLeft($slice, ((($i % 2) * 2 - 1) * (14 + 46 * $rnd.NextDouble())))
+        [Windows.Controls.Canvas]::SetTop($slice, $sy)
+        [void]$g.Children.Add($slice)
+        $line = New-Object Windows.Shapes.Rectangle
+        $line.Width = $W; $line.Height = 2
+        $line.Fill = if ($i % 2) { $script:heroInk.Glow } else { $script:heroInk.Tail }
+        $line.Opacity = 0.7
+        [Windows.Controls.Canvas]::SetTop($line, $sy)
+        [void]$g.Children.Add($line)
+    }
+    $k = New-Object Windows.Media.Animation.DoubleAnimationUsingKeyFrames
+    foreach ($frame in @(@(0.0, 0), @(0.9, 80), @(0.0, 150), @(0.7, 210), @(0.0, 280))) {
+        [void]$k.KeyFrames.Add((New-Object Windows.Media.Animation.DiscreteDoubleKeyFrame($frame[0], [Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds($frame[1])))))
+    }
+    $g.BeginAnimation([Windows.UIElement]::OpacityProperty, $k)
+}
+
+function Set-HeroLens($Bmp, [bool]$Fade) {
+    # The blurred copy behind the left glass follows the art
+    $a = Find-El 'HeroBlurImage'
+    $b = Find-El 'HeroBlurImageNext'
+    if (-not $Fade) {
+        $a.Source = $Bmp
+        $b.BeginAnimation([Windows.UIElement]::OpacityProperty, $null); $b.Opacity = 0
+        return
+    }
+    $b.Source = $Bmp
+    $in = New-Object Windows.Media.Animation.DoubleAnimation(0.0, 1.0, [TimeSpan]::FromMilliseconds(460))
+    $in.EasingFunction = New-HeroEase 'Cubic'
+    $in.Add_Completed({
+        $la = Find-El 'HeroBlurImage'; $lb = Find-El 'HeroBlurImageNext'
+        $la.Source = $lb.Source
+        $lb.BeginAnimation([Windows.UIElement]::OpacityProperty, $null); $lb.Opacity = 0
+    })
+    $b.BeginAnimation([Windows.UIElement]::OpacityProperty, $in)
+}
+
+function Show-Hero([string]$Id) {
+    try {
+        if (-not $script:HeroSpec.ContainsKey($Id) -or $Id -eq $script:heroShown) { return }
+        if ($script:heroSlots.Count -eq 0) {
+            $script:heroMotion = Test-HeroMotion
+            $script:heroSlots = @((New-HeroSlot), (New-HeroSlot))
+            Start-HeroParallax
+        }
+        $old = $script:heroTop
+        $new = if ([object]::ReferenceEquals($old, $script:heroSlots[0])) { $script:heroSlots[1] } else { $script:heroSlots[0] }
+        if ($script:heroOld -and -not [object]::ReferenceEquals($script:heroOld, $old)) { Clear-HeroSlot $script:heroOld }
+        $layered = Set-HeroSlot $new $Id $script:heroMotion
+        $script:heroShown = $Id
+        $script:heroTop = $new
+        $stage = Find-El 'HeroStage'
+        [void]$stage.Children.Remove($new.View)
+        [void]$stage.Children.Add($new.View)
+        $art = Get-HeroBitmap $script:HeroSpec[$Id].Art
+        $fade = ($null -ne $old -and $script:heroMotion)
+        Set-HeroLens $art $fade
+        $new.View.BeginAnimation([Windows.UIElement]::OpacityProperty, $null)
+        if ($fade) {
+            $script:heroOld = $old
+            $in = New-Object Windows.Media.Animation.DoubleAnimation(0.0, 1.0, [TimeSpan]::FromMilliseconds(460))
+            $in.EasingFunction = New-HeroEase 'Cubic'
+            $in.Add_Completed({
+                # A quicker tab change may have started another fade: the old picture goes only once the top one is whole
+                if ($script:heroTop -and $script:heroTop.View.Opacity -lt 0.999) { return }
+                if ($script:heroOld -and -not [object]::ReferenceEquals($script:heroOld, $script:heroTop)) { Clear-HeroSlot $script:heroOld }
+                $script:heroOld = $null
+            })
+            $new.View.BeginAnimation([Windows.UIElement]::OpacityProperty, $in)
+            Start-HeroGlitch $new $art
+        } else {
+            $new.View.Opacity = 1
+            Clear-HeroSlot $old
+        }
+        Write-HeroNote 'info' ("hero $Id " + $(if ($layered) { '3d' } else { 'flat' }))
+    } catch {
+        Write-HeroNote 'warn' "hero: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
+    }
+}
+
+function Set-HeroEnergy([double]$Level) {
+    # Brighter threads while Kafka speaks (Voice Studio), calmer when idle
+    $script:heroEnergy = $Level
+    if ($script:heroTop) { $script:heroTop.Back.Opacity = $Level; $script:heroTop.Front.Opacity = $Level }
+}
+
+function Update-HeroParallax {
+    try {
+        if (-not $script:heroMotion -or -not $script:heroTop) { return }
+        $stage = Find-El 'HeroStage'
+        # The stage itself ignores the mouse (it lies under the controls), so ask the window where the pointer is
+        if ($stage.ActualWidth -le 0 -or -not $window.IsMouseOver) { $nx = 0.0; $ny = 0.0 } else {
+            $pos = [Windows.Input.Mouse]::GetPosition($stage)
+            $nx = [Math]::Max(-1.0, [Math]::Min(1.0, ($pos.X / $stage.ActualWidth - 0.62) * 2.4))
+            $ny = [Math]::Max(-1.0, [Math]::Min(1.0, ($pos.Y / $stage.ActualHeight - 0.5) * 2.0))
+        }
+        if ([Math]::Abs($nx - $script:heroTilt[0]) -lt 0.02 -and [Math]::Abs($ny - $script:heroTilt[1]) -lt 0.02) { return }
+        $script:heroTilt = @($nx, $ny)
+        # Nearer layers move further: backdrop, threads behind, Kafka, threads in front (art pixels)
+        foreach ($depth in @(@('PlateShift', 4.0), @('BackShift', 7.0), @('FigShift', 11.0), @('FrontShift', 20.0))) {
+            $t = $script:heroTop[$depth[0]]
+            foreach ($axis in @(@([Windows.Media.TranslateTransform]::XProperty, (-$nx * $depth[1])), @([Windows.Media.TranslateTransform]::YProperty, (-$ny * $depth[1] * 0.6)))) {
+                $a = New-Object Windows.Media.Animation.DoubleAnimation([double]$axis[1], [TimeSpan]::FromMilliseconds(900))
+                $a.EasingFunction = New-HeroEase 'Cubic'
+                $t.BeginAnimation($axis[0], $a)
+            }
+        }
+    } catch { }
+}
+
+function Start-HeroParallax {
+    if (-not $script:heroMotion) { return }
+    $script:heroTimer = New-Object Windows.Threading.DispatcherTimer
+    $script:heroTimer.Interval = [TimeSpan]::FromMilliseconds(90)
+    $script:heroTimer.Add_Tick({ Update-HeroParallax })
+    $script:heroTimer.Start()
+    # Nothing moves while nobody can see it
+    $window.Add_StateChanged({
+        if ($window.WindowState -eq [Windows.WindowState]::Minimized) { Suspend-Hero } else { Resume-Hero }
+    })
+    $window.Add_IsVisibleChanged({ if ($window.IsVisible) { Resume-Hero } else { Suspend-Hero } })
+}
+
+function Suspend-Hero {
+    try {
+        if ($script:heroTimer) { $script:heroTimer.Stop() }
+        foreach ($slot in $script:heroSlots) {
+            foreach ($layerName in 'Back', 'Front', 'Glitch') { $slot[$layerName].Children.Clear() }
+            foreach ($prop in [Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty) { $slot.Scale.BeginAnimation($prop, $null) }
+        }
+    } catch { }
+}
+
+function Resume-Hero {
+    try {
+        if (-not $script:heroTop -or $script:heroTop.Back.Children.Count -gt 0) { return }
+        [void](Set-HeroSlot $script:heroTop $script:heroShown $script:heroMotion)
+        if ($script:heroTimer) { $script:heroTimer.Start() }
+    } catch { }
+}
+# HERO:END
+Show-Hero 'studio'
 $avBmp = Load-Bitmap (Join-Path $Assets 'kafka_avatar.png')
 if ($avBmp) { (Find-El 'AvatarImg').Source = $avBmp }
 
@@ -1938,42 +2327,15 @@ function Start-RingSpin([string]$rotName, [double]$from, [double]$to, [double]$s
 }
 Start-RingSpin 'AvOuterRot'    0   360  16
 Start-RingSpin 'AvInnerRot'    360 0    11
-Start-RingSpin 'StageOuterRot' 0   360  38
-Start-RingSpin 'StageInnerRot' 360 0    26
-Start-RingSpin 'StageHaloRot'  0   360  54
 
 # ---- Composer focus: the capsule's hairline takes the accent colour while its text box has the keyboard ----
 (Find-El 'SpeakInput').Add_GotKeyboardFocus({ Set-ThemeBrush (Find-El 'ComposerShell') 'Edge' 'ThemeAccent' })
 (Find-El 'SpeakInput').Add_LostKeyboardFocus({ Set-ThemeBrush (Find-El 'ComposerShell') 'Edge' 'ThemeHairline' })
 
-# ---- Per-Tab Kafka Backdrop Crossfade (sharp stage art + the blurred copy behind the glass) ----
+# ---- Per-Tab Kafka (Voice, WoW, Health, Models): each tab has its own picture; Show-Hero cross-fades them ----
+$script:tabHero = @('studio', 'studio_wow', 'studio_health', 'download')
 function Set-TabBackdrop([int]$idx) {
-    try {
-        if ($idx -lt 0 -or $idx -ge $script:tabArt.Count) { return }
-        $art = $script:tabArt[$idx]
-        if (-not $art -or [object]::ReferenceEquals($art, $script:shownArt)) { return }
-        $script:shownArt = $art
-        $next = Find-El 'HeroImageNext'
-        $nextBlur = Find-El 'HeroBlurImageNext'
-        $next.Source = $art
-        $nextBlur.Source = $art
-        $ease = New-Object Windows.Media.Animation.CubicEase
-        $ease.EasingMode = [Windows.Media.Animation.EasingMode]::EaseInOut
-        $fade = New-Object Windows.Media.Animation.DoubleAnimation(0.0, 1.0, [TimeSpan]::FromMilliseconds(420))
-        $fade.EasingFunction = $ease
-        $fade.Add_Completed({
-            # The newest art becomes the base layer; the fading layer goes back to invisible for the next change.
-            (Find-El 'HeroImage').Source = $script:shownArt
-            (Find-El 'HeroBlurImage').Source = $script:shownArt
-            $n = Find-El 'HeroImageNext'; $nb = Find-El 'HeroBlurImageNext'
-            if ([object]::ReferenceEquals($n.Source, $script:shownArt)) {
-                $n.BeginAnimation([Windows.UIElement]::OpacityProperty, $null); $n.Opacity = 0
-                $nb.BeginAnimation([Windows.UIElement]::OpacityProperty, $null); $nb.Opacity = 0
-            }
-        })
-        $next.BeginAnimation([Windows.UIElement]::OpacityProperty, $fade)
-        $nextBlur.BeginAnimation([Windows.UIElement]::OpacityProperty, $fade)
-    } catch { }
+    if ($idx -ge 0 -and $idx -lt $script:tabHero.Count) { Show-Hero $script:tabHero[$idx] }
 }
 
 # ---- Smooth Ease-Out Segmented Navigation ----
@@ -2151,10 +2513,8 @@ function Set-RingStateTheme([string]$colour) {
     (Find-El 'AvRingInner').Stroke    = $innerB
     (Find-El 'AvatarGlow').Color      = Col $glow1
     (Find-El 'AvatarGlowInner').Color = Col $glow2
-    (Find-El 'StageRingOuter').Stroke = $outerB
-    (Find-El 'StageRingInner').Stroke = $innerB
-    (Find-El 'StageGlowOuter').Color  = Col $glow1
-    (Find-El 'StageGlowInner').Color  = Col $glow2
+    # Kafka's threads take the state's colour too
+    Set-HeroTint $(if ($colour -eq 'green' -or $colour -eq 'amber') { $colour } else { 'red' })
     # The state dot's own colour is set with the status words in Update-LiveStatus; only its glow is the ring's.
     (Find-El 'StateDotGlow').Color    = Col $glow1
     # Update Windows taskbar & Alt+Tab icon dynamically to match Kafka's live ring colour!
@@ -2831,15 +3191,13 @@ $animTimer.Add_Tick({
 
     $isSpeaking = ($null -ne $script:speakProc -and -not $script:speakProc.HasExited)
 
-    # Pulse the glowing Blue & Purple orbital rings around Kafka's portrait & full body (brighter when speaking!)
+    # The portrait glow and Kafka's threads pulse brighter while she speaks
     $pulse = 0.5 + 0.5 * [Math]::Sin($script:tickCount * 0.16)
     if ($isSpeaking) {
-        (Find-El 'StageRingOuter').Opacity = 0.64 + 0.28 * $pulse
-        (Find-El 'StageRingInner').Opacity = 0.58 + 0.28 * (1.0 - $pulse)
+        Set-HeroEnergy (0.86 + 0.14 * $pulse)
         (Find-El 'AvatarGlow').Opacity     = 0.92 + 0.08 * $pulse
     } else {
-        (Find-El 'StageRingOuter').Opacity = 0.36 + 0.16 * $pulse
-        (Find-El 'StageRingInner').Opacity = 0.32 + 0.14 * (1.0 - $pulse)
+        Set-HeroEnergy 0.8
         (Find-El 'AvatarGlow').Opacity     = 0.72 + 0.18 * $pulse
     }
 

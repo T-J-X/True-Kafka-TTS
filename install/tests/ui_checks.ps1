@@ -112,19 +112,25 @@ if (-not $NoShots) {
     } catch { }
     Write-Host "screen: $([Windows.SystemParameters]::PrimaryScreenWidth) x $([Windows.SystemParameters]::PrimaryScreenHeight)"
     $shots = @(
-        @{ Name = 'helper-voice-green';  Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '0'; Theme = 'dark';  Panel = '' },
-        @{ Name = 'helper-wow-green';    Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '1'; Theme = 'dark';  Panel = '' },
-        @{ Name = 'helper-health-green'; Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '2'; Theme = 'dark';  Panel = '' },
+        # Each Kafka is cut out and wrapped in her threads ("3d"); "flat" means a cut-out file failed to load
+        @{ Name = 'helper-voice-green';  Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '0'; Theme = 'dark';  Panel = '';
+           Expect = 'ui-info: hero studio 3d' },
+        @{ Name = 'helper-wow-green';    Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '1'; Theme = 'dark';  Panel = '';
+           Expect = 'ui-info: hero studio_wow 3d' },
+        @{ Name = 'helper-health-green'; Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '2'; Theme = 'dark';  Panel = '';
+           Expect = 'ui-info: hero studio_health 3d' },
         @{ Name = 'helper-voice-amber';  Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'amber'); Tab = '0'; Theme = 'dark';  Panel = '' },
         @{ Name = 'helper-voice-red';    Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'red');   Tab = '0'; Theme = 'dark';  Panel = '' },
         # The update check on GitHub's releases list as Windows PowerShell 5.1 reads it (a JSON file stands in)
         @{ Name = 'helper-update-ready'; Script = 'helper-ui.ps1';    Args = @('-PreviewState', 'green'); Tab = '0'; Theme = 'dark';  Panel = '';
            Releases = $true; Expect = 'ui-info: update ready kit-v0.12.0' },
-        @{ Name = 'installer';           Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = '' },
+        @{ Name = 'installer';           Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = '';
+           Expect = 'ui-info: hero install 3d' },
         @{ Name = 'installer-progress';  Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = 'progress' },
         @{ Name = 'installer-done';      Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = 'done' },
         @{ Name = 'installer-failed';    Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = 'failed' },
-        @{ Name = 'downloader';          Script = 'download-ui.ps1';  Args = @('-Preview');               Tab = '';  Theme = '';      Panel = '' }
+        @{ Name = 'downloader';          Script = 'download-ui.ps1';  Args = @('-Preview');               Tab = '';  Theme = '';      Panel = '';
+           Expect = 'ui-info: hero download 3d' }
     )
     $releasesFile = Join-Path $OutDir 'releases.json'
     [IO.File]::WriteAllText($releasesFile, (@(
