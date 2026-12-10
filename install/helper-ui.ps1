@@ -118,11 +118,8 @@ $xamlRaw = @'
             <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" SnapsToDevicePixels="True">
               <Border.Effect>
-                <DropShadowEffect x:Name="glow" Color="#C82E86" BlurRadius="16" ShadowDepth="0" Opacity="0.56"/>
+                <DropShadowEffect Color="#C82E86" BlurRadius="16" ShadowDepth="0" Opacity="0.56"/>
               </Border.Effect>
-              <Border.RenderTransform>
-                <TranslateTransform x:Name="tx" Y="0"/>
-              </Border.RenderTransform>
               <Grid>
                 <Border Height="1" VerticalAlignment="Top" Margin="8,1,8,0" Background="#66FFFFFF" CornerRadius="1" IsHitTestVisible="False"/>
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
@@ -140,12 +137,18 @@ $xamlRaw = @'
                   </Setter.Value>
                 </Setter>
                 <Setter TargetName="bd" Property="BorderBrush" Value="#3EE6FF"/>
-                <Setter TargetName="glow" Property="Color" Value="#3EE6FF"/>
-                <Setter TargetName="glow" Property="BlurRadius" Value="20"/>
-                <Setter TargetName="glow" Property="Opacity" Value="0.76"/>
+                <Setter TargetName="bd" Property="Effect">
+                  <Setter.Value>
+                    <DropShadowEffect Color="#3EE6FF" BlurRadius="20" ShadowDepth="0" Opacity="0.76"/>
+                  </Setter.Value>
+                </Setter>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="tx" Property="Y" Value="1"/>
+                <Setter TargetName="bd" Property="RenderTransform">
+                  <Setter.Value>
+                    <TranslateTransform Y="1"/>
+                  </Setter.Value>
+                </Setter>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter TargetName="bd" Property="Opacity" Value="0.42"/>
@@ -179,11 +182,8 @@ $xamlRaw = @'
             <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" SnapsToDevicePixels="True">
               <Border.Effect>
-                <DropShadowEffect x:Name="glow" Color="#3EE6FF" BlurRadius="10" ShadowDepth="0" Opacity="0.16"/>
+                <DropShadowEffect Color="#3EE6FF" BlurRadius="10" ShadowDepth="0" Opacity="0.16"/>
               </Border.Effect>
-              <Border.RenderTransform>
-                <TranslateTransform x:Name="tx" Y="0"/>
-              </Border.RenderTransform>
               <Grid>
                 <Border Height="1" VerticalAlignment="Top" Margin="8,1,8,0" Background="#30F2F5F9" CornerRadius="1" IsHitTestVisible="False"/>
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
@@ -201,11 +201,18 @@ $xamlRaw = @'
                 </Setter>
                 <Setter TargetName="bd" Property="BorderBrush" Value="#3EE6FF"/>
                 <Setter Property="Foreground" Value="#F2F5F9"/>
-                <Setter TargetName="glow" Property="BlurRadius" Value="18"/>
-                <Setter TargetName="glow" Property="Opacity" Value="0.52"/>
+                <Setter TargetName="bd" Property="Effect">
+                  <Setter.Value>
+                    <DropShadowEffect Color="#3EE6FF" BlurRadius="18" ShadowDepth="0" Opacity="0.52"/>
+                  </Setter.Value>
+                </Setter>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="tx" Property="Y" Value="1"/>
+                <Setter TargetName="bd" Property="RenderTransform">
+                  <Setter.Value>
+                    <TranslateTransform Y="1"/>
+                  </Setter.Value>
+                </Setter>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter TargetName="bd" Property="Opacity" Value="0.42"/>
@@ -267,11 +274,8 @@ $xamlRaw = @'
             <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" SnapsToDevicePixels="True">
               <Border.Effect>
-                <DropShadowEffect x:Name="glow" Color="#C2663F" BlurRadius="12" ShadowDepth="0" Opacity="0.30"/>
+                <DropShadowEffect Color="#C2663F" BlurRadius="12" ShadowDepth="0" Opacity="0.30"/>
               </Border.Effect>
-              <Border.RenderTransform>
-                <TranslateTransform x:Name="tx" Y="0"/>
-              </Border.RenderTransform>
               <Grid>
                 <Border Height="1" VerticalAlignment="Top" Margin="8,1,8,0" Background="#55FFD8C2" CornerRadius="1" IsHitTestVisible="False"/>
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
@@ -288,11 +292,18 @@ $xamlRaw = @'
                   </Setter.Value>
                 </Setter>
                 <Setter TargetName="bd" Property="BorderBrush" Value="#FFD8C2"/>
-                <Setter TargetName="glow" Property="BlurRadius" Value="18"/>
-                <Setter TargetName="glow" Property="Opacity" Value="0.62"/>
+                <Setter TargetName="bd" Property="Effect">
+                  <Setter.Value>
+                    <DropShadowEffect Color="#C2663F" BlurRadius="18" ShadowDepth="0" Opacity="0.62"/>
+                  </Setter.Value>
+                </Setter>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="tx" Property="Y" Value="1"/>
+                <Setter TargetName="bd" Property="RenderTransform">
+                  <Setter.Value>
+                    <TranslateTransform Y="1"/>
+                  </Setter.Value>
+                </Setter>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
