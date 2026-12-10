@@ -229,6 +229,7 @@ class Worker:
         self.starts = 0
         self.ever_ready = False
         self.stopping = False
+        self.wake = threading.Event()
         self.kill_with_me = KillWithMe()
         self.lock = threading.Lock()
 
@@ -274,8 +275,31 @@ class Worker:
         self.starts += 1
         log.info("started the Qwen3-TTS worker (pid %d, port %d)", self.proc.pid, self.port)
 
+    def replace_argv(self, new_argv: list[str]) -> None:
+        """Swap the worker's command line and terminate the running worker immediately so 100% of
+        its GPU VRAM and RAM is reclaimed before the new model starts."""
+        with self.lock:
+            self.argv = list(new_argv)
+            proc = self.proc
+            self.proc = None
+            self.snapshot = None
+            self.last_error = None
+            self.last_cause = None
+            self.ever_ready = False
+            self.quick_deaths = 0
+            self.next_start = 0.0
+        if proc is not None and proc.poll() is None:
+            log.info("offloading previous worker (pid %d) for model switch", proc.pid)
+            proc.kill()
+            try:
+                proc.wait(10)
+            except subprocess.TimeoutExpired:
+                pass
+        self.wake.set()
+
     def stop(self) -> None:
         self.stopping = True
+        self.wake.set()
         proc = self.proc
         if proc is not None and proc.poll() is None:
             proc.kill()
@@ -291,41 +315,50 @@ class Worker:
                 self.tick()
             except Exception:  # noqa: BLE001 - the watch must go on
                 log.exception("watching the worker failed")
-            time.sleep(POLL_S)
+            self.wake.wait(POLL_S)
+            self.wake.clear()
 
     def tick(self) -> None:
         now = time.monotonic()
-        proc = self.proc
-        if proc is None:
-            if now >= self.next_start:
-                self.start()
-            return
+        with self.lock:
+            proc = self.proc
+            if proc is None:
+                if now >= self.next_start:
+                    self.start()
+                return
+            port = self.port
         code = proc.poll()
         if code is not None:
-            lived = now - self.started_at
-            if not self.ever_ready and lived < DIED_AT_ONCE_S:
-                wait = min(RESTART_FIRST_S * 2 ** self.quick_deaths, RESTART_MAX_S)
-                self.quick_deaths += 1
-            else:
-                wait = RESTART_AGAIN_S
-            why = (self.snapshot or {}).get("error") or self.last_cause
-            self.last_error = (f"{why}; " if why else "") + f"the Qwen3-TTS process stopped (exit code {code})"
-            log.warning("%s after %.0f s: starting it again in %.0f s", self.last_error, lived, wait)
-            self.proc, self.snapshot = None, None
-            self.next_start = now + wait
+            with self.lock:
+                if self.proc is not proc:
+                    return
+                lived = now - self.started_at
+                if not self.ever_ready and lived < DIED_AT_ONCE_S:
+                    wait = min(RESTART_FIRST_S * 2 ** self.quick_deaths, RESTART_MAX_S)
+                    self.quick_deaths += 1
+                else:
+                    wait = RESTART_AGAIN_S
+                why = (self.snapshot or {}).get("error") or self.last_cause
+                self.last_error = (f"{why}; " if why else "") + f"the Qwen3-TTS process stopped (exit code {code})"
+                log.warning("%s after %.0f s: starting it again in %.0f s", self.last_error, lived, wait)
+                self.proc, self.snapshot = None, None
+                self.next_start = now + wait
             return
-        health = get_health(self.port)
-        if health is not None:
-            self.snapshot, self.answered_at = health, now
-            if health.get("state") == "ready":
-                if not self.ever_ready:
-                    log.info("Qwen3-TTS is ready: lines go to it now")
-                self.ever_ready, self.quick_deaths = True, 0
-            if health.get("error"):
-                self.last_error = self.last_cause = str(health["error"])[:300]
-        elif now - self.answered_at > UNANSWERED_S:
-            log.error("the Qwen3-TTS process has not answered for %.0f s: ending it", now - self.answered_at)
-            proc.kill()
+        health = get_health(port)
+        with self.lock:
+            if self.proc is not proc:
+                return
+            if health is not None:
+                self.snapshot, self.answered_at = health, now
+                if health.get("state") == "ready":
+                    if not self.ever_ready:
+                        log.info("neural worker is ready: lines go to it now")
+                    self.ever_ready, self.quick_deaths = True, 0
+                if health.get("error"):
+                    self.last_error = self.last_cause = str(health["error"])[:300]
+            elif now - self.answered_at > UNANSWERED_S:
+                log.error("the worker process has not answered for %.0f s: ending it", now - self.answered_at)
+                proc.kill()
 
     def health(self) -> dict:
         """Qwen's part of /health."""
@@ -372,10 +405,11 @@ class FrameEnd:
 
 
 class Supervisor:
-    def __init__(self, worker: Worker, piper: PiperFallback, lexicon: LexiconFile):
+    def __init__(self, worker: Worker, piper: PiperFallback, lexicon: LexiconFile, models=None):
         self.worker = worker
         self.piper = piper
         self.lexicon = lexicon
+        self.models = models
         self.started = time.time()
         self.lines_by_voice = {"qwen": 0, "piper": 0}
         self.last_line: Optional[dict] = None
@@ -392,10 +426,57 @@ class Supervisor:
 
     def health(self) -> dict:
         qwen = self.worker.health()
-        return {**qwen, "sample_rate": SAMPLE_RATE, "voice": self.voice(),
+        extra = {}
+        if self.models is not None:
+            spec = self.models.active_spec()
+            extra = {
+                "model_id": spec.id,
+                "model_name": spec.name,
+                "downloading_model": self.models.downloading_summary(),
+            }
+        return {**qwen, **extra, "sample_rate": SAMPLE_RATE, "voice": self.voice(),
                 "piper": {"state": self.piper.state, "error": self.piper.error},
                 "lines_by_voice": dict(self.lines_by_voice), "last_line": self.last_line,
                 "supervisor": {"pid": os.getpid(), "since": int(self.started)}}
+
+    def switch_to_model(self, spec) -> None:
+        """Persist `spec` as active and offload + restart the worker on it (100% VRAM reclaimed)."""
+        if self.models is None:
+            return
+        local = self.models.resolve_path(spec)
+        if local is None:
+            raise FileNotFoundError(f"model {spec.id} is not installed yet")
+        self.models.save_active_id(spec.id)
+        new_argv = replace_worker_model_args(self.worker.argv, str(local), spec.backend)
+        self.worker.replace_argv(new_argv)
+        log.info("switched active model to %s (%s -> %s)", spec.id, spec.backend, local)
+
+    def select_model(self, model_id: str) -> tuple[int, dict]:
+        if self.models is None:
+            return 400, {"ok": False, "error": "model switching is not enabled in this mode"}
+        from .models import get_spec
+        spec = get_spec(model_id)
+        if spec is None:
+            return 400, {"ok": False, "error": f"unknown model '{model_id}'"}
+        local = self.models.resolve_path(spec)
+        if local is not None:
+            if self.models.active_id == spec.id and self.worker.ready:
+                return 200, {"ok": True, "action": "already_active", "model": spec.id,
+                             "models": self.models.list_models()}
+            self.switch_to_model(spec)
+            return 200, {"ok": True, "action": "switched", "model": spec.id,
+                         "models": self.models.list_models()}
+        ok, msg = self.models.start_download(spec, on_ready=self.switch_to_model)
+        if not ok:
+            return 409, {"ok": False, "error": msg, "models": self.models.list_models()}
+        return 202, {"ok": True, "action": "downloading", "message": msg, "model": spec.id,
+                     "models": self.models.list_models()}
+
+    def delete_model(self, model_id: str) -> tuple[int, dict]:
+        if self.models is None:
+            return 400, {"ok": False, "error": "model management is not enabled in this mode"}
+        ok, msg = self.models.delete_model(model_id)
+        return (200 if ok else 400), {"ok": ok, "message": msg, "models": self.models.list_models()}
 
     def said(self, voice: str, text: str) -> None:
         with self.lock:
@@ -434,13 +515,37 @@ class SupervisorHandler(BaseHTTPRequestHandler):
         self.close_connection = True
 
     def do_GET(self):
-        if self.path.split("?")[0] == "/health":
+        route = self.path.split("?")[0]
+        if route == "/health":
             self._json(200, self.sup.health(), cors=True)
+        elif route == "/models":
+            if self.sup.models is None:
+                self._json(200, {"models": [], "active_id": None}, cors=True)
+            else:
+                self._json(200, {"models": self.sup.models.list_models(), "active_id": self.sup.models.active_id}, cors=True)
         else:
             self._json(404, {"error": "not found"})
 
     def do_POST(self):
-        if self.path.split("?")[0] != "/speak":
+        route = self.path.split("?")[0]
+        if route in ("/model", "/model/delete"):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = -1
+            if not 0 < length <= MAX_BODY:
+                self._json(400, {"ok": False, "error": "bad Content-Length"}, cors=True)
+                return
+            try:
+                req = json.loads(self.rfile.read(length).decode("utf-8"))
+                model_id = str(req.get("id") or "")
+            except (ValueError, UnicodeDecodeError, AttributeError):
+                self._json(400, {"ok": False, "error": "bad JSON"}, cors=True)
+                return
+            status, payload = self.sup.select_model(model_id) if route == "/model" else self.sup.delete_model(model_id)
+            self._json(status, payload, cors=True)
+            return
+        if route != "/speak":
             self._json(404, {"error": "not found"})
             return
         try:
@@ -635,6 +740,22 @@ def worker_command(argv: list[str], script: str, python: str) -> list[str]:
             continue
         out.append(arg)
     return [python, script, "--worker"] + out
+
+
+def replace_worker_model_args(argv: list[str], checkpoint: str, backend: str) -> list[str]:
+    """Return a copy of worker `argv` with `--checkpoint` and `--backend` replaced cleanly."""
+    drop = {"--checkpoint", "--backend"}
+    out, skip = [], False
+    for arg in argv:
+        if skip:
+            skip = False
+            continue
+        name = arg.split("=", 1)[0]
+        if name in drop:
+            skip = "=" not in arg
+            continue
+        out.append(arg)
+    return out + ["--checkpoint", str(checkpoint), "--backend", str(backend)]
 
 
 def worker_log_path(server_log: Path) -> Path:

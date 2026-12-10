@@ -164,6 +164,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--dtype", default="bfloat16", choices=["bfloat16", "float16", "float32"])
     p.add_argument("--attn", default="sdpa", help="attn_implementation (sdpa; flash_attention_2 if flash-attn is installed)")
+    p.add_argument("--backend", default="qwen", choices=["qwen", "luxtts"],
+                   help="neural backend: qwen (Qwen3-TTS 1.7B/0.6B) or luxtts (distilled ZipVoice)")
     p.add_argument("--engine", default="auto", choices=["auto", "fast", "hf"],
                    help="fast: faster-qwen3-tts's CUDA-graph loop; hf: qwen_tts's own generate(); "
                         "auto: fast when faster-qwen3-tts is installed and there is a CUDA GPU")
@@ -219,23 +221,32 @@ def listen_error(log: logging.Logger, args: argparse.Namespace, exc: OSError) ->
 
 
 def run_supervisor(args: argparse.Namespace, argv: list[str]) -> int:
-    """The port, the Piper voice, and Qwen3-TTS in a child process (kafkatts/supervisor.py)."""
-    from kafkatts.supervisor import (PiperFallback, Supervisor, Worker, make_supervisor_server, worker_command,
-                                     worker_log_path)
+    """The port, the Piper voice, and the active neural worker in a child process (kafkatts/supervisor.py)."""
+    from kafkatts.models import ModelManager
+    from kafkatts.supervisor import (PiperFallback, Supervisor, Worker, make_supervisor_server,
+                                     replace_worker_model_args, worker_command, worker_log_path)
     from kafkatts.textnorm import LexiconFile
 
     log_path = setup_logging(args.log, args.verbose)
     log = logging.getLogger("kafkatts")
     python = sys.executable
-    command = worker_command(argv, str(Path(__file__).resolve()), python) + ["--log", str(worker_log_path(log_path))]
+    state_dir = Path(log_path).parent
+    bundled_ckpt = Path(args.checkpoint) if args.checkpoint and Path(args.checkpoint).is_dir() else None
+    models = ModelManager(state_dir=state_dir, bundled_checkpoint=bundled_ckpt)
+    base_command = worker_command(argv, str(Path(__file__).resolve()), python) + ["--log", str(worker_log_path(log_path))]
+    if not args.stub:
+        active_ckpt, active_backend = models.active_checkpoint_and_backend()
+        command = replace_worker_model_args(base_command, active_ckpt, active_backend)
+    else:
+        command = base_command
     worker = Worker(command, cwd=str(HERE), console=Path(log_path).with_name("qwen_console.log"))
-    sup = Supervisor(worker, PiperFallback(args.piper), LexiconFile(args.lexicon))
+    sup = Supervisor(worker, PiperFallback(args.piper), LexiconFile(args.lexicon), models=models)
     try:
         server = make_supervisor_server(sup, args.host, args.port)
     except OSError as exc:
         return listen_error(log, args, exc)
-    log.info("listening on http://%s:%d (Piper fallback %s; Qwen3-TTS in a child process, its log %s)",
-             args.host, args.port, args.piper, worker_log_path(log_path))
+    log.info("listening on http://%s:%d (Piper fallback %s; active model %s in a child process, log %s)",
+             args.host, args.port, args.piper, models.active_id, worker_log_path(log_path))
     sup.start()
     try:
         server.serve_forever(poll_interval=0.5)
@@ -262,6 +273,11 @@ def main(argv=None) -> int:
     log = logging.getLogger("kafkatts")
     if args.stub:
         backend = StubBackend(speed=args.stub_speed, load_s=args.stub_load_s, fail=args.stub_fail)
+    elif args.backend == "luxtts":
+        from kafkatts.luxtts import LuxTTSBackend
+        boost_worker_priority()
+        backend = LuxTTSBackend(args.checkpoint, ref_audio=args.ref_audio, ref_text=args.ref_text,
+                                device=args.device, seed=args.seed)
     else:
         boost_worker_priority()
         backend = QwenBackend(args.checkpoint, speaker=args.speaker, device=args.device, dtype=args.dtype,
@@ -273,7 +289,7 @@ def main(argv=None) -> int:
     for name in ("sentence_pause_ms", "comma_pause_ms", "tempo", "tempo_min_chars", "air_db", "air_hz"):
         if getattr(args, name) is not None:
             setattr(prosody, name, getattr(args, name))
-    cache_fp = f"{args.checkpoint}|{args.speaker}|{args.ref_audio}|{args.seed}|{prosody}"
+    cache_fp = f"{args.backend}|{args.checkpoint}|{args.speaker}|{args.ref_audio}|{args.seed}|{prosody}"
     cache_dir = (Path(log_path).parent / "phrase_cache") if (not args.stub and args.cache_mb > 0) else None
     service = Service(backend, LexiconFile(args.lexicon), idle_unload_s=args.idle_unload_minutes * 60,
                       cache=PhraseCache(max_bytes=args.cache_mb << 20, disk_dir=cache_dir, fingerprint=cache_fp),

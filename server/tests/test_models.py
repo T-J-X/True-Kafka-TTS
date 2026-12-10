@@ -1,0 +1,145 @@
+"""Tests for the Kafka model catalog, active-model persistence, and Supervisor hot-swap API."""
+
+import http.client
+import json
+import sys
+import threading
+import time
+from pathlib import Path
+
+from kafkatts.models import CATALOG, ModelManager, get_spec
+from kafkatts.supervisor import (
+    PiperFallback,
+    Supervisor,
+    Worker,
+    make_supervisor_server,
+    replace_worker_model_args,
+)
+from kafkatts.textnorm import LexiconFile
+
+
+def _make_fake_model(folder: Path, spec_id: str) -> Path:
+    spec = get_spec(spec_id)
+    assert spec is not None
+    for rel in spec.required_files:
+        p = folder / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"ok")
+    return folder
+
+
+def test_model_manager_resolution_persistence_and_delete(tmp_path):
+    bundled = _make_fake_model(tmp_path / "bundled" / "Qwen--Qwen3-TTS-12Hz-1.7B-Base", "qwen-1.7b")
+    state = tmp_path / "state"
+    mm = ModelManager(state_dir=state, bundled_checkpoint=bundled)
+
+    assert mm.active_id == "qwen-1.7b"
+    rows = {m["id"]: m for m in mm.list_models()}
+    assert set(rows.keys()) == {m.id for m in CATALOG}
+    assert rows["qwen-1.7b"]["installed"] is True
+    assert rows["qwen-1.7b"]["active"] is True
+    assert rows["qwen-1.7b"]["can_delete"] is False
+    assert rows["luxtts"]["installed"] is False
+
+    # Download (simulate) LuxTTS into user storage and switch to it
+    lux_dir = _make_fake_model(mm.user_folder(get_spec("luxtts")), "luxtts")
+    assert mm.resolve_path(get_spec("luxtts")) == lux_dir
+    mm.save_active_id("luxtts")
+
+    # Fresh manager reloads persisted active choice across restart
+    mm2 = ModelManager(state_dir=state, bundled_checkpoint=bundled)
+    assert mm2.active_id == "luxtts"
+    ckpt, backend = mm2.active_checkpoint_and_backend()
+    assert Path(ckpt) == lux_dir
+    assert backend == "luxtts"
+
+    # Cannot delete active model; switch back and delete succeeds
+    ok, _ = mm2.delete_model("luxtts")
+    assert not ok
+    mm2.save_active_id("qwen-1.7b")
+    ok, _ = mm2.delete_model("luxtts")
+    assert ok
+    assert not lux_dir.exists()
+
+
+def test_replace_worker_model_args():
+    argv = ["python", "kafka_server.py", "--worker", "--checkpoint", "old_dir", "--backend=qwen", "--port", "0"]
+    out = replace_worker_model_args(argv, "new_lux", "luxtts")
+    assert "old_dir" not in out
+    assert "--backend=qwen" not in out
+    assert out[-4:] == ["--checkpoint", "new_lux", "--backend", "luxtts"]
+
+
+def test_supervisor_models_endpoints_and_hot_swap(tmp_path):
+    bundled = _make_fake_model(tmp_path / "bundled" / "Qwen--Qwen3-TTS-12Hz-1.7B-Base", "qwen-1.7b")
+    state = tmp_path / "state"
+    mm = ModelManager(state_dir=state, bundled_checkpoint=bundled)
+    _make_fake_model(mm.user_folder(get_spec("luxtts")), "luxtts")
+
+    server_py = Path(__file__).resolve().parents[1] / "kafka_server.py"
+    lex = Path(__file__).resolve().parents[1] / "lexicon.txt"
+    cmd = [sys.executable, str(server_py), "--worker", "--stub", "--checkpoint", str(bundled), "--backend", "qwen",
+           "--log", str(tmp_path / "qwen.log")]
+    worker = Worker(cmd, cwd=str(server_py.parent))
+    sup = Supervisor(worker, PiperFallback(None), LexiconFile(lex), models=mm)
+    srv = make_supervisor_server(sup, "127.0.0.1", 0)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+    t.start()
+    sup.start()
+    try:
+        # Wait for initial stub worker ready
+        deadline = time.monotonic() + 20.0
+        first_pid = None
+        while time.monotonic() < deadline:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+            conn.request("GET", "/health")
+            h = json.loads(conn.getresponse().read().decode())
+            conn.close()
+            if h.get("state") == "ready":
+                first_pid = (h.get("worker") or {}).get("pid")
+                assert h.get("model_id") == "qwen-1.7b"
+                break
+            time.sleep(0.2)
+        assert first_pid is not None
+
+        # GET /models
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        conn.request("GET", "/models")
+        r = conn.getresponse()
+        assert r.status == 200
+        data = json.loads(r.read().decode())
+        conn.close()
+        assert data["active_id"] == "qwen-1.7b"
+        assert len(data["models"]) == len(CATALOG)
+
+        # POST /model -> hot-swap to luxtts: must offload old worker PID and start a new one
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        body = json.dumps({"id": "luxtts"}).encode()
+        conn.request("POST", "/model", body=body, headers={"Content-Type": "application/json"})
+        r = conn.getresponse()
+        assert r.status == 200
+        res = json.loads(r.read().decode())
+        conn.close()
+        assert res["action"] == "switched"
+        assert "--backend" in worker.argv and "luxtts" in worker.argv
+
+        # Wait for replacement worker ready with a NEW PID
+        deadline = time.monotonic() + 20.0
+        new_pid = None
+        while time.monotonic() < deadline:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+            conn.request("GET", "/health")
+            h = json.loads(conn.getresponse().read().decode())
+            conn.close()
+            pid = (h.get("worker") or {}).get("pid")
+            if h.get("state") == "ready" and pid and pid != first_pid:
+                new_pid = pid
+                assert h.get("model_id") == "luxtts"
+                break
+            time.sleep(0.2)
+        assert new_pid is not None and new_pid != first_pid
+    finally:
+        sup.worker.stop()
+        srv.shutdown()
+        srv.server_close()

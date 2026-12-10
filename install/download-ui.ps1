@@ -893,14 +893,16 @@ $xamlRaw = @'
           </Grid>
         </Grid>
 
-        <!-- SIGNATURE BOTTOM-RIGHT FROSTED-GLASS BY TJX LOCKUP -->
+        <!-- SIGNATURE BOTTOM-RIGHT FLOATING BY TJX LOCKUP (NO SLAB) -->
         <Border x:Name="TjxBadge" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,22,16"
-                Background="#9E090E1C" BorderBrush="#38FFFFFF" BorderThickness="1" CornerRadius="15" Padding="13,5"
+                Background="Transparent" BorderBrush="Transparent" BorderThickness="0" Padding="4,2"
                 Cursor="Hand" ToolTip="Open https://github.com/T-J-X/True-Kafka-TTS">
-          <Border.Effect><DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="3" Direction="270" Opacity="0.72"/></Border.Effect>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <TextBlock Text="BY" Foreground="#D4E2FA" FontFamily="{StaticResource DisplayFont}" FontSize="11" FontWeight="ExtraBold"
-                       VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBlock Text="BY" Foreground="#FFFFFF" FontFamily="{StaticResource DisplayFont}" FontSize="20" FontWeight="Black" FontStyle="Italic"
+                       VerticalAlignment="Center" Margin="0,0,10,0" RenderTransformOrigin="0.5,0.5">
+              <TextBlock.RenderTransform><SkewTransform AngleX="-10"/></TextBlock.RenderTransform>
+              <TextBlock.Effect><DropShadowEffect Color="#000000" BlurRadius="14" ShadowDepth="2" Direction="270" Opacity="0.92"/></TextBlock.Effect>
+            </TextBlock>
             <Grid Width="134" Height="54" ClipToBounds="False">
               <Image x:Name="LogoCyan" Width="134" Height="54" Stretch="Uniform" Opacity="0">
                 <Image.RenderTransform>

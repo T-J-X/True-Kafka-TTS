@@ -1111,9 +1111,10 @@ $xamlRaw = @'
             <Border x:Name="NavCapsule" Grid.Column="0" Height="36" CornerRadius="18" Padding="3" BorderThickness="1"
                     Background="{DynamicResource ThemeChip}" BorderBrush="{DynamicResource ThemeHairline}">
               <StackPanel Orientation="Horizontal">
-                <Button x:Name="TabVoiceBtn" Content="Voice Studio" Style="{StaticResource SegTabBtn}" ToolTip="Voice Studio (Ctrl+1)"/>
-                <Button x:Name="TabWowBtn" Content="WoW Setup" Style="{StaticResource SegTabBtn}" ToolTip="WoW Setup (Ctrl+2)"/>
-                <Button x:Name="TabToolsBtn" Content="Bridge &amp; Health" Style="{StaticResource SegTabBtn}" ToolTip="Bridge &amp; Health (Ctrl+3)"/>
+                <Button x:Name="TabVoiceBtn" Content="Voice" Style="{StaticResource SegTabBtn}" ToolTip="Voice Studio (Ctrl+1)"/>
+                <Button x:Name="TabWowBtn" Content="WoW" Style="{StaticResource SegTabBtn}" ToolTip="WoW Setup (Ctrl+2)"/>
+                <Button x:Name="TabToolsBtn" Content="Health" Style="{StaticResource SegTabBtn}" ToolTip="Bridge &amp; Health (Ctrl+3)"/>
+                <Button x:Name="TabModelsBtn" Content="Models" Style="{StaticResource SegTabBtn}" ToolTip="Voice Model Swapper (Ctrl+4)"/>
               </StackPanel>
             </Border>
 
@@ -1639,6 +1640,126 @@ $xamlRaw = @'
                         ToolTip="Drive the voice the way WoW and Spoken Players do, without WoW"/>
               </Grid>
             </Grid>
+
+            <!-- ========================================================== -->
+            <!-- TAB 3: MODELS (Hugging Face Voice Model Swapper + Offload) -->
+            <!-- ========================================================== -->
+            <Grid x:Name="PanelModels" Visibility="Collapsed">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+              </Grid.RowDefinitions>
+
+              <Grid Grid.Row="0" Margin="2,0,2,12">
+                <StackPanel>
+                  <TextBlock Text="Voice model swapper" Style="{StaticResource KTextHeading}" Foreground="{DynamicResource ThemeInkHi}"/>
+                  <TextBlock Text="Hot-swap Kafka models from Hugging Face. Switching offloads 100% of the old model's VRAM."
+                             Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInkMuted}" Margin="0,3,0,0"/>
+                </StackPanel>
+                <TextBlock x:Name="ModelsNoteText" Text="1 active  &#x00B7;  Piper covers swaps" Style="{StaticResource KTextMeta}"
+                           Foreground="{DynamicResource ThemeAccent}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,0,0"/>
+              </Grid>
+
+              <!-- Model Card 0: Qwen3-TTS 1.7B -->
+              <Border x:Name="ModelCard0" Grid.Row="1" Style="{StaticResource KCard}" Padding="16,12" Margin="0,0,0,10"
+                      Background="{DynamicResource ThemeGlassRaised}" BorderBrush="{DynamicResource ThemeEdge}">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                      <TextBlock x:Name="ModelName0" Text="Qwen3-TTS 1.7B" Style="{StaticResource KTextHeading}" FontSize="13" Foreground="{DynamicResource ThemeInkHi}"/>
+                      <TextBlock x:Name="ModelBadge0" Text="HERO QUALITY" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeAccent}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                      <TextBlock x:Name="ModelSpec0" Text="4.2 GB VRAM  &#x00B7;  1.7x RT" Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInkMuted}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock x:Name="ModelDesc0" Text="Richest Kafka likeness and emotional delivery (bundled default)." Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInk}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                    <Grid x:Name="ModelProgRow0" Margin="0,6,0,0" Visibility="Collapsed">
+                      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                      <Border Grid.Row="0" Height="4" CornerRadius="2" Background="#24314A" ClipToBounds="True">
+                        <Border x:Name="ModelProgFill0" HorizontalAlignment="Left" Width="12" Height="4" CornerRadius="2" Background="{DynamicResource ThemeAccent}"/>
+                      </Border>
+                      <TextBlock x:Name="ModelProgText0" Grid.Row="1" Text="Downloading..." Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeAccent}" Margin="0,3,0,0"/>
+                    </Grid>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="ModelDelBtn0" Content="Remove" Style="{StaticResource KBtnGhost}" Padding="8,0" Margin="0,0,6,0" Visibility="Collapsed" ToolTip="Delete downloaded model files to free disk space"/>
+                    <Button x:Name="ModelActBtn0" Content="ACTIVE" Style="{StaticResource KBtnGlass}" Height="32" MinWidth="104" Padding="14,0" ToolTip="Switch to or download this model"/>
+                  </StackPanel>
+                </Grid>
+              </Border>
+
+              <!-- Model Card 1: Qwen3-TTS 0.6B -->
+              <Border x:Name="ModelCard1" Grid.Row="2" Style="{StaticResource KCard}" Padding="16,12" Margin="0,0,0,10"
+                      Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeEdge}">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                      <TextBlock x:Name="ModelName1" Text="Qwen3-TTS 0.6B" Style="{StaticResource KTextHeading}" FontSize="13" Foreground="{DynamicResource ThemeInkHi}"/>
+                      <TextBlock x:Name="ModelBadge1" Text="HALF VRAM" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeInkMuted}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                      <TextBlock x:Name="ModelSpec1" Text="2.2 GB VRAM  &#x00B7;  1.7x RT  &#x00B7;  2.4 GB HF" Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInkMuted}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock x:Name="ModelDesc1" Text="Same Qwen neural voice at half the GPU memory for 8 GB cards." Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInk}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                    <Grid x:Name="ModelProgRow1" Margin="0,6,0,0" Visibility="Collapsed">
+                      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                      <Border Grid.Row="0" Height="4" CornerRadius="2" Background="#24314A" ClipToBounds="True">
+                        <Border x:Name="ModelProgFill1" HorizontalAlignment="Left" Width="12" Height="4" CornerRadius="2" Background="{DynamicResource ThemeAccent}"/>
+                      </Border>
+                      <TextBlock x:Name="ModelProgText1" Grid.Row="1" Text="Downloading..." Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeAccent}" Margin="0,3,0,0"/>
+                    </Grid>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="ModelDelBtn1" Content="Remove" Style="{StaticResource KBtnGhost}" Padding="8,0" Margin="0,0,6,0" Visibility="Collapsed" ToolTip="Delete downloaded model files to free disk space"/>
+                    <Button x:Name="ModelActBtn1" Content="DOWNLOAD" Style="{StaticResource KBtnGlass}" Height="32" MinWidth="104" Padding="14,0" ToolTip="Download from Hugging Face and switch live"/>
+                  </StackPanel>
+                </Grid>
+              </Border>
+
+              <!-- Model Card 2: LuxTTS Turbo -->
+              <Border x:Name="ModelCard2" Grid.Row="3" Style="{StaticResource KCard}" Padding="16,12" Margin="0,0,0,10"
+                      Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeEdge}">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                      <TextBlock x:Name="ModelName2" Text="LuxTTS Turbo" Style="{StaticResource KTextHeading}" FontSize="13" Foreground="{DynamicResource ThemeInkHi}"/>
+                      <TextBlock x:Name="ModelBadge2" Text="ULTRA FAST" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeOk}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                      <TextBlock x:Name="ModelSpec2" Text="0.5 GB VRAM  &#x00B7;  6-9x RT  &#x00B7;  0.6 GB HF" Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInkMuted}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock x:Name="ModelDesc2" Text="Instant 4-step Kafka (~300 ms, tiny VRAM, zero WoW stutter)." Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInk}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                    <Grid x:Name="ModelProgRow2" Margin="0,6,0,0" Visibility="Collapsed">
+                      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                      <Border Grid.Row="0" Height="4" CornerRadius="2" Background="#24314A" ClipToBounds="True">
+                        <Border x:Name="ModelProgFill2" HorizontalAlignment="Left" Width="12" Height="4" CornerRadius="2" Background="{DynamicResource ThemeAccent}"/>
+                      </Border>
+                      <TextBlock x:Name="ModelProgText2" Grid.Row="1" Text="Downloading..." Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeAccent}" Margin="0,3,0,0"/>
+                    </Grid>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="ModelDelBtn2" Content="Remove" Style="{StaticResource KBtnGhost}" Padding="8,0" Margin="0,0,6,0" Visibility="Collapsed" ToolTip="Delete downloaded model files to free disk space"/>
+                    <Button x:Name="ModelActBtn2" Content="DOWNLOAD" Style="{StaticResource KBtnGlass}" Height="32" MinWidth="104" Padding="14,0" ToolTip="Download from Hugging Face and switch live"/>
+                  </StackPanel>
+                </Grid>
+              </Border>
+
+              <!-- Reference & offload note -->
+              <Border Grid.Row="4" VerticalAlignment="Bottom" Style="{StaticResource KCard}" Padding="16,12"
+                      Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeHairline}">
+                <TextBlock Text="All models clone directly from your bundled Kafka clip (refs\kafka_ref_clean.wav) with zero Hugging Face login. Only one model is ever loaded in VRAM at a time."
+                           Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInkMuted}" TextWrapping="Wrap" LineHeight="16"/>
+              </Border>
+            </Grid>
           </Grid>
 
           <!-- ROW 4: what WoW last did, the composer's keys, and the project link -->
@@ -1656,18 +1777,20 @@ $xamlRaw = @'
         </Grid>
 
         <!-- ====================================================================== -->
-        <!-- LAYER 4: SIGNATURE BOTTOM-RIGHT FROSTED-GLASS BY TJX LOCKUP            -->
+        <!-- LAYER 4: SIGNATURE BOTTOM-RIGHT FLOATING BY TJX LOCKUP (NO SLAB)       -->
         <!-- Consistent across Helper, Installer, Downloader, and Web Setup Guide!  -->
         <!-- ====================================================================== -->
         <Border x:Name="TjxBadge" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,22,16"
-                Background="#9E090E1C" BorderBrush="#38FFFFFF" BorderThickness="1" CornerRadius="15" Padding="13,5"
+                Background="Transparent" BorderBrush="Transparent" BorderThickness="0" Padding="4,2"
                 Cursor="Hand" ToolTip="Open https://github.com/T-J-X/True-Kafka-TTS">
-          <Border.Effect>
-            <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="3" Direction="270" Opacity="0.72"/>
-          </Border.Effect>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <TextBlock Text="BY" Foreground="#D4E2FA" FontFamily="{StaticResource DisplayFont}" FontSize="10" FontWeight="ExtraBold"
-                       VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBlock Text="BY" Foreground="#FFFFFF" FontFamily="{StaticResource DisplayFont}" FontSize="20" FontWeight="Black" FontStyle="Italic"
+                       VerticalAlignment="Center" Margin="0,0,10,0" RenderTransformOrigin="0.5,0.5">
+              <TextBlock.RenderTransform><SkewTransform AngleX="-10"/></TextBlock.RenderTransform>
+              <TextBlock.Effect>
+                <DropShadowEffect Color="#000000" BlurRadius="14" ShadowDepth="2" Direction="270" Opacity="0.92"/>
+              </TextBlock.Effect>
+            </TextBlock>
             <Grid Width="134" Height="54" ClipToBounds="False">
               <Image x:Name="LogoCyan" Width="134" Height="54" Stretch="Uniform" Opacity="0">
                 <Image.RenderTransform>
@@ -1731,11 +1854,12 @@ if ($heroBmp) {
     (Find-El 'HeroImage').Source = $heroBmp
     (Find-El 'HeroBlurImage').Source = $heroBmp
 }
-# One Kafka backdrop per tab (Voice Studio, WoW Setup, Bridge & Health). A missing file falls back to the studio art.
+# One Kafka backdrop per tab (Voice, WoW, Health, Models). A missing file falls back to the studio art.
 $script:tabArt = @(
     $heroBmp,
     (Load-Bitmap (Join-Path $Assets 'kafka_studio_hero_wow.jpg')),
-    (Load-Bitmap (Join-Path $Assets 'kafka_studio_hero_health.jpg'))
+    (Load-Bitmap (Join-Path $Assets 'kafka_studio_hero_health.jpg')),
+    (Load-Bitmap (Join-Path $Assets 'kafka_download_hero.jpg'))
 )
 for ($artIdx = 0; $artIdx -lt $script:tabArt.Count; $artIdx++) { if (-not $script:tabArt[$artIdx]) { $script:tabArt[$artIdx] = $heroBmp } }
 $script:shownArt = $heroBmp
@@ -1854,9 +1978,10 @@ function Set-TabBackdrop([int]$idx) {
 
 # ---- Smooth Ease-Out Segmented Navigation ----
 $script:tabs = @(
-    @{ Btn = (Find-El 'TabVoiceBtn'); Panel = (Find-El 'PanelVoice') },
-    @{ Btn = (Find-El 'TabWowBtn');   Panel = (Find-El 'PanelWow') },
-    @{ Btn = (Find-El 'TabToolsBtn'); Panel = (Find-El 'PanelTools') }
+    @{ Btn = (Find-El 'TabVoiceBtn');  Panel = (Find-El 'PanelVoice') },
+    @{ Btn = (Find-El 'TabWowBtn');    Panel = (Find-El 'PanelWow') },
+    @{ Btn = (Find-El 'TabToolsBtn');  Panel = (Find-El 'PanelTools') },
+    @{ Btn = (Find-El 'TabModelsBtn'); Panel = (Find-El 'PanelModels') }
 )
 $script:activeTabIdx = -1
 
@@ -1895,10 +2020,12 @@ function Select-HelperTab([int]$idx) {
     Start-ViewEntrance $script:tabs[$idx].Panel
     Set-TabBackdrop $idx
     if ($idx -eq 0) { (Find-El 'SpeakInput').Focus() | Out-Null }
+    if ($idx -eq 3) { Update-ModelsPanel }
 }
 (Find-El 'TabVoiceBtn').Add_Click({ Select-HelperTab 0 })
 (Find-El 'TabWowBtn').Add_Click({ Select-HelperTab 1 })
 (Find-El 'TabToolsBtn').Add_Click({ Select-HelperTab 2 })
+(Find-El 'TabModelsBtn').Add_Click({ Select-HelperTab 3 })
 
 # ---- Fast Loopback Health Probe ----
 function Get-LiveHealth {
@@ -2207,15 +2334,18 @@ function Update-LiveStatus {
             $qwenLines = "$($h.lines)"
         }
         $spdTxt = if ($h.PSObject.Properties['speed'] -and $h.speed) { "  $dot  $([Math]::Round([double]$h.speed, 1))x realtime" } else { '' }
+        $activeModelName = if ($h.PSObject.Properties['model_name'] -and $h.model_name) { "$($h.model_name)" } else { 'Qwen 1.7B Neural' }
+        $dlModel = if ($h.PSObject.Properties['downloading_model']) { $h.downloading_model } else { $null }
 
         if ($st -eq 'ready') {
             $colour = 'green'
-            $stateLine = "Qwen 1.7B Neural Ready$spdTxt"
+            $stateLine = "$activeModelName Ready$spdTxt"
+            if ($null -ne $dlModel) { $stateLine += "  $dot  DL $($dlModel.name) $($dlModel.pct)%" }
             $stateKey = 'ThemeAccent'
         } elseif ($st -eq 'loading') {
             $colour = 'amber'
             $eta = Format-EtaText $h
-            $stateLine = "Piper Backup Active  $dot  Full Kafka in $eta"
+            $stateLine = "Piper Backup Active  $dot  Loading $activeModelName ($eta)"
             $stateKey = 'ThemeWarn'
         } elseif ("$($h.voice)" -eq 'piper') {
             $colour = 'amber'
@@ -2260,6 +2390,162 @@ function Update-LiveStatus {
     $b = Read-BridgeSummary
     (Find-El 'MetaLast').Text = $b.Last
     (Find-El 'MetaWow').Text  = $b.Wow
+    if ($script:activeTabIdx -eq 3 -or ($null -ne $h -and $h.PSObject.Properties['downloading_model'] -and $null -ne $h.downloading_model)) {
+        Update-ModelsPanel
+    }
+}
+
+# ---- Voice Model Swapper (GET /models, POST /model, POST /model/delete) ----
+$script:modelIds = @('qwen-1.7b', 'qwen-0.6b', 'luxtts')
+
+function Get-LiveModels {
+    if ($PreviewState -ne 'auto') {
+        return @(
+            [pscustomobject]@{ id = 'qwen-1.7b'; name = 'Qwen3-TTS 1.7B'; badge = 'HERO QUALITY'; tagline = 'Richest Kafka likeness and emotional delivery (bundled default).'; size_gb = 4.5; vram_gb = 4.2; speed_hint = '1.7x RT'; installed = $true; active = $true; downloading = $false; download_pct = 100; download_status = ''; download_error = ''; can_delete = $false },
+            [pscustomobject]@{ id = 'qwen-0.6b'; name = 'Qwen3-TTS 0.6B'; badge = 'HALF VRAM'; tagline = 'Same Qwen neural voice at half the GPU memory for 8 GB cards.'; size_gb = 2.4; vram_gb = 2.2; speed_hint = '1.7x RT'; installed = $false; active = $false; downloading = $false; download_pct = 0; download_status = ''; download_error = ''; can_delete = $false },
+            [pscustomobject]@{ id = 'luxtts'; name = 'LuxTTS Turbo'; badge = 'ULTRA FAST'; tagline = 'Instant 4-step Kafka (~300 ms, tiny VRAM, zero WoW stutter).'; size_gb = 0.6; vram_gb = 0.5; speed_hint = '6-9x RT'; installed = $true; active = $false; downloading = $false; download_pct = 100; download_status = ''; download_error = ''; can_delete = $true }
+        )
+    }
+    try {
+        $req = [Net.WebRequest]::Create("http://127.0.0.1:$Port/models")
+        $req.Timeout = 700
+        $req.ReadWriteTimeout = 700
+        $resp = $req.GetResponse()
+        try {
+            $sr = New-Object IO.StreamReader($resp.GetResponseStream())
+            $json = $sr.ReadToEnd()
+            $sr.Close()
+            $parsed = $json | ConvertFrom-Json
+            if ($parsed -and $parsed.PSObject.Properties['models']) { return @($parsed.models) }
+        } finally { $resp.Close() }
+    } catch { }
+    return @()
+}
+
+function Invoke-ModelApi([string]$route, [string]$modelId) {
+    if ($PreviewState -ne 'auto') { return $null }
+    try {
+        $bodyBytes = [Text.Encoding]::UTF8.GetBytes((@{ id = $modelId } | ConvertTo-Json -Compress))
+        $req = [Net.WebRequest]::Create("http://127.0.0.1:$Port$route")
+        $req.Method = 'POST'
+        $req.ContentType = 'application/json'
+        $req.ContentLength = $bodyBytes.Length
+        $req.Timeout = 4000
+        $req.ReadWriteTimeout = 4000
+        $rs = $req.GetRequestStream()
+        $rs.Write($bodyBytes, 0, $bodyBytes.Length)
+        $rs.Close()
+        $resp = $req.GetResponse()
+        try {
+            $sr = New-Object IO.StreamReader($resp.GetResponseStream())
+            $txt = $sr.ReadToEnd()
+            $sr.Close()
+            return ($txt | ConvertFrom-Json)
+        } finally { $resp.Close() }
+    } catch {
+        return $null
+    }
+}
+
+function Update-ModelsPanel {
+    $dot = [char]0x00B7
+    $list = @(Get-LiveModels)
+    if ($list.Count -eq 0) {
+        (Find-El 'ModelsNoteText').Text = 'Start server to swap models'
+        return
+    }
+    $anyDl = $false
+    for ($i = 0; $i -lt 3; $i++) {
+        $id = $script:modelIds[$i]
+        $m = $list | Where-Object { $_.id -eq $id } | Select-Object -First 1
+        if (-not $m) { continue }
+        (Find-El "ModelName$i").Text  = "$($m.name)"
+        (Find-El "ModelBadge$i").Text = "$($m.badge)"
+        (Find-El "ModelDesc$i").Text  = "$($m.tagline)"
+        $specTxt = "$($m.vram_gb) GB VRAM  $dot  $($m.speed_hint)"
+        if (-not $m.installed) { $specTxt += "  $dot  $($m.size_gb) GB HF" }
+        (Find-El "ModelSpec$i").Text = $specTxt
+
+        $card = Find-El "ModelCard$i"
+        $btn  = Find-El "ModelActBtn$i"
+        $del  = Find-El "ModelDelBtn$i"
+        $prow = Find-El "ModelProgRow$i"
+        $pfil = Find-El "ModelProgFill$i"
+        $ptxt = Find-El "ModelProgText$i"
+
+        $del.Visibility = if ($m.can_delete) { 'Visible' } else { 'Collapsed' }
+        if ($m.active) {
+            Set-ThemeBrush $card 'Fill' 'ThemeGlassRaised'
+            Set-ThemeBrush $card 'Edge' 'ThemeOk'
+            $btn.Content = 'ACTIVE'
+            $btn.IsEnabled = $false
+            Set-ThemeBrush $btn 'Ink' 'ThemeOk'
+            $prow.Visibility = 'Collapsed'
+        } elseif ($m.downloading) {
+            $anyDl = $true
+            Set-ThemeBrush $card 'Fill' 'ThemeGlassRaised'
+            Set-ThemeBrush $card 'Edge' 'ThemeAccent'
+            $btn.Content = "$($m.download_pct)%"
+            $btn.IsEnabled = $false
+            Set-ThemeBrush $btn 'Ink' 'ThemeAccent'
+            $prow.Visibility = 'Visible'
+            $pfil.Width = [Math]::Max(8, [Math]::Round(420.0 * ([double]$m.download_pct / 100.0)))
+            $ptxt.Text = if ($m.download_status) { "$($m.download_status)" } else { "Downloading $($m.name)..." }
+            Set-ThemeBrush $ptxt 'Ink' 'ThemeAccent'
+        } elseif ($m.installed) {
+            Set-ThemeBrush $card 'Fill' 'ThemeGlass'
+            Set-ThemeBrush $card 'Edge' 'ThemeEdge'
+            $btn.Content = 'USE MODEL'
+            $btn.IsEnabled = $true
+            Set-ThemeBrush $btn 'Ink' 'ThemeInkHi'
+            $prow.Visibility = 'Collapsed'
+        } else {
+            Set-ThemeBrush $card 'Fill' 'ThemeGlass'
+            Set-ThemeBrush $card 'Edge' 'ThemeEdge'
+            $btn.Content = 'DOWNLOAD'
+            $btn.IsEnabled = $true
+            Set-ThemeBrush $btn 'Ink' 'ThemeAccent'
+            if ($m.download_error) {
+                $prow.Visibility = 'Visible'
+                $pfil.Width = 0
+                $ptxt.Text = "Download error: $($m.download_error)"
+                Set-ThemeBrush $ptxt 'Ink' 'ThemeWarn'
+            } else {
+                $prow.Visibility = 'Collapsed'
+            }
+        }
+    }
+    $activeItem = $list | Where-Object { $_.active } | Select-Object -First 1
+    if ($anyDl) {
+        (Find-El 'ModelsNoteText').Text = 'Downloading from Hugging Face...'
+        $pollTimer.Interval = [TimeSpan]::FromMilliseconds(1200)
+    } else {
+        (Find-El 'ModelsNoteText').Text = if ($activeItem) { "Active: $($activeItem.name)" } else { "1 active  $dot  Piper covers swaps" }
+        $pollTimer.Interval = [TimeSpan]::FromMilliseconds(3500)
+    }
+}
+
+for ($mi = 0; $mi -lt 3; $mi++) {
+    $capturedIdx = $mi
+    (Find-El "ModelActBtn$capturedIdx").Add_Click({
+        $id = $script:modelIds[$capturedIdx]
+        (Find-El 'ModelsNoteText').Text = "Switching to $id..."
+        $res = Invoke-ModelApi '/model' $id
+        if ($null -eq $res -and $PreviewState -eq 'auto') {
+            (Find-El 'ModelsNoteText').Text = 'Server offline - click Start above first'
+        } else {
+            Update-ModelsPanel
+            Update-LiveStatus
+        }
+    }.GetNewClosure())
+    (Find-El "ModelDelBtn$capturedIdx").Add_Click({
+        $id = $script:modelIds[$capturedIdx]
+        $ans = [Windows.MessageBox]::Show("Delete the downloaded files for '$id' to free disk space?", 'True Kafka TTS', [Windows.MessageBoxButton]::YesNo, [Windows.MessageBoxImage]::Question)
+        if ($ans -eq [Windows.MessageBoxResult]::Yes) {
+            [void](Invoke-ModelApi '/model/delete' $id)
+            Update-ModelsPanel
+        }
+    }.GetNewClosure())
 }
 
 # ---- Voice chat: the typed line and Kafka's answer as two bubbles, with Up / Down history like WoW's chat ----
