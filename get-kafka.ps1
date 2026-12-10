@@ -147,7 +147,9 @@ try {
         } else {
             $all = @(Invoke-RestMethod -Uri "$Api/repos/$Repo/releases?per_page=50" -Headers $headers -TimeoutSec 30)
             $release = @($all | ForEach-Object { $_ } | Where-Object {
-                (-not $_.draft) -and ($_.tag_name -like 'kit-*') -and (($Channel -eq 'alpha') -or (-not $_.prerelease))
+                $ra = @($_.assets)
+                $ready = (@($ra | Where-Object { $_.name -eq 'kit.json' -or $_.name -eq 'SHA256SUMS.txt' }).Count -gt 0)
+                (-not $_.draft) -and $ready -and ($_.tag_name -like 'kit-*') -and (($Channel -eq 'alpha') -or (-not $_.prerelease))
             } | Sort-Object { [datetime]$_.published_at } -Descending)[0]
         }
     } catch {

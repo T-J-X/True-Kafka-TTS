@@ -109,10 +109,11 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release edit "$tag" --title "$title" $pre_flag --notes-file release-notes.md
           else
+            # Start as a draft while uploading the multi-GB parts so nobody can pick a half-uploaded release.
             if [ "$CHANNEL" = "alpha" ]; then
-              gh release create "$tag" --target "$GITHUB_SHA" --title "$title" --prerelease --notes-file release-notes.md
+              gh release create "$tag" --target "$GITHUB_SHA" --title "$title" --draft --prerelease --notes-file release-notes.md
             else
-              gh release create "$tag" --target "$GITHUB_SHA" --title "$title" --notes-file release-notes.md
+              gh release create "$tag" --target "$GITHUB_SHA" --title "$title" --draft --notes-file release-notes.md
             fi
           fi
           # Parts of an earlier run of this version that this one does not have would confuse the joiner's user.
@@ -127,6 +128,7 @@ jobs:
             done
           done
           gh release upload "$tag" "Join-Kafka-kit.cmd#Join Kafka kit.cmd" SHA256SUMS.txt KafkaTTS_update.zip KafkaTTS_update.zip.sha256 kit.json --clobber
+          gh release edit "$tag" --draft=false $pre_flag
           url=$(gh release view "$tag" --json url --jq .url)
           echo "Release: $url"
           echo "Release: $url" >> "$GITHUB_STEP_SUMMARY"
