@@ -36,7 +36,16 @@ from typing import Callable, Optional
 
 import numpy as np
 
-from .backends import Backend, gpu_lost  # noqa: F401 - gpu_lost is used here and by the tests
+from .backends import (
+    CONSISTENCY_PRESET_ORDER,
+    CONSISTENCY_PRESETS,
+    DEFAULT_CONSISTENCY,
+    DEFAULT_SEED,
+    Backend,
+    gpu_lost,  # noqa: F401 - gpu_lost is used here and by the tests
+    save_voice_settings,
+)
+from .hardware import detect_hardware
 from .pacing import SAMPLE_RATE, Cancelled
 from .prosody import HighShelf, PauseShaper, Prosody
 from .stretch import Wsola, rate_to_speed
@@ -294,16 +303,33 @@ class PhraseCache:
             except OSError:
                 pass
 
+    def reset_fingerprint(self, fingerprint: str) -> None:
+        with self.lock:
+            if fingerprint == self.fingerprint:
+                return
+            self.fingerprint = fingerprint
+            self.lines.clear()
+            self.size = 0
+
 
 class Service:
     """What the handler needs: the backend, the lexicon, the phrase cache, the idle timer."""
 
     def __init__(self, backend: Backend, lexicon: LexiconFile, idle_unload_s: float = 0.0,
                  cache: Optional[PhraseCache] = None, prosody: Optional[Prosody] = None,
-                 on_gpu_lost: Optional[Callable[[], None]] = None, restarts_file: Optional[Path] = None):
+                 on_gpu_lost: Optional[Callable[[], None]] = None, restarts_file: Optional[Path] = None,
+                 state_dir: Optional[Path] = None, consistency: Optional[str] = None,
+                 seed: Optional[int] = None,
+                 cache_fingerprint_fn: Optional[Callable[[str, int], str]] = None):
         self.backend = backend
         self.on_gpu_lost = on_gpu_lost or exit_for_restart
         self.restarts_file = restarts_file
+        self.state_dir = Path(state_dir) if state_dir is not None else (
+            restarts_file.parent if restarts_file is not None else None
+        )
+        self.consistency = str(consistency or getattr(backend, "consistency", DEFAULT_CONSISTENCY))
+        self.seed = int(seed if seed is not None else (getattr(backend, "seed", DEFAULT_SEED) or DEFAULT_SEED))
+        self.cache_fingerprint_fn = cache_fingerprint_fn
         # How long the last good load took, kept next to the log: how long a load now will take, roughly
         # (Test Kafka Voice shows a countdown).
         self.load_time_file = restarts_file.with_name("last-load.txt") if restarts_file is not None else None
@@ -317,6 +343,7 @@ class Service:
         self.lexicon = lexicon
         self.idle_unload_s = idle_unload_s
         self.cache = cache if cache is not None else PhraseCache()
+        self._base_cache_fp = self.cache.fingerprint
         self.last_used = time.monotonic()
         self.lines = 0
         threading.Thread(target=self._watch, name="kafkatts-watch", daemon=True).start()
@@ -411,7 +438,75 @@ class Service:
         return {"state": b.state, "error": b.error, "backend": b.name, "sample_rate": b.sample_rate,
                 "loading_s": loading_s, "last_load_s": round(self.last_load_s) if self.last_load_s else None,
                 "speed": round(b.speed.value, 3), "lines": self.lines, "cached_lines": len(self.cache.lines),
-                "cache_hits": self.cache.hits}
+                "cache_hits": self.cache.hits,
+                "consistency": getattr(b, "consistency", self.consistency),
+                "seed": getattr(b, "seed", self.seed),
+                "idle_unload_minutes": round(self.idle_unload_s / 60.0, 2)}
+
+    def voice_settings(self) -> dict:
+        return {
+            "consistency": getattr(self.backend, "consistency", self.consistency),
+            "seed": getattr(self.backend, "seed", self.seed),
+            "idle_unload_minutes": round(self.idle_unload_s / 60.0, 2),
+            "presets": list(CONSISTENCY_PRESET_ORDER),
+        }
+
+    def set_voice_settings(
+        self,
+        consistency: Optional[str] = None,
+        seed: Optional[int] = None,
+        idle_unload_minutes: Optional[float] = None,
+    ) -> tuple[int, dict]:
+        cons = str(consistency if consistency is not None else self.consistency).strip().lower()
+        if cons not in CONSISTENCY_PRESETS:
+            return 400, {
+                "ok": False,
+                "error": f"unknown consistency '{consistency}'; expected one of {', '.join(CONSISTENCY_PRESET_ORDER)}",
+            }
+        try:
+            seed_val = int(self.seed if seed is None else seed)
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": f"invalid seed '{seed}'"}
+        try:
+            idle_val = round(self.idle_unload_s / 60.0, 2) if idle_unload_minutes is None else float(idle_unload_minutes)
+            if idle_val < 0.0:
+                raise ValueError("negative")
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": f"invalid idle_unload_minutes '{idle_unload_minutes}'"}
+        old_cons = self.consistency
+        old_seed = self.seed
+        self.consistency = cons
+        self.seed = seed_val
+        self.idle_unload_s = idle_val * 60.0
+        self.backend.consistency = cons
+        self.backend.seed = seed_val
+        if cons != old_cons or seed_val != old_seed:
+            if self.cache_fingerprint_fn is not None:
+                new_fp = self.cache_fingerprint_fn(cons, seed_val)
+            else:
+                new_fp = f"{self._base_cache_fp}|vs:{cons}:{seed_val}"
+            self.cache.reset_fingerprint(new_fp)
+            refresh = getattr(self.backend, "refresh_sampling_graphs", None)
+            if callable(refresh):
+                refresh()
+        if self.state_dir is not None:
+            save_voice_settings(self.state_dir, cons, seed_val, idle_val)
+        return 200, {
+            "ok": True,
+            "consistency": cons,
+            "seed": seed_val,
+            "idle_unload_minutes": idle_val,
+            "restarting": False,
+        }
+
+    def unload(self) -> dict:
+        b = self.backend
+        if b.state == "ready":
+            b.unload()
+            return {"ok": True, "state": "unloaded", "backend_state": b.state}
+        if b.state == "idle":
+            return {"ok": True, "state": "unloaded", "backend_state": b.state}
+        return {"ok": True, "state": b.state, "backend_state": b.state}
 
     def speak(self, text: str, rate: int, write, alive=None) -> dict:
         """Normalises and splits the text, then streams each sentence through `write(bytes)`.
@@ -506,13 +601,50 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
 
     def do_GET(self):
-        if self.path.split("?")[0] == "/health":
+        route = self.path.split("?")[0]
+        if route == "/health":
             self._json(200, self.service.health(), cors=True)
+        elif route == "/hardware":
+            self._json(200, detect_hardware(), cors=True)
+        elif route == "/voice-settings":
+            self._json(200, self.service.voice_settings(), cors=True)
         else:
             self._json(404, {"error": "not found"})
 
     def do_POST(self):
-        if self.path.split("?")[0] != "/speak":
+        route = self.path.split("?")[0]
+        if route == "/voice-settings":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = -1
+            if not 0 < length <= MAX_BODY:
+                self._json(400, {"ok": False, "error": "bad Content-Length"}, cors=True)
+                return
+            try:
+                req = json.loads(self.rfile.read(length).decode("utf-8"))
+                if not isinstance(req, dict):
+                    raise ValueError("expected JSON object")
+            except (ValueError, UnicodeDecodeError):
+                self._json(400, {"ok": False, "error": "bad JSON"}, cors=True)
+                return
+            status, payload = self.service.set_voice_settings(
+                consistency=req.get("consistency"),
+                seed=req.get("seed"),
+                idle_unload_minutes=req.get("idle_unload_minutes"),
+            )
+            self._json(status, payload, cors=True)
+            return
+        if route == "/unload":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            if 0 < length <= MAX_BODY:
+                self.rfile.read(length)
+            self._json(200, self.service.unload(), cors=True)
+            return
+        if route != "/speak":
             self._json(404, {"error": "not found"})
             return
         try:

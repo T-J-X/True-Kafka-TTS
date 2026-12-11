@@ -7,11 +7,14 @@ Only one sentence is generated at a time (one GPU); the server serialises reques
 from __future__ import annotations
 
 import gc
+import json
 import logging
 import math
+import os
 import threading
 import time
-from typing import Callable, Optional
+from pathlib import Path
+from typing import Any, Callable, Optional
 
 import numpy as np
 
@@ -22,6 +25,128 @@ log = logging.getLogger("kafkatts")
 # After a failed load, a line asks for another try at most this often: a load that fails the same way
 # each time (VRAM full while WoW runs) would otherwise start over on every raid line.
 RETRY_AFTER_ERROR_S = 600.0
+
+DEFAULT_CONSISTENCY = "consistent"
+DEFAULT_SEED = 1234
+DEFAULT_IDLE_UNLOAD_MINUTES = 0.0
+CONSISTENCY_PRESET_ORDER: tuple[str, ...] = ("deterministic", "consistent", "expressive")
+CONSISTENCY_PRESETS: dict[str, dict[str, Any]] = {
+    "consistent": {
+        "do_sample": True,
+        "temperature": 0.45,
+        "top_k": 20,
+        "top_p": 0.80,
+        "repetition_penalty": 1.08,
+        "subtalker_dosample": True,
+        "subtalker_temperature": 0.35,
+        "subtalker_top_k": 15,
+        "subtalker_top_p": 0.80,
+    },
+    "deterministic": {
+        "do_sample": False,
+        "temperature": 1.0,
+        "top_k": 1,
+        "top_p": 1.0,
+        "repetition_penalty": 1.08,
+        "subtalker_dosample": False,
+        "subtalker_temperature": 1.0,
+        "subtalker_top_k": 1,
+        "subtalker_top_p": 1.0,
+    },
+    "expressive": {
+        "do_sample": True,
+        "temperature": 0.9,
+        "top_k": 50,
+        "top_p": 1.0,
+        "repetition_penalty": 1.05,
+        "subtalker_dosample": True,
+        "subtalker_temperature": 0.9,
+        "subtalker_top_k": 50,
+        "subtalker_top_p": 1.0,
+    },
+}
+
+
+def resolve_sampling_config(
+    consistency: str = DEFAULT_CONSISTENCY,
+    overrides: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    key = str(consistency or DEFAULT_CONSISTENCY).strip().lower()
+    if key not in CONSISTENCY_PRESETS:
+        raise ValueError(
+            f"unknown consistency preset {consistency!r}; expected one of {', '.join(CONSISTENCY_PRESET_ORDER)}"
+        )
+    merged: dict[str, Any] = dict(CONSISTENCY_PRESETS[key])
+    for k, v in (overrides or {}).items():
+        if v is not None:
+            merged[k] = v
+    if merged.get("do_sample") is False:
+        merged["temperature"] = 1.0
+        merged["top_p"] = 1.0
+    if merged.get("subtalker_dosample") is False:
+        merged["subtalker_temperature"] = 1.0
+        merged["subtalker_top_p"] = 1.0
+    return merged
+
+
+def default_state_dir() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/state")
+    return Path(base) / "KafkaTTS"
+
+
+def load_voice_settings(state_dir: Optional[Path] = None) -> dict[str, Any]:
+    root = Path(state_dir) if state_dir is not None else default_state_dir()
+    path = root / "voice-settings.json"
+    consistency = DEFAULT_CONSISTENCY
+    seed = DEFAULT_SEED
+    idle_unload_minutes = DEFAULT_IDLE_UNLOAD_MINUTES
+    try:
+        if path.is_file():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                cand = str(data.get("consistency") or "").strip().lower()
+                if cand in CONSISTENCY_PRESETS:
+                    consistency = cand
+                if data.get("seed") is not None:
+                    seed = int(data["seed"])
+                if data.get("idle_unload_minutes") is not None:
+                    idle_val = float(data["idle_unload_minutes"])
+                    if idle_val >= 0.0:
+                        idle_unload_minutes = idle_val
+    except Exception:  # noqa: BLE001
+        pass
+    return {"consistency": consistency, "seed": seed, "idle_unload_minutes": idle_unload_minutes}
+
+
+def save_voice_settings(
+    state_dir: Optional[Path],
+    consistency: str,
+    seed: int,
+    idle_unload_minutes: Optional[float] = None,
+) -> dict[str, Any]:
+    key = str(consistency or "").strip().lower()
+    if key not in CONSISTENCY_PRESETS:
+        raise ValueError(
+            f"unknown consistency preset {consistency!r}; expected one of {', '.join(CONSISTENCY_PRESET_ORDER)}"
+        )
+    seed_val = int(seed)
+    root = Path(state_dir) if state_dir is not None else default_state_dir()
+    if idle_unload_minutes is None:
+        idle_val = load_voice_settings(root)["idle_unload_minutes"]
+    else:
+        idle_val = float(idle_unload_minutes)
+        if idle_val < 0.0:
+            raise ValueError("idle_unload_minutes must be >= 0")
+    payload = {"consistency": key, "seed": seed_val, "idle_unload_minutes": idle_val}
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        path = root / "voice-settings.json"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+    return payload
 
 
 def gpu_lost(exc: BaseException) -> bool:
@@ -40,6 +165,8 @@ Emit = Callable[[np.ndarray], None]
 class Backend:
     name = "backend"
     sample_rate = SAMPLE_RATE
+    consistency = DEFAULT_CONSISTENCY
+    seed: Optional[int] = DEFAULT_SEED
 
     def __init__(self) -> None:
         self.state = "idle"          # idle -> loading -> ready (or error)
@@ -50,6 +177,7 @@ class Backend:
         self._failed_at: Optional[float] = None  # time.monotonic() of the last failed load
         self.loading_since: Optional[float] = None  # time.monotonic() when the current load began
         self.load_s: Optional[float] = None  # how long the last good load took (with its warm-up)
+        self._warm_in_ram: bool = False
         # Set by the HTTP service, called when a load ends (True: ready). With it, a failed load is
         # not retried in this process: the service exits it so that a fresh one tries again.
         self.on_load_done: Optional[Callable[[bool], None]] = None
@@ -80,12 +208,27 @@ class Backend:
         """Whether this backend needs CUDA and CUDA cannot work in this process any more."""
         return False
 
+    def _can_warm_offload(self) -> bool:
+        return False
+
+    def offload_to_ram(self) -> None:
+        pass
+
+    def reload_from_ram(self) -> None:
+        self.load()
+
     def _load_guarded(self) -> None:
         try:
             started = time.perf_counter()
-            self.load()
+            if self._warm_in_ram:
+                self.reload_from_ram()
+                self._warm_in_ram = False
+            else:
+                self.load()
             self.warm_up()
             self.load_s = time.perf_counter() - started
+            if self.on_load_done is not None:
+                self.on_load_done(True)
             self.state = "ready"
             log.info("%s ready in %.1f s (speed %.2fx real time)", self.name, time.perf_counter() - started,
                      self.speed.value)
@@ -94,15 +237,25 @@ class Backend:
             # Free what did load (a model that failed its warm-up), or the next try loads a
             # second copy next to it.
             with self.lock:
+                self._warm_in_ram = False
                 self.release()
             self._failed_at = time.monotonic()
             self.state, self.error = "error", f"{type(exc).__name__}: {exc}"
-        if self.on_load_done is not None:
-            self.on_load_done(self.state == "ready")
+            if self.on_load_done is not None:
+                self.on_load_done(False)
 
-    def unload(self) -> None:
+    def unload(self, full: bool = False) -> None:
         with self.lock:
             self.state = "idle"  # first, so no new line starts on a model being freed
+            if not full and self._can_warm_offload():
+                try:
+                    self.offload_to_ram()
+                    self._warm_in_ram = True
+                    log.info("%s offloaded VRAM to host RAM (warm idle)", self.name)
+                    return
+                except Exception:  # noqa: BLE001 - fall back to full release
+                    log.exception("warm RAM offload failed; performing full release")
+            self._warm_in_ram = False
             self.release()
         log.info("%s unloaded (idle)", self.name)
 
@@ -176,11 +329,16 @@ class QwenBackend(Backend):
                  attn_implementation: Optional[str] = None, stream: bool = True, first_frames: int = 3,
                  chunk_frames: int = 4, attn_context: int = 72, conv_context: int = 8,
                  gen_overrides: Optional[dict] = None, engine: str = "auto",
-                 ref_audio: Optional[str] = None, ref_text: Optional[str] = None, seed: Optional[int] = 1234) -> None:
+                 ref_audio: Optional[str] = None, ref_text: Optional[str] = None, seed: Optional[int] = 1234,
+                 consistency: str = DEFAULT_CONSISTENCY) -> None:
         """ref_audio (and its transcript ref_text): clone that voice with a Base model, as
         qwen_tts's generate_voice_clone() does, instead of a fine-tuned speaker."""
         super().__init__()
         self.seed = seed       # set before every sentence: the same line comes out the same
+        cons_key = str(consistency or DEFAULT_CONSISTENCY).strip().lower()
+        if cons_key not in CONSISTENCY_PRESETS:
+            raise ValueError(f"unknown consistency preset {consistency!r}")
+        self.consistency = cons_key
         self.ref_audio = ref_audio
         self.ref_text = ref_text
         self.clone = None      # the voice-clone prompt, made once at load
@@ -223,6 +381,51 @@ class QwenBackend(Backend):
         except Exception as exc:  # noqa: BLE001
             return "out of memory" not in str(exc).lower()
 
+    def effective_gen_overrides(self) -> dict[str, Any]:
+        return resolve_sampling_config(self.consistency, self.gen_overrides)
+
+    def _build_fast_graphs(self, fast, rebuild_talker: bool = False) -> None:
+        import torch
+
+        talker = fast.model.model.talker
+        talker_config = fast.model.model.config.talker_config
+        predictor = talker.code_predictor
+        pred_config = predictor.model.config
+        dtype_val = getattr(torch, self.dtype)
+
+        if rebuild_talker or (hasattr(fast, "predictor_graph") and fast.predictor_graph is not None):
+            sampling = self.effective_gen_overrides()
+            try:
+                from faster_qwen3_tts.predictor_graph import PredictorGraph
+            except ImportError:
+                PredictorGraph = type(fast.predictor_graph) if fast.predictor_graph is not None else None
+            if PredictorGraph is not None:
+                fast.predictor_graph = PredictorGraph(
+                    predictor,
+                    pred_config,
+                    talker_config.hidden_size,
+                    device=self.device,
+                    dtype=dtype_val,
+                    do_sample=bool(sampling.get("subtalker_dosample", True)),
+                    top_k=int(sampling.get("subtalker_top_k", 50)),
+                    top_p=float(sampling.get("subtalker_top_p", 1.0)),
+                    temperature=float(sampling.get("subtalker_temperature", 0.9)),
+                )
+        if rebuild_talker:
+            try:
+                from faster_qwen3_tts.talker_graph import TalkerGraph
+            except ImportError:
+                TalkerGraph = None
+            if TalkerGraph is not None:
+                fast.talker_graph = TalkerGraph(
+                    talker.model,
+                    talker_config,
+                    device=self.device,
+                    dtype=dtype_val,
+                    max_seq_len=768,
+                )
+            fast._warmed_up = False
+
     def _load_fast(self):
         """faster-qwen3-tts (CUDA graphs: several times the speed of qwen_tts's own loop), or
         None when it is not installed or there is no CUDA, for engine "auto"."""
@@ -241,9 +444,85 @@ class QwenBackend(Backend):
                 raise RuntimeError("the fast engine needs a CUDA GPU")
             return None
         log.info("loading %s on %s (%s) with faster-qwen3-tts", self.checkpoint, self.device, self.dtype)
-        return FasterQwen3TTS.from_pretrained(self.checkpoint, device=self.device, dtype=getattr(torch, self.dtype),
+        fast = FasterQwen3TTS.from_pretrained(self.checkpoint, device=self.device, dtype=getattr(torch, self.dtype),
                                               attn_implementation=self.attn_implementation or "sdpa",
                                               max_seq_len=768)
+        self._build_fast_graphs(fast, rebuild_talker=False)
+        return fast
+
+    def _can_warm_offload(self) -> bool:
+        return self.tts is not None
+
+    def _move_clone_tensors(self, target_device: str) -> None:
+        import torch
+        if not self.clone:
+            return
+        for item in self.clone:
+            for attr in ("ref_code", "ref_spk_embedding"):
+                val = getattr(item, attr, None)
+                if isinstance(val, torch.Tensor):
+                    setattr(item, attr, val.to(target_device))
+
+    def offload_to_ram(self) -> None:
+        import torch
+        if self.fast is not None:
+            # Critical: drop CUDA graphs & StaticCache buffers before moving weights off GPU.
+            self.fast.predictor_graph = None
+            self.fast.talker_graph = None
+            self.fast._warmed_up = False
+        if self.tts is not None and getattr(self.tts, "model", None) is not None:
+            if hasattr(self.tts.model, "to"):
+                self.tts.model.to("cpu")
+            st = getattr(self.tts.model, "speech_tokenizer", None)
+            st_mod = getattr(st, "model", None)
+            if st_mod is not None and hasattr(st_mod, "to"):
+                st_mod.to("cpu")
+        self._move_clone_tensors("cpu")
+        if self.decoder is not None:
+            self.decoder.device = torch.device("cpu")
+        self._hi_stream = None
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+    def refresh_sampling_graphs(self) -> None:
+        """Rebuild and recapture PredictorGraph when consistency/seed changes on a live backend."""
+        with self.lock:
+            if self.fast is None or getattr(self.fast, "predictor_graph", None) is None:
+                return
+            self._build_fast_graphs(self.fast, rebuild_talker=False)
+            pg = getattr(self.fast, "predictor_graph", None)
+            if pg is not None and getattr(self.fast, "_warmed_up", False) and hasattr(pg, "capture"):
+                pg.capture(num_warmup=3)
+
+    def reload_from_ram(self) -> None:
+        import torch
+        if self.tts is None or getattr(self.tts, "model", None) is None:
+            self.load()
+            return
+        non_blocking = self.device.startswith("cuda") and torch.cuda.is_available()
+        if hasattr(self.tts.model, "to"):
+            self.tts.model.to(self.device, non_blocking=non_blocking)
+        st = getattr(self.tts.model, "speech_tokenizer", None)
+        st_mod = getattr(st, "model", None)
+        if st_mod is not None and hasattr(st_mod, "to"):
+            st_mod.to(self.device, non_blocking=non_blocking)
+        self._move_clone_tensors(self.device)
+        if non_blocking:
+            torch.cuda.synchronize(self.device)
+        if self.decoder is not None:
+            try:
+                self.decoder.device = next(self.decoder.decoder.parameters()).device
+            except Exception:  # noqa: BLE001
+                self.decoder.device = torch.device(self.device)
+        self._hi_stream = None
+        if self.device.startswith("cuda") and torch.cuda.is_available():
+            try:
+                self._hi_stream = torch.cuda.Stream(device=self.device, priority=-1)
+            except Exception:  # noqa: BLE001
+                self._hi_stream = None
+        if self.fast is not None:
+            self._build_fast_graphs(self.fast, rebuild_talker=True)
 
     def load(self) -> None:
         import torch
@@ -292,6 +571,7 @@ class QwenBackend(Backend):
                 raise ValueError(f"speaker {self.speaker!r} not in this checkpoint (it has {', '.join(speakers)})")
 
     def release(self) -> None:
+        self._warm_in_ram = False
         self.tts = None
         self.fast = None
         self.clone = None
@@ -328,9 +608,9 @@ class QwenBackend(Backend):
         if self.fast is not None:
             cap = min(cap, 520)  # fits comfortably inside max_seq_len=768 alongside the reference prompt
         with self.lock:
-            if self.tts is None:
-                # Unloaded between the ready check and here: load again for the next line. The
-                # client gets no audio and speaks this one with its fallback voice.
+            if self.tts is None or self._warm_in_ram or self.state == "idle":
+                # Unloaded (in RAM or fully released) between the ready check and here: load again for
+                # the next line. The client gets no audio and speaks this one with its fallback voice.
                 threading.Thread(target=self.ensure_loaded, daemon=True).start()
                 raise RuntimeError("model not loaded")
             import contextlib
@@ -342,7 +622,8 @@ class QwenBackend(Backend):
             stream_ctx = torch.cuda.stream(self._hi_stream) if self._hi_stream is not None else contextlib.nullcontext()
             with stream_ctx:
                 if not self.stream:
-                    wav = whole_line(self.tts, text, self.speaker, max_frames=cap, clone=self.clone)
+                    wav = whole_line(self.tts, text, self.speaker, max_frames=cap, clone=self.clone,
+                                     gen_overrides=self.effective_gen_overrides())
                     emit(wav)
                     frames = int(len(wav) / SAMPLES_PER_FRAME)
                     elapsed = time.perf_counter() - t0
@@ -356,15 +637,16 @@ class QwenBackend(Backend):
                               first_frames=self.first_frames, margin=1.12,
                               banked_frames=int(banked_s * FRAME_RATE * playback),
                               max_wait_s=max_wait_s)
+                overrides = self.effective_gen_overrides()
                 if self.fast is not None:
-                    sampling = {**(self.tts.generate_defaults or {}), **self.gen_overrides}
+                    sampling = {**(self.tts.generate_defaults or {}), **overrides}
                     stats = stream_line_fast(self.fast, text, self.speaker, emit, pacer, self.decoder,
                                              chunk_frames=self.chunk_frames, max_frames=cap, sampling=sampling,
                                              alive=alive, clone=self.clone)
                 else:
                     stats = stream_line(self.tts, text, self.speaker, emit, pacer, self.decoder,
                                         chunk_frames=self.chunk_frames, max_frames=cap,
-                                        gen_overrides=self.gen_overrides, alive=alive, clone=self.clone)
+                                        gen_overrides=overrides, alive=alive, clone=self.clone)
             self.speed.add(stats.frames, stats.generate_s)
             return {"frames": stats.frames, "first_audio_ms": int(stats.first_audio_s * 1000),
                     "first_frame_ms": int(stats.first_frame_s * 1000), "stopped": stats.stopped,

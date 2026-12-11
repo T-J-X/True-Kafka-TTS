@@ -31,12 +31,23 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.parse
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Callable, Optional
 
 import numpy as np
 
+from .backends import (
+    CONSISTENCY_PRESET_ORDER,
+    CONSISTENCY_PRESETS,
+    DEFAULT_CONSISTENCY,
+    DEFAULT_IDLE_UNLOAD_MINUTES,
+    DEFAULT_SEED,
+    save_voice_settings,
+)
+from .hardware import detect_hardware
 from .httpd import END, MAX_BODY, Server, Writer, frame, to_pcm16
 from .pacing import SAMPLE_RATE, Cancelled
 from .stretch import rate_to_speed
@@ -74,6 +85,8 @@ def _import_piper():
         import piper_tts as piper  # newer piper-tts
     except ImportError:
         import piper  # piper-tts 1.9 ('piper', renamed 'piper_tts' later)
+    if not hasattr(piper, "PiperVoice"):
+        raise ImportError("piper-tts package is not installed")
     return piper
 
 
@@ -407,11 +420,19 @@ class FrameEnd:
 
 
 class Supervisor:
-    def __init__(self, worker: Worker, piper: PiperFallback, lexicon: LexiconFile, models=None):
+    def __init__(self, worker: Worker, piper: PiperFallback, lexicon: LexiconFile, models=None,
+                 state_dir: Optional[Path] = None, consistency: str = DEFAULT_CONSISTENCY,
+                 seed: int = DEFAULT_SEED, idle_unload_minutes: float = DEFAULT_IDLE_UNLOAD_MINUTES):
         self.worker = worker
         self.piper = piper
         self.lexicon = lexicon
         self.models = models
+        self.state_dir = Path(state_dir) if state_dir is not None else (
+            models.state_dir if models is not None else None
+        )
+        self.consistency = str(consistency or DEFAULT_CONSISTENCY).strip().lower()
+        self.seed = int(seed)
+        self.idle_unload_minutes = float(idle_unload_minutes)
         self.started = time.time()
         self.lines_by_voice = {"qwen": 0, "piper": 0}
         self.last_line: Optional[dict] = None
@@ -439,7 +460,98 @@ class Supervisor:
         return {**qwen, **extra, "sample_rate": SAMPLE_RATE, "voice": self.voice(),
                 "piper": {"state": self.piper.state, "error": self.piper.error},
                 "lines_by_voice": dict(self.lines_by_voice), "last_line": self.last_line,
-                "supervisor": {"pid": os.getpid(), "since": int(self.started)}}
+                "supervisor": {"pid": os.getpid(), "since": int(self.started)},
+                "consistency": qwen.get("consistency", self.consistency),
+                "seed": qwen.get("seed", self.seed),
+                "idle_unload_minutes": qwen.get("idle_unload_minutes", self.idle_unload_minutes)}
+
+    def voice_settings(self) -> dict:
+        return {
+            "consistency": self.consistency,
+            "seed": self.seed,
+            "idle_unload_minutes": self.idle_unload_minutes,
+            "presets": list(CONSISTENCY_PRESET_ORDER),
+        }
+
+    def _post_worker_json(self, path: str, body: dict) -> Optional[dict]:
+        with self.worker.lock:
+            proc = self.worker.proc
+            port = self.worker.port
+        if proc is None or proc.poll() is not None or not port:
+            return None
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                raw = json.dumps(body).encode("utf-8")
+                conn.request("POST", path, body=raw, headers={"Content-Type": "application/json"})
+                resp = conn.getresponse()
+                data = resp.read().decode("utf-8", "replace")
+                return json.loads(data) if resp.status == 200 else None
+            finally:
+                conn.close()
+        except (OSError, ValueError, http.client.HTTPException):
+            return None
+
+    def set_voice_settings(
+        self,
+        consistency: Optional[str] = None,
+        seed: Optional[int] = None,
+        idle_unload_minutes: Optional[float] = None,
+    ) -> tuple[int, dict]:
+        cons = str(consistency if consistency is not None else self.consistency).strip().lower()
+        if cons not in CONSISTENCY_PRESETS:
+            return 400, {
+                "ok": False,
+                "error": f"unknown consistency '{consistency}'; expected one of {', '.join(CONSISTENCY_PRESET_ORDER)}",
+            }
+        try:
+            seed_val = int(self.seed if seed is None else seed)
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": f"invalid seed '{seed}'"}
+        try:
+            idle_val = self.idle_unload_minutes if idle_unload_minutes is None else float(idle_unload_minutes)
+            if idle_val < 0.0:
+                raise ValueError("negative")
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": f"invalid idle_unload_minutes '{idle_unload_minutes}'"}
+
+        need_restart = (cons != self.consistency) or (seed_val != self.seed)
+        self.consistency = cons
+        self.seed = seed_val
+        self.idle_unload_minutes = idle_val
+        if self.state_dir is not None:
+            save_voice_settings(self.state_dir, cons, seed_val, idle_val)
+        new_argv = replace_worker_voice_args(
+            self.worker.argv, cons, seed_val, idle_unload_minutes=idle_val,
+            preserve_sampling=(not need_restart),
+        )
+        if need_restart:
+            self.worker.replace_argv(new_argv)
+            log.info(
+                "updated voice settings (consistency=%s, seed=%d, idle_unload=%.2f min), restarting worker",
+                cons, seed_val, idle_val,
+            )
+        else:
+            with self.worker.lock:
+                self.worker.argv = list(new_argv)
+            self._post_worker_json("/voice-settings", {"idle_unload_minutes": idle_val})
+            log.info("updated idle_unload_minutes=%.2f min on worker", idle_val)
+        return 200, {
+            "ok": True,
+            "consistency": cons,
+            "seed": seed_val,
+            "idle_unload_minutes": idle_val,
+            "restarting": need_restart,
+        }
+
+    def unload_vram(self) -> tuple[int, dict]:
+        res = self._post_worker_json("/unload", {})
+        if res is not None:
+            with self.worker.lock:
+                if isinstance(self.worker.snapshot, dict) and res.get("state") == "unloaded":
+                    self.worker.snapshot["state"] = "idle"
+            return 200, res
+        return 200, {"ok": True, "state": "unloaded"}
 
     def switch_to_model(self, spec) -> None:
         """Persist `spec` as active and offload + restart the worker on it (100% VRAM reclaimed)."""
@@ -456,17 +568,22 @@ class Supervisor:
     def select_model(self, model_id: str) -> tuple[int, dict]:
         if self.models is None:
             return 400, {"ok": False, "error": "model switching is not enabled in this mode"}
-        from .models import get_spec
-        spec = get_spec(model_id)
+        spec = self.models.resolve_spec_by_id(model_id)
         if spec is None:
             return 400, {"ok": False, "error": f"unknown model '{model_id}'"}
         local = self.models.resolve_path(spec)
         if local is not None:
-            if self.models.active_id == spec.id and self.worker.ready:
+            ok_act, reason = self.models.check_activatable(spec)
+            if not ok_act:
+                return 400, {"ok": False, "error": reason, "models": self.models.list_models()}
+            if self.models.active_id.lower() == spec.id.lower() and self.worker.ready:
                 return 200, {"ok": True, "action": "already_active", "model": spec.id,
                              "models": self.models.list_models()}
             self.switch_to_model(spec)
             return 200, {"ok": True, "action": "switched", "model": spec.id,
+                         "models": self.models.list_models()}
+        if spec.id.startswith("hf:"):
+            return 400, {"ok": False, "error": f"model {spec.repo} is not downloaded yet; use /hf/download first",
                          "models": self.models.list_models()}
         ok, msg = self.models.start_download(spec, on_ready=self.switch_to_model)
         if not ok:
@@ -517,34 +634,121 @@ class SupervisorHandler(BaseHTTPRequestHandler):
         self.close_connection = True
 
     def do_GET(self):
-        route = self.path.split("?")[0]
+        parsed = urllib.parse.urlparse(self.path)
+        route = parsed.path
         if route == "/health":
             self._json(200, self.sup.health(), cors=True)
+        elif route == "/hardware":
+            models_dir = self.sup.models.models_dir if self.sup.models is not None else None
+            self._json(200, detect_hardware(models_dir), cors=True)
         elif route == "/models":
+            models_dir = self.sup.models.models_dir if self.sup.models is not None else None
+            hw = detect_hardware(models_dir)
             if self.sup.models is None:
-                self._json(200, {"models": [], "active_id": None}, cors=True)
+                self._json(200, {"models": [], "active_id": None, "hardware": hw}, cors=True)
             else:
-                self._json(200, {"models": self.sup.models.list_models(), "active_id": self.sup.models.active_id}, cors=True)
+                self._json(200, {"models": self.sup.models.list_models(),
+                                 "active_id": self.sup.models.active_id, "hardware": hw}, cors=True)
+        elif route == "/hf/search":
+            from .models import search_hf_models
+            qs = urllib.parse.parse_qs(parsed.query)
+            q = (qs.get("q") or [""])[0]
+            try:
+                limit = int((qs.get("limit") or ["15"])[0])
+            except ValueError:
+                limit = 15
+            mm = self.sup.models
+            hw = detect_hardware(mm.models_dir if mm is not None else None)
+            installed = mm.installed_hf_repos() if mm is not None else set()
+            active_repo = mm.active_spec().repo if mm is not None else None
+            dl = mm.downloading_summary() if mm is not None else None
+            dl_repo = dl.get("repo") if dl else None
+            dl_pct = int(dl.get("pct") or 0) if dl else 0
+            try:
+                results = search_hf_models(
+                    q, hw, limit=limit, installed_repos=installed,
+                    active_repo=active_repo, downloading_repo=dl_repo, download_pct=dl_pct,
+                )
+                self._json(200, {"ok": True, "query": q, "hardware": hw, "results": results}, cors=True)
+            except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+                self._json(502, {"ok": False, "query": q, "hardware": hw, "results": [],
+                                 "error": f"Hugging Face search failed: {exc}"}, cors=True)
+        elif route == "/hf/status":
+            if self.sup.models is None:
+                self._json(200, {"downloading": False, "repo": None, "pct": 0,
+                                 "status": "", "error": "", "installed_hf": []}, cors=True)
+            else:
+                self._json(200, self.sup.models.hf_status(), cors=True)
+        elif route == "/voice-settings":
+            self._json(200, self.sup.voice_settings(), cors=True)
         else:
             self._json(404, {"error": "not found"})
 
+    def _read_json_body(self, allow_empty: bool = False) -> tuple[Optional[dict], Optional[str]]:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return None, "bad Content-Length"
+        if length == 0 and allow_empty:
+            return {}, None
+        if not 0 < length <= MAX_BODY:
+            return None, "bad Content-Length"
+        try:
+            req = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(req, dict):
+                return None, "bad JSON"
+            return req, None
+        except (ValueError, UnicodeDecodeError):
+            return None, "bad JSON"
+
     def do_POST(self):
-        route = self.path.split("?")[0]
+        route = urllib.parse.urlparse(self.path).path
         if route in ("/model", "/model/delete"):
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
-                length = -1
-            if not 0 < length <= MAX_BODY:
-                self._json(400, {"ok": False, "error": "bad Content-Length"}, cors=True)
+            req, err = self._read_json_body()
+            if err is not None or req is None:
+                self._json(400, {"ok": False, "error": err or "bad JSON"}, cors=True)
                 return
-            try:
-                req = json.loads(self.rfile.read(length).decode("utf-8"))
-                model_id = str(req.get("id") or "")
-            except (ValueError, UnicodeDecodeError, AttributeError):
-                self._json(400, {"ok": False, "error": "bad JSON"}, cors=True)
-                return
+            model_id = str(req.get("id") or "")
             status, payload = self.sup.select_model(model_id) if route == "/model" else self.sup.delete_model(model_id)
+            self._json(status, payload, cors=True)
+            return
+        if route == "/hf/download":
+            req, err = self._read_json_body()
+            if err is not None or req is None:
+                self._json(400, {"ok": False, "error": err or "bad JSON"}, cors=True)
+                return
+            if self.sup.models is None:
+                self._json(400, {"ok": False, "error": "model management is not enabled in this mode"}, cors=True)
+                return
+            status, payload = self.sup.models.start_hf_download(str(req.get("repo") or ""))
+            self._json(status, payload, cors=True)
+            return
+        if route == "/hf/cancel":
+            _, err = self._read_json_body(allow_empty=True)
+            if err is not None:
+                self._json(400, {"ok": False, "error": err}, cors=True)
+                return
+            cancelled = self.sup.models.cancel_download() if self.sup.models is not None else False
+            self._json(200, {"ok": True, "cancelled": cancelled}, cors=True)
+            return
+        if route == "/voice-settings":
+            req, err = self._read_json_body()
+            if err is not None or req is None:
+                self._json(400, {"ok": False, "error": err or "bad JSON"}, cors=True)
+                return
+            status, payload = self.sup.set_voice_settings(
+                consistency=req.get("consistency"),
+                seed=req.get("seed"),
+                idle_unload_minutes=req.get("idle_unload_minutes"),
+            )
+            self._json(status, payload, cors=True)
+            return
+        if route == "/unload":
+            _, err = self._read_json_body(allow_empty=True)
+            if err is not None:
+                self._json(400, {"ok": False, "error": err}, cors=True)
+                return
+            status, payload = self.sup.unload_vram()
             self._json(status, payload, cors=True)
             return
         if route != "/speak":
@@ -761,6 +965,35 @@ def replace_worker_model_args(argv: list[str], checkpoint: str, backend: str) ->
             continue
         out.append(arg)
     return out + ["--checkpoint", str(checkpoint), "--backend", str(backend)]
+
+
+def replace_worker_voice_args(
+    argv: list[str],
+    consistency: str,
+    seed: int,
+    idle_unload_minutes: Optional[float] = None,
+    preserve_sampling: bool = False,
+) -> list[str]:
+    """Return a copy of worker `argv` with consistency/seed/idle-unload args updated cleanly."""
+    drop = {"--consistency", "--seed"}
+    if idle_unload_minutes is not None:
+        drop.add("--idle-unload-minutes")
+    if not preserve_sampling:
+        drop.update({"--temperature", "--top-k", "--top-p", "--repetition-penalty"})
+    out, skip = [], False
+    for arg in argv:
+        if skip:
+            skip = False
+            continue
+        name = arg.split("=", 1)[0]
+        if name in drop:
+            skip = "=" not in arg
+            continue
+        out.append(arg)
+    extra = ["--consistency", str(consistency), "--seed", str(int(seed))]
+    if idle_unload_minutes is not None:
+        extra += ["--idle-unload-minutes", str(float(idle_unload_minutes))]
+    return out + extra
 
 
 def worker_log_path(server_log: Path) -> Path:

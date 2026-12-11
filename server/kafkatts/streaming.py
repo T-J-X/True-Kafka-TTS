@@ -158,6 +158,20 @@ def clone_inputs(tts, prompt_items) -> tuple[dict, list, Optional[torch.Tensor]]
     return prompt, ref_ids, prefix
 
 
+def sanitize_hf_gen_kwargs(gen_kwargs: dict) -> dict:
+    """Ensure greedy mode (`do_sample=False`) never triggers transformers GenerationConfig warnings."""
+    out = dict(gen_kwargs)
+    if out.get("do_sample") is False:
+        out["temperature"] = 1.0
+        out.pop("top_k", None)
+        out.pop("top_p", None)
+    if out.get("subtalker_dosample") is False:
+        out["subtalker_temperature"] = 1.0
+        out.pop("subtalker_top_k", None)
+        out.pop("subtalker_top_p", None)
+    return out
+
+
 def stream_line(
     tts,
     text: str,
@@ -199,7 +213,7 @@ def stream_line(
             return
         streamer.push(ids[0])
 
-    gen_kwargs = tts._merge_generate_kwargs(max_new_tokens=max_frames, **(gen_overrides or {}))
+    gen_kwargs = sanitize_hf_gen_kwargs(tts._merge_generate_kwargs(max_new_tokens=max_frames, **(gen_overrides or {})))
     handle = model.talker.register_forward_hook(hook)
     try:
         model.generate(input_ids=input_ids, languages=[language], **prompt, **gen_kwargs)
@@ -260,15 +274,17 @@ def stream_line_fast(
 
 
 def whole_line(tts, text: str, speaker: Optional[str], language: str = "Auto", max_frames: int = 600,
-               clone: Optional[list] = None) -> np.ndarray:
+               clone: Optional[list] = None, gen_overrides: Optional[dict] = None) -> np.ndarray:
     """The non-streaming path (qwen_tts's own), for --no-stream and as a fallback."""
+    extra = sanitize_hf_gen_kwargs(gen_overrides) if gen_overrides else {}
     if clone is not None:
         wavs, _ = tts.generate_voice_clone(text=text, language=language, voice_clone_prompt=clone,
-                                           max_new_tokens=max_frames)
+                                           max_new_tokens=max_frames, **extra)
     else:
-        wavs, _ = tts.generate_custom_voice(text=text, speaker=speaker, language=language, max_new_tokens=max_frames)
+        wavs, _ = tts.generate_custom_voice(text=text, speaker=speaker, language=language, max_new_tokens=max_frames,
+                                            **extra)
     return np.asarray(wavs[0], dtype=np.float32)
 
 
-__all__ = ["Cancelled", "LineStreamer", "StreamingDecoder", "StreamStats", "stream_line", "stream_line_fast",
-           "whole_line", "FRAME_RATE"]
+__all__ = ["Cancelled", "LineStreamer", "StreamingDecoder", "StreamStats", "sanitize_hf_gen_kwargs",
+           "stream_line", "stream_line_fast", "whole_line", "FRAME_RATE"]

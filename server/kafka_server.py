@@ -17,6 +17,7 @@ The installer runs it at logon with the paths it found (install/install.ps1); it
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import logging.handlers
 import os
@@ -24,6 +25,7 @@ import sys
 import time
 import traceback
 from pathlib import Path
+from typing import Any, Optional
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -132,6 +134,18 @@ def not_negative(text: str) -> float:
     return value
 
 
+class _TrackStore(argparse.Action):
+    """Store option value and record `dest` in `namespace._explicit` for CLI-vs-file precedence."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        setattr(namespace, self.dest, values)
+        explicit = getattr(namespace, "_explicit", None)
+        if explicit is None:
+            explicit = set()
+            setattr(namespace, "_explicit", explicit)
+        explicit.add(self.dest)
+
+
 def parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--checkpoint", help="Qwen3-TTS custom_voice checkpoint folder (config.json, model.safetensors, speech_tokenizer/)")
@@ -157,8 +171,19 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--tempo-min-chars", type=int, default=None, help="how long a sentence must be for --tempo")
     p.add_argument("--air-db", type=float, default=None, help="high shelf from --air-hz up (dB; 0: off)")
     p.add_argument("--air-hz", type=float, default=None)
-    p.add_argument("--seed", type=int, default=1234,
+    p.add_argument("--seed", type=int, default=1234, action=_TrackStore,
                    help="random seed set before each sentence, so a line comes out the same every time (-1: off)")
+    p.add_argument("--consistency", default="consistent", choices=["consistent", "deterministic", "expressive"],
+                   action=_TrackStore,
+                   help="Qwen3-TTS sampling consistency preset (consistent, deterministic, expressive)")
+    p.add_argument("--temperature", type=float, default=None, action=_TrackStore,
+                   help="override talker sampling temperature (> 0)")
+    p.add_argument("--top-k", type=int, default=None, action=_TrackStore,
+                   help="override talker top-k sampling (>= 0)")
+    p.add_argument("--top-p", type=float, default=None, action=_TrackStore,
+                   help="override talker nucleus top-p sampling in (0, 1]")
+    p.add_argument("--repetition-penalty", type=float, default=None, action=_TrackStore,
+                   help="override talker repetition penalty (> 0)")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=int(os.environ.get("KAFKA_TTS_PORT", DEFAULT_PORT)))
     p.add_argument("--device", default="cuda:0")
@@ -172,7 +197,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--no-stream", action="store_true", help="generate whole sentences (qwen_tts's own path)")
     p.add_argument("--first-frames", type=int, default=2, help="frames (80 ms each) before the first audio goes out, at least")
     p.add_argument("--chunk-frames", type=int, default=2, help="frames per audio chunk after the first")
-    p.add_argument("--idle-unload-minutes", type=float, default=0.0,
+    p.add_argument("--idle-unload-minutes", type=not_negative, default=0.0, action=_TrackStore,
                    help="free the GPU after this long without a line (0: never). The next line then reloads it")
     p.add_argument("--cache-mb", type=int, default=64,
                    help="memory for lines said before, replayed at once when repeated (0: off)")
@@ -194,7 +219,66 @@ def parse_args(argv=None) -> argparse.Namespace:
         p.error(f"--piper: no such file {args.piper}")
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         p.error("the server only listens on this PC (127.0.0.1)")
+    if args.temperature is not None and args.temperature <= 0:
+        p.error("--temperature must be positive")
+    if args.top_k is not None and args.top_k < 0:
+        p.error("--top-k must be >= 0")
+    if args.top_p is not None and not 0.0 < args.top_p <= 1.0:
+        p.error("--top-p must be in (0, 1]")
+    if args.repetition_penalty is not None and args.repetition_penalty <= 0:
+        p.error("--repetition-penalty must be positive")
+    if not hasattr(args, "_explicit"):
+        args._explicit = set()
     return args
+
+
+def resolve_startup_voice_settings(
+    args: argparse.Namespace,
+    state_dir: Optional[Path] = None,
+) -> tuple[str, int, dict[str, Any]]:
+    """Resolve `(consistency, seed, gen_overrides)` with explicit CLI flags winning over voice-settings.json."""
+    from kafkatts.backends import load_voice_settings
+
+    saved = load_voice_settings(state_dir)
+    explicit = getattr(args, "_explicit", set())
+    consistency = args.consistency if "consistency" in explicit else saved["consistency"]
+    seed = args.seed if "seed" in explicit else saved["seed"]
+    overrides: dict[str, Any] = {}
+    if args.temperature is not None:
+        overrides["temperature"] = args.temperature
+    if args.top_k is not None:
+        overrides["top_k"] = args.top_k
+    if args.top_p is not None:
+        overrides["top_p"] = args.top_p
+    if args.repetition_penalty is not None:
+        overrides["repetition_penalty"] = args.repetition_penalty
+    return consistency, int(seed), overrides
+
+
+def resolve_startup_idle_unload_minutes(
+    args: argparse.Namespace,
+    state_dir: Optional[Path] = None,
+) -> float:
+    from kafkatts.backends import load_voice_settings
+
+    explicit = getattr(args, "_explicit", set())
+    if "idle_unload_minutes" in explicit:
+        return float(args.idle_unload_minutes)
+    return float(load_voice_settings(state_dir).get("idle_unload_minutes", 0.0))
+
+
+def build_cache_fingerprint(
+    args: argparse.Namespace,
+    prosody: Any,
+    consistency: str,
+    seed: int,
+    gen_overrides: Optional[dict[str, Any]] = None,
+) -> str:
+    ov = json.dumps(gen_overrides or {}, sort_keys=True)
+    return (
+        f"{args.backend}|{args.checkpoint}|{args.speaker}|{args.ref_audio}|"
+        f"{consistency}|{seed}|{ov}|{prosody}"
+    )
 
 
 def setup_logging(path: str | None, verbose: bool) -> Path:
@@ -231,16 +315,27 @@ def run_supervisor(args: argparse.Namespace, argv: list[str]) -> int:
     log = logging.getLogger("kafkatts")
     python = sys.executable
     state_dir = Path(log_path).parent
+    consistency, seed, _ = resolve_startup_voice_settings(args, state_dir)
+    idle_unload_minutes = resolve_startup_idle_unload_minutes(args, state_dir)
+    explicit = getattr(args, "_explicit", set())
     bundled_ckpt = Path(args.checkpoint) if args.checkpoint and Path(args.checkpoint).is_dir() else None
     models = ModelManager(state_dir=state_dir, bundled_checkpoint=bundled_ckpt)
     base_command = worker_command(argv, str(Path(__file__).resolve()), python) + ["--log", str(worker_log_path(log_path))]
+    if "consistency" not in explicit:
+        base_command += ["--consistency", consistency]
+    if "seed" not in explicit:
+        base_command += ["--seed", str(seed)]
+    if "idle_unload_minutes" not in explicit and idle_unload_minutes > 0:
+        base_command += ["--idle-unload-minutes", str(idle_unload_minutes)]
     if not args.stub:
         active_ckpt, active_backend = models.active_checkpoint_and_backend()
         command = replace_worker_model_args(base_command, active_ckpt, active_backend)
     else:
         command = base_command
     worker = Worker(command, cwd=str(HERE), console=Path(log_path).with_name("qwen_console.log"))
-    sup = Supervisor(worker, PiperFallback(args.piper), LexiconFile(args.lexicon), models=models)
+    sup = Supervisor(worker, PiperFallback(args.piper), LexiconFile(args.lexicon), models=models,
+                     state_dir=state_dir, consistency=consistency, seed=seed,
+                     idle_unload_minutes=idle_unload_minutes)
     try:
         server = make_supervisor_server(sup, args.host, args.port)
     except OSError as exc:
@@ -271,29 +366,38 @@ def main(argv=None) -> int:
 
     log_path = setup_logging(args.log, args.verbose)
     log = logging.getLogger("kafkatts")
+    state_dir = Path(log_path).parent
+    consistency, seed, gen_overrides = resolve_startup_voice_settings(args, state_dir)
+    idle_unload_minutes = resolve_startup_idle_unload_minutes(args, state_dir)
     if args.stub:
         backend = StubBackend(speed=args.stub_speed, load_s=args.stub_load_s, fail=args.stub_fail)
+        backend.consistency = consistency
+        backend.seed = seed
     elif args.backend == "luxtts":
         from kafkatts.luxtts import LuxTTSBackend
         boost_worker_priority()
         backend = LuxTTSBackend(args.checkpoint, ref_audio=args.ref_audio, ref_text=args.ref_text,
-                                device=args.device, seed=args.seed)
+                                device=args.device, seed=seed)
+        backend.consistency = consistency
     else:
         boost_worker_priority()
         backend = QwenBackend(args.checkpoint, speaker=args.speaker, device=args.device, dtype=args.dtype,
                               attn_implementation=args.attn, stream=not args.no_stream,
                               first_frames=args.first_frames, chunk_frames=args.chunk_frames, engine=args.engine,
-                              ref_audio=args.ref_audio, ref_text=args.ref_text, seed=args.seed)
+                              ref_audio=args.ref_audio, ref_text=args.ref_text, seed=seed,
+                              consistency=consistency, gen_overrides=gen_overrides)
     # The zero-shot clone rushes (kafkatts/prosody.py); a fine-tuned voice keeps its own pacing.
     prosody = Prosody.for_clone() if args.ref_audio else Prosody()
     for name in ("sentence_pause_ms", "comma_pause_ms", "tempo", "tempo_min_chars", "air_db", "air_hz"):
         if getattr(args, name) is not None:
             setattr(prosody, name, getattr(args, name))
-    cache_fp = f"{args.backend}|{args.checkpoint}|{args.speaker}|{args.ref_audio}|{args.seed}|{prosody}"
-    cache_dir = (Path(log_path).parent / "phrase_cache") if (not args.stub and args.cache_mb > 0) else None
-    service = Service(backend, LexiconFile(args.lexicon), idle_unload_s=args.idle_unload_minutes * 60,
+    cache_fp = build_cache_fingerprint(args, prosody, consistency, seed, gen_overrides)
+    cache_dir = (state_dir / "phrase_cache") if (not args.stub and args.cache_mb > 0) else None
+    service = Service(backend, LexiconFile(args.lexicon), idle_unload_s=idle_unload_minutes * 60,
                       cache=PhraseCache(max_bytes=args.cache_mb << 20, disk_dir=cache_dir, fingerprint=cache_fp),
-                      prosody=prosody, restarts_file=Path(log_path).parent / "restarts.txt")
+                      prosody=prosody, restarts_file=state_dir / "restarts.txt",
+                      state_dir=state_dir, consistency=consistency, seed=seed,
+                      cache_fingerprint_fn=lambda c, s: build_cache_fingerprint(args, prosody, c, s, gen_overrides))
     try:
         server = make_server(service, args.host, args.port)
     except OSError as exc:

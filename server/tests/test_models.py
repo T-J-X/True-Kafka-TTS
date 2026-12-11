@@ -143,3 +143,53 @@ def test_supervisor_models_endpoints_and_hot_swap(tmp_path):
         sup.worker.stop()
         srv.shutdown()
         srv.server_close()
+
+
+def test_hf_active_id_persistence_and_custom_voice_guard(tmp_path):
+    bundled = _make_fake_model(tmp_path / "bundled" / "Qwen--Qwen3-TTS-12Hz-1.7B-Base", "qwen-1.7b")
+    (bundled / "config.json").write_text(json.dumps({"model_type": "qwen3_tts", "tts_model_type": "base"}), encoding="utf-8")
+    state = tmp_path / "state"
+    mm = ModelManager(state_dir=state, bundled_checkpoint=bundled)
+
+    # Fresh state: list_models() stays strictly CATALOG
+    assert [m["id"] for m in mm.list_models()] == [m.id for m in CATALOG]
+
+    # Install a community Qwen Base HF model and persist hf:<owner>/<repo>
+    hf_base = mm.models_dir / "SomeOrg--My-Qwen-Base"
+    hf_base.mkdir(parents=True)
+    (hf_base / "config.json").write_text(json.dumps({"model_type": "qwen3_tts", "tts_model_type": "base"}), encoding="utf-8")
+    (hf_base / "model.safetensors").write_bytes(b"weights")
+
+    spec_base = mm.resolve_spec_by_id("hf:SomeOrg/My-Qwen-Base")
+    assert spec_base is not None
+    ok, err = mm.check_activatable(spec_base)
+    assert ok and err == ""
+    mm.save_active_id(spec_base.id)
+
+    # Reload across restart
+    mm2 = ModelManager(state_dir=state, bundled_checkpoint=bundled)
+    assert mm2.active_id == "hf:SomeOrg/My-Qwen-Base"
+    ckpt, backend = mm2.active_checkpoint_and_backend()
+    assert Path(ckpt) == hf_base
+    assert backend == "qwen"
+    assert [m["id"] for m in mm2.list_models()] == [m.id for m in CATALOG]
+
+    # Install a CustomVoice HF model: must be blocked from 1-click hot-swap so --ref-audio never crashes
+    hf_cv = mm2.models_dir / "Qwen--Qwen3-TTS-12Hz-1.7B-CustomVoice"
+    hf_cv.mkdir(parents=True)
+    (hf_cv / "config.json").write_text(json.dumps({"model_type": "qwen3_tts", "tts_model_type": "custom_voice"}), encoding="utf-8")
+    (hf_cv / "model.safetensors").write_bytes(b"weights")
+
+    spec_cv = mm2.resolve_spec_by_id("hf:Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice")
+    assert spec_cv is not None
+    ok_cv, err_cv = mm2.check_activatable(spec_cv)
+    assert not ok_cv and "custom_voice" in err_cv
+
+    sup = Supervisor(Worker(["unused"]), PiperFallback(None), LexiconFile(Path(__file__).resolve().parents[1] / "lexicon.txt"), models=mm2)
+    status, payload = sup.select_model("hf:Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice")
+    assert status == 400 and payload["ok"] is False and "custom_voice" in payload["error"]
+    assert mm2.active_id == "hf:SomeOrg/My-Qwen-Base"
+
+    # Delete non-active HF model succeeds
+    ok_del, _ = mm2.delete_model("hf:Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice")
+    assert ok_del and not hf_cv.exists()
