@@ -174,7 +174,7 @@ def hero_of(name):
 
 
 def hero_specs():
-    """id -> {Art, Focus, Rings} from the block's $script:HeroSpec table."""
+    """id -> {Art, Focus, Rings[, Spot]} from the block's $script:HeroSpec table."""
     table = re.search(r"\$script:HeroSpec = @\{\n(.*?)\n\}", hero_of(SCREENS[0]), re.S)
     assert table, "HeroSpec table not found"
     specs = {}
@@ -182,7 +182,7 @@ def hero_specs():
         row = re.match(r"\s*'(\w+)'\s*=\s*@\{(.*)\}\s*$", line)
         assert row, f"HeroSpec line not understood: {line!r}"
         fields = dict(re.findall(r"(\w+)\s*=\s*'([^']*)'", row.group(2)))
-        assert set(fields) == {"Art", "Focus", "Rings"}, f"{row.group(1)}: fields {sorted(fields)}"
+        assert {"Art", "Focus", "Rings"} <= set(fields) <= {"Art", "Focus", "Rings", "Spot"}, f"{row.group(1)}: fields {sorted(fields)}"
         specs[row.group(1)] = fields
     return specs
 
@@ -284,6 +284,42 @@ def test_hero_files_line_up(hero):
         assert 0 < cx < size[0] and 0 < cy < size[1], f"{hero}: ring centre off the picture"
         assert rx > 0 and ry > 0 and period >= 4, f"{hero}: ring '{ring}' too small or too fast"
         assert direction in (1, -1) and 0 < frac < 1 and 0 < width <= 12, f"{hero}: ring '{ring}'"
+
+
+@pytest.mark.parametrize("hero", sorted(h for h, s in hero_specs().items() if "Spot" in s))
+def test_a_heartbeat_spot_sits_on_her_and_its_light_arrives_at_it(hero):
+    """Spot = 'x y r; x1,y1 x2,y2 ...': the glowing point must be on her (inside her cut-out, which is what moves
+    with the front layer), and the light that runs along the path must end at the point it beats on."""
+    from PIL import Image
+
+    spec = hero_specs()[hero]
+    parts = [p for p in spec["Spot"].split(";") if p.strip()]
+    x, y, r = [float(n) for n in parts[0].replace(",", " ").split()]
+    assert 6 <= r <= 60, f"{hero}: spot radius {r}"
+    with Image.open(ASSETS / spec["Art"].replace(".jpg", "_mask.png")) as m:
+        alpha = m.getchannel("A")
+        assert 0 < x < alpha.size[0] and 0 < y < alpha.size[1], f"{hero}: spot off the picture"
+        assert alpha.getpixel((int(x), int(y))) >= 128, f"{hero}: spot ({x:.0f}, {y:.0f}) is not on her"
+        if len(parts) > 1:
+            v = [float(n) for n in parts[1].replace(",", " ").split()]
+            assert len(v) >= 4 and len(v) % 2 == 0, f"{hero}: spot path needs x,y pairs"
+            pts = list(zip(v[0::2], v[1::2]))
+            assert all(0 <= px < alpha.size[0] and 0 <= py < alpha.size[1] for px, py in pts), f"{hero}: path off the picture"
+            on = sum(alpha.getpixel((int(px), int(py))) >= 128 for px, py in pts) / len(pts)
+            assert on >= 0.8, f"{hero}: only {on:.0%} of the spot's path is on her"
+            ex, ey = pts[-1]
+            assert math.hypot(ex - x, ey - y) <= 1.5 * r, f"{hero}: the path ends {math.hypot(ex - x, ey - y):.0f} px from the spot"
+
+
+def test_the_heartbeat_clocks_stop_with_the_threads():
+    """The spot's clocks live in the slot's Beats list: Stop-HeroClocks must remove them (a running clock outlives
+    the picture), and her voice sets their speed in Set-HeroLook."""
+    block = hero_of(SCREENS[0])
+    stop = re.search(r"^function Stop-HeroClocks.*?^}$", block, re.S | re.M).group(0)
+    assert "$Slot.Beats" in stop and "$Slot.Beats.Clear()" in stop
+    look = re.search(r"^function Set-HeroLook.*?^}$", block, re.S | re.M).group(0)
+    assert "$Slot.Beats" in look
+    assert "if ($layered -and $spec.Spot) { Add-HeroSpot $Slot $spec.Spot $Motion }" in block
 
 
 def ring_points(ring, half, steps=96):
