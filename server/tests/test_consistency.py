@@ -486,3 +486,41 @@ def test_standalone_service_set_voice_settings_refreshes_cache_and_graphs(tmp_pa
     assert len(svc.cache.lines) == 0
     assert svc.cache.get(("inc", 0)) is None
     assert refreshed == ["deterministic"]
+
+
+def test_phrase_cache_on_disk_is_keyed_by_preset_and_seed(tmp_path):
+    """The worker's phrase cache (as main() builds it, one per process) must never replay a line said
+    under another preset or seed: a fresh process with other settings misses it on disk, and going back
+    to the first settings finds it again. The preset or seed changed live (/voice-settings on a worker
+    alone) re-keys the cache the same way."""
+    args = kafka_server.parse_args(["--checkpoint", str(tmp_path / "ckpt"), "--ref-audio", __file__])
+    pros = Prosody.for_clone()
+    disk = tmp_path / "phrase_cache"
+    key = ("pull in three", 0)
+
+    def cache_for(consistency, seed):
+        return PhraseCache(disk_dir=disk, fingerprint=kafka_server.build_cache_fingerprint(args, pros, consistency, seed, {}))
+
+    first = cache_for("consistent", 1234)
+    first.put(key, b"consistent-1234")
+    assert cache_for("consistent", 1234).get(key) == b"consistent-1234"   # a restart with the same settings
+    for consistency, seed in (("consistent", 99), ("expressive", 1234), ("deterministic", 1234), ("consistent", -1)):
+        fp = kafka_server.build_cache_fingerprint(args, pros, consistency, seed, {})
+        assert consistency in fp and str(seed) in fp
+        assert cache_for(consistency, seed).get(key) is None, (consistency, seed)
+    other = cache_for("expressive", 99)
+    other.put(key, b"expressive-99")
+    assert cache_for("consistent", 1234).get(key) == b"consistent-1234"
+    assert cache_for("expressive", 99).get(key) == b"expressive-99"
+
+    # Live change on a standalone worker: the same fingerprint function, memory cleared, disk re-keyed.
+    backend = StubBackend()
+    backend.ensure_loaded(background=False)
+    svc = Service(backend, LexiconFile(Path(__file__).resolve().parents[1] / "lexicon.txt"),
+                  cache=cache_for("consistent", 1234), state_dir=tmp_path / "state", consistency="consistent", seed=1234,
+                  cache_fingerprint_fn=lambda c, s: kafka_server.build_cache_fingerprint(args, pros, c, s, {}))
+    assert svc.cache.get(key) == b"consistent-1234"
+    assert svc.set_voice_settings(seed=99)[0] == 200
+    assert svc.cache.get(key) is None
+    assert svc.set_voice_settings(consistency="expressive")[0] == 200
+    assert svc.cache.get(key) == b"expressive-99"
