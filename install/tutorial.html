@@ -794,7 +794,7 @@
 
     <div class="hero-pane glass">
       <div class="pane-top">
-        <span class="pane-caption" id="heroChip">SETUP GUIDE &middot; SPOKEN PLAYERS SAPI-5</span>
+        <span class="pane-caption" id="heroChip">SETUP GUIDE &middot; ALPHA &middot; SPOKEN PLAYERS SAPI-5</span>
       </div>
 
       <div class="pane-main">
@@ -874,7 +874,7 @@
         <div class="name-row">
           <label for="guideNameInput">YOUR NAME:</label>
           <input id="guideNameInput" class="name-input" type="text" value="Louie" autocomplete="off" spellcheck="false">
-          <span class="name-hint">(updates preview &mdash; edit permanently inside Voice Studio Helper)</span>
+          <span class="name-hint">(updates preview &mdash; edit permanently inside True Kafka TTS)</span>
         </div>
       </div>
     </section>
@@ -921,6 +921,7 @@
       <button class="tab" type="button" role="tab" id="tab-bridge" data-tab="bridge" aria-controls="panel-bridge" aria-selected="false"><span class="tab-idx">02</span>Rust SAPI Bridge</button>
       <button class="tab" type="button" role="tab" id="tab-certs" data-tab="certs" aria-controls="panel-certs" aria-selected="false"><span class="tab-idx">03</span>Signed Certs &amp; Tray</button>
       <button class="tab" type="button" role="tab" id="tab-tools" data-tab="tools" aria-controls="panel-tools" aria-selected="false"><span class="tab-idx">04</span>Lexicon &amp; Doctor</button>
+      <button class="tab" type="button" role="tab" id="tab-models" data-tab="models" aria-controls="panel-models" aria-selected="false"><span class="tab-idx">05</span>Models &amp; Memory</button>
     </div>
     <button class="btn btn-quiet" id="allBtn" type="button" aria-pressed="false">Expand All</button>
   </nav>
@@ -1135,7 +1136,7 @@
   <!-- 03: SIGNED CERTS & TRAY -->
   <section class="panel" id="panel-certs" role="tabpanel" aria-labelledby="tab-certs" tabindex="0">
     <div class="sec-head">
-      <h2>Signed Certificates, Logon Tray &amp; Louie Messages</h2>
+      <h2>Signed Certificates, One App &amp; Live Greetings</h2>
       <span class="sec-tag">TRUST &amp; LIVE STATUS</span>
     </div>
     <div class="grid-2">
@@ -1144,14 +1145,15 @@
         <p>WoW silently mutes unsigned SAPI engines. During install, True Kafka TTS creates a unique RSA-3072 SHA-256 certificate for <em>this PC only</em>, trusts it in <strong>Trusted Root</strong> and <strong>Trusted Publishers</strong>, signs <code>kafka_sapi.dll</code> and all 6 PowerShell helper scripts, then <strong>deletes the private key immediately</strong>.</p>
       </div>
       <div class="card glass">
-        <h3>Automatic Boot &amp; Custom Avatar Tray</h3>
-        <p>Two Windows logon tasks start automatically when your PC turns on: <strong>KafkaTTS Server</strong> (loads Piper in &lt;1 s while warming Qwen on GPU) and <strong>KafkaTTS Tray</strong> (puts Kafka's custom avatar icon by your clock &mdash; <strong>Red</strong> when offline, <strong>Amber</strong> for Piper fallback, and <strong>Green-Blue-Purple</strong> when full Qwen is live). <strong>Quiet mode</strong> is on by default so Windows never spams popups (toggle anytime from the right-click menu).</p>
+        <h3>Starts at Logon, Waits in the Tray</h3>
+        <p>When you sign in to Windows, <strong>True Kafka TTS</strong> starts hidden in the tray and makes sure the voice server is running (Piper is ready in &lt;1 s while the GPU model warms up). Kafka's avatar icon sits by your clock: <strong>Red</strong> when offline, <strong>Amber</strong> for Piper fallback, and <strong>Green-Blue-Purple</strong> when the full neural voice is live. <strong>Quiet mode</strong> is on by default so Windows never spams popups (toggle anytime from the right-click menu).</p>
       </div>
     </div>
 
     <div class="card glass stack">
-      <h3>Live Voice Studio Helper (Click or Double-Click Tray Icon)</h3>
-      <p>Left-click or double-click Kafka's tray icon anytime to open <strong>Voice Studio</strong>: test any sentence live through the real Rust SAPI bridge (<code>Enter</code> to speak, <code>Up</code> arrow to recall your last line, <code>Esc</code> to stop), change your greeting name without admin prompts, copy <code>/sp</code> in one click, and inspect all 6 live Windows SAPI &amp; certificate trust checks.</p>
+      <h3>One App: True Kafka TTS Is the Window and the Tray Icon</h3>
+      <p><strong>True Kafka TTS</strong> is <strong>one app</strong>: its main window and its tray icon by the clock are the same program (there is no separate tray program). Click the tray icon or the <strong>True Kafka TTS</strong> Start menu entry to open it; opening it also starts the voice server if it is not running. In its window you can test any sentence live through the real Rust SAPI bridge (<code>Enter</code> to speak, <code>Up</code> arrow to recall your last line, <code>Esc</code> to stop), change your greeting name without admin prompts, copy <code>/sp</code> in one click, pick and download voice models, and inspect all 6 live Windows SAPI &amp; certificate trust checks.</p>
+      <p>Closing the window with <strong>X</strong> only hides it to the tray; Kafka keeps talking. Right-click the tray icon for the menu. <strong>Quit True Kafka TTS</strong> exits the app <em>and</em> stops the voice server, the model worker and Piper: nothing is left in Task Manager and the VRAM is freed. WoW then uses the backup voice until you open True Kafka TTS again. If WoW is running, the app asks once before quitting (tick <strong>Don't ask again</strong> to skip that question next time).</p>
     </div>
 
     <div class="tier-list">
@@ -1213,8 +1215,44 @@
     </div>
   </section>
 
+  <!-- 05: MODELS & MEMORY -->
+  <section class="panel" id="panel-models" role="tabpanel" aria-labelledby="tab-models" tabindex="0">
+    <div class="sec-head">
+      <h2>Models Tab: Find More Voices, Memory &amp; Stability</h2>
+      <span class="sec-tag">VOICE MODELS &amp; VRAM</span>
+    </div>
+    <div class="grid-2">
+      <div class="card glass">
+        <h3>Find More Voices (Hugging Face)</h3>
+        <p>Open True Kafka TTS &rarr; <strong>Models</strong> &rarr; <strong>Find more voices</strong> to search Hugging Face for text-to-speech models. The panel shows your GPU, VRAM, CPU and RAM, and gives every result a fit badge: <strong>Runs great</strong>, <strong>Runs</strong> or <strong>Too big</strong>. Downloads show their progress and can be cancelled at any time.</p>
+      </div>
+      <div class="card glass">
+        <h3>What Can Be Used</h3>
+        <p>Only models the engine can run can be switched on: <strong>Qwen3-TTS</strong> and <strong>LuxTTS</strong> today. Everything else is <strong>download only</strong>. Gated repositories need a Hugging Face login first. Every voice clones Kafka from the same reference clip (<code>refs/kafka_ref_clean.wav</code>), so a model that cannot clone a voice is no use here.</p>
+      </div>
+    </div>
+
+    <div class="grid-2 stack">
+      <div class="card glass">
+        <h3>Memory: One Model at a Time</h3>
+        <p>Only one voice model is loaded at a time; switching models frees the old one completely. <strong>Free VRAM now</strong> unloads the model at once (handy before a raid), and <strong>Unload after N idle minutes</strong> does it for you (default <strong>10 minutes</strong> for Qwen on a GPU, <strong>off</strong> for LuxTTS). While a model reloads, Kafka's Piper voice says the line, so nothing goes silent.</p>
+      </div>
+      <div class="card glass">
+        <h3>Voice Stability</h3>
+        <p>Pick how alike Kafka sounds from line to line: <strong>Steady</strong> (the same delivery every time), <strong>Balanced</strong> (the default) or <strong>Expressive</strong> (more variety and emotion). Qwen3-TTS 1.7B and 0.6B read the reference clip a little differently, so each model has its own colour.</p>
+      </div>
+    </div>
+
+    <div class="tier-list">
+      <div class="tier-row glass"><span class="status-pill">0 GB</span><div class="tier-body"><strong>Rust SAPI bridge &middot; Kafka Piper (CPU)</strong><p>No video memory at all.</p></div></div>
+      <div class="tier-row glass"><span class="status-pill">~0.5 GB</span><div class="tier-body"><strong>LuxTTS Turbo</strong><p>Fastest neural voice, kindest to WoW on small cards.</p></div></div>
+      <div class="tier-row glass"><span class="status-pill">~2.2 GB</span><div class="tier-body"><strong>Qwen3-TTS 0.6B</strong><p>The Qwen voice at about half the memory, for 8 GB cards.</p></div></div>
+      <div class="tier-row glass"><span class="status-pill">~4.2 GB</span><div class="tier-body"><strong>Qwen3-TTS 1.7B</strong><p>The richest Kafka (bundled default). A bare CUDA context already takes 400&ndash;500 MB of these figures.</p></div></div>
+    </div>
+  </section>
+
   <footer>
-    <span>TRUE KAFKA TTS &middot; BY TJX &middot; QWEN3-TTS + PIPER CPU FALLBACK</span>
+    <span>TRUE KAFKA TTS &middot; ALPHA &middot; BY TJX &middot; QWEN3-TTS + PIPER CPU FALLBACK</span>
     <span><a href="https://github.com/T-J-X/True-Kafka-TTS" target="_blank" rel="noopener">https://github.com/T-J-X/True-Kafka-TTS</a></span>
   </footer>
 
@@ -1275,6 +1313,7 @@
     bridge:  { label: 'Rust SAPI Bridge',    src: 'assets/kafka_hero_lace_walk.jpg' },
     certs:   { label: 'Signed Certs & Tray', src: 'assets/kafka_hero_lace_mic.jpg' },
     tools:   { label: 'Lexicon & Doctor',    src: 'assets/kafka_hero_lace_exam.jpg' },
+    models:  { label: 'Models & Memory',     src: 'assets/kafka_hero_lace_runway.jpg' },
     classic: { label: 'Classic',             src: 'assets/kafka_hero.png' }
   };
   var heroArt = $('heroArt');
@@ -1361,7 +1400,7 @@
   loadScene(sceneKey).then(function () { setAmbient(SCENES[sceneKey].src); }, function () {});
 
   /* ---- sections as tabs: roving focus, hash deep links, Expand All ---- */
-  var TAB_IDS = ['wow', 'bridge', 'certs', 'tools'];
+  var TAB_IDS = ['wow', 'bridge', 'certs', 'tools', 'models'];
   var tabbar = $('sections');
   var allBtn = $('allBtn');
   var tabs = {};
@@ -1567,7 +1606,7 @@
   function renderOffline() {
     var who = guidePlayerName || 'Louie';
     setState('red', 'OFFLINE', false, 'backup');
-    setText(statusTitle, 'TTS server not running yet (right-click tray icon -> Start server)');
+    setText(statusTitle, 'TTS server not running yet (open True Kafka TTS, or right-click its tray icon -> Start server)');
     setText(statusQuote, '"Hi ' + who + ', the TTS server is not running yet. It needs a quick start from the Kafka tray icon or a check with Kafka Doctor."');
     hideEta();
     setText($('mVoice'), 'BACKUP');
