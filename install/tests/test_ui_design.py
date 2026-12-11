@@ -438,3 +438,163 @@ def test_the_speech_meter_keeps_windows_own_return_codes():
 def test_ci_shows_her_speaking():
     checks = script("tests/ui_checks.ps1")
     assert "'-PreviewVoice', '0.9'" in checks and "'ui-info: speech meter ready'" in checks
+
+
+# ---- One sheen (in the KIT block) ------------------------------------------------------------------------
+
+SHEEN_KEYS = ["KSheenFrom", "KSheenTo", "KSheenLight", "KSheenClear", "KSheenPass", "KSheenEvery", "KSheenLayer"]
+
+
+def raw_kit_of(name):
+    found = re.findall(r"    <!-- KIT:BEGIN.*?<!-- KIT:END -->", script(name), re.S)
+    assert len(found) == 1, f"{name}: expected one KIT:BEGIN ... KIT:END block"
+    return found[0]
+
+
+def kit_tree():
+    return ET.fromstring(f'<kit xmlns="{WPF[1:-1]}" xmlns:x="{X[1:-1]}">{raw_kit_of(SCREENS[0])}</kit>')
+
+
+def outside_kit(name):
+    """The whole script with its KIT block cut out: what a screen says for itself."""
+    return script(name).replace(raw_kit_of(name), "")
+
+
+def test_the_kit_holds_the_one_sheen():
+    """Angle, strength and speed are named once in the kit, and every sheen in it (the primary button's hover pass
+    and the screen-wide layer) is drawn and timed from those names, never from numbers of its own."""
+    kit = raw_kit_of(SCREENS[0])
+    for key in SHEEN_KEYS:
+        assert kit.count(f'x:Key="{key}"') == 1, f"the kit should define {key} once"
+    tree = kit_tree()
+    parts = [el for el in tree.iter() if el.get(X + "Name") == "sheen"]
+    assert len(parts) >= 2, "the primary button and the screen layer should both draw the kit's sheen"
+    drawn = set()
+    for part in parts:
+        brush = part.find(f"{WPF}Border.Background/{WPF}LinearGradientBrush")
+        assert brush is not None, "a sheen part without its band"
+        assert brush.get("StartPoint") == "{StaticResource KSheenFrom}" and brush.get("EndPoint") == "{StaticResource KSheenTo}", \
+            "a sheen at an angle of its own"
+        colours = [stop.get("Color") for stop in brush.iter(WPF + "GradientStop")]
+        assert colours == ["{StaticResource KSheenClear}", "{StaticResource KSheenLight}", "{StaticResource KSheenClear}"], \
+            f"a sheen of its own strength: {colours}"
+        drawn.add((brush.get("StartPoint"), brush.get("EndPoint"),
+                   tuple((stop.get("Color"), stop.get("Offset")) for stop in brush.iter(WPF + "GradientStop"))))
+    assert len(drawn) == 1, "the sheen bands differ"
+    runs = [a for a in tree.iter(WPF + "DoubleAnimation") if "GradientStop" in a.get("Storyboard.TargetProperty", "")]
+    assert len(runs) >= 6, "both sheens should move their band"
+    for run in runs:
+        assert run.get("Storyboard.TargetName") == "sheen", "only the sheen part may move a gradient"
+        assert run.get("Duration") == "{StaticResource KSheenPass}", f"a sheen at a speed of its own: {run.get('Duration')}"
+
+
+def test_endless_storyboards_in_the_kit_stop_when_their_element_is_not_visible():
+    """A screen stops the screen-wide sheen by collapsing its layer, so every endless storyboard in the kit must
+    start on IsVisible and be stopped when it goes."""
+    tree = kit_tree()
+    parent = {child: el for el in tree.iter() for child in el}
+    endless = [sb for sb in tree.iter(WPF + "Storyboard") if sb.get("RepeatBehavior") == "Forever"]
+    assert endless, "the screen-wide sheen should repeat"
+    for sb in endless:
+        begin = parent[sb]
+        enter = parent[begin]
+        trigger = parent[enter]
+        assert begin.tag == WPF + "BeginStoryboard" and begin.get("Name"), "an endless storyboard needs a named BeginStoryboard"
+        assert enter.tag == WPF + "Trigger.EnterActions" and trigger.get("Property") == "IsVisible" and trigger.get("Value") == "True", \
+            "an endless storyboard should start when its element becomes visible"
+        stops = [s.get("BeginStoryboardName") for s in trigger.iter(WPF + "StopStoryboard")]
+        assert begin.get("Name") in stops, "an endless storyboard should stop when its element is hidden"
+
+
+@pytest.mark.parametrize("name", SCREENS)
+def test_no_screen_tunes_its_own_sheen(name):
+    """Outside the kit a screen only places the kit's layer: no sheen values, no moving gradients, no light beam
+    of its own (the old timer-driven beam, TrackY, is gone)."""
+    own = outside_kit(name)
+    assert set(re.findall(r"KSheen\w*", own)) == {"KSheenLayer"}, f"{name}: names sheen values outside the kit"
+    assert own.count("{StaticResource KSheenLayer}") == 1, f"{name}: should place the kit's sheen layer once"
+    assert re.search(r'<ContentControl x:Name="SheenLayer" Style="\{StaticResource KSheenLayer\}" Visibility="Collapsed"/>', own), \
+        f"{name}: should place the kit's sheen layer once, collapsed until the HERO block shows it"
+    for marker in ("GradientStop.Offset", "GradientStops)[", "GradientStop]::OffsetProperty", "TrackY"):
+        assert marker not in own, f"{name}: moves a light of its own ({marker})"
+    own_xaml = xaml_of(name).replace(raw_kit_of(name), "")
+    assert "RepeatBehavior" not in own_xaml, f"{name}: an endless storyboard outside the kit"
+
+
+# ---- Nothing moves while nobody can see the window --------------------------------------------------------
+
+# Timers that keep running while the window is hidden or minimised, and why. Every other DispatcherTimer must be
+# handed to Add-HeroTimer (stopped by Suspend-Hero, started again by Resume-Hero).
+TIMERS_THAT_KEEP_RUNNING = {
+    ("helper-ui.ps1", "pollTimer"): "health poll (3.5 s): keeps the server status and the taskbar / tray icon current while hidden",
+    ("helper-ui.ps1", "updatePoll"): "runs only while an update check downloads, and stops itself",
+    ("helper-ui.ps1", "updateTimer"): "one update check every 30 minutes",
+    ("helper-ui.ps1", "shotTimer"): "screenshot runs only (KAFKA_UI_SHOT), fires once",
+    ("installer-ui.ps1", "pollTimer"): "follows the running install, which goes on while the window is minimised",
+    ("installer-ui.ps1", "shotTimer"): "screenshot runs only (KAFKA_UI_SHOT), fires once",
+    ("download-ui.ps1", "pollTimer"): "follows the download and closes the window when the script that owns it is gone",
+    ("download-ui.ps1", "shotTimer"): "screenshot runs only (KAFKA_UI_SHOT), fires once",
+}
+
+
+def function_body(text, fname):
+    body = re.search(r"^function " + re.escape(fname) + r"\b.*?^}$", text, re.S | re.M)
+    assert body, f"{fname} not found"
+    return body.group(0)
+
+
+@pytest.mark.parametrize("name", SCREENS)
+def test_every_timer_stops_while_nobody_can_see_the_window(name):
+    text = script(name)
+    created = re.findall(r"\$(?:script:)?(\w+)\s*=\s*New-Object\s+(?:System\.)?Windows\.Threading\.DispatcherTimer\b", text)
+    assert len(created) == text.count("DispatcherTimer"), f"{name}: a timer made some other way than New-Object"
+    assert len(set(created)) == len(created), f"{name}: two timers in one variable: {created}"
+    suspend = function_body(hero_of(name), "Suspend-Hero")
+    for var in created:
+        if (name, var) in TIMERS_THAT_KEEP_RUNNING:
+            continue
+        if var == "heroTimer":
+            assert "$script:heroTimer.Stop()" in suspend
+            continue
+        assert re.search(r"^Add-HeroTimer \$" + var + r"$", text, re.M), \
+            f"{name}: ${var} is not stopped while the window is hidden (hand it to Add-HeroTimer, or list it as kept running)"
+        assert not re.search(r"(?<![\w:])\$" + var + r"\.Start\(\)", text.replace(hero_of(name), "")), \
+            f"{name}: ${var} is started outside Add-HeroTimer / Resume-Hero"
+    stale = [var for (screen, var) in TIMERS_THAT_KEEP_RUNNING if screen == name and var not in created]
+    assert not stale, f"{name}: kept-running list names timers that no longer exist: {stale}"
+
+
+@pytest.mark.parametrize("name", SCREENS)
+def test_endless_animations_stop_while_nobody_can_see_the_window(name):
+    """Outside the HERO block an endless animation (the portrait rings) goes through Add-HeroSpin, which takes it
+    off in Suspend-Hero; inside the block every moving part of the hero is cleared there too."""
+    own = outside_kit(name).replace(hero_of(name), "")
+    for m in re.finditer(r"RepeatBehavior", own):
+        start = own.rfind("\nfunction ", 0, m.start())
+        assert start >= 0, f"{name}: an endless animation outside a function"
+        body = own[start:own.index("\n}\n", m.start())]
+        assert "Add-HeroSpin" in body and ".BeginAnimation(" not in body, \
+            f"{name}: an endless animation that keeps running while hidden (begin it with Add-HeroSpin)"
+    block = hero_of(name)
+    suspend = function_body(block, "Suspend-Hero")
+    resume = function_body(block, "Resume-Hero")
+    for needed in ("$script:heroTimers", "$showTimer.Stop()", "$script:heroSpins", "BeginAnimation($spin[1], $null)",
+                   "Update-HeroSheen", "Stop-HeroClocks $slot", "Stop-HeroDrift $slot", "'Dust', 'Back', 'Front', 'Near'"):
+        assert needed in suspend, f"Suspend-Hero no longer does: {needed}"
+    for needed in ("$showTimer.Start()", "BeginAnimation($spin[1], $spin[2])", "Update-HeroSheen", "Set-HeroSlot $script:heroTop (Get-HeroPick $script:heroShown) $true"):
+        assert needed in resume, f"Resume-Hero no longer does: {needed}"
+    sheen = function_body(block, "Update-HeroSheen")
+    assert "Find-El 'SheenLayer'" in sheen and "$script:heroAwake -and $script:heroMotion" in sheen
+
+
+def test_the_window_is_watched_whether_or_not_the_hero_moves():
+    """The hooks that suspend and resume are made once, for every window (with Windows' animations off the hero is
+    still, but the logo glitch and the rings would run on), and 'seen' means shown and not minimised."""
+    block = hero_of(SCREENS[0])
+    watch = function_body(block, "Watch-HeroWindow")
+    assert "$window.Add_StateChanged({ Update-HeroAwake })" in watch and "$window.Add_IsVisibleChanged({ Update-HeroAwake })" in watch
+    assert "Add_StateChanged" not in function_body(block, "Start-HeroParallax"), "the hooks should not depend on the hero moving"
+    assert "Watch-HeroWindow" in function_body(block, "Show-Hero")
+    assert "Watch-HeroWindow" in function_body(block, "Add-HeroTimer") and "Watch-HeroWindow" in function_body(block, "Add-HeroSpin")
+    awake = function_body(block, "Update-HeroAwake")
+    assert "$window.IsVisible" in awake and "Minimized" in awake

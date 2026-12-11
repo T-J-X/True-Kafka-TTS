@@ -153,6 +153,56 @@ $xamlRaw = @'
       </Setter>
     </Style>
 
+    <!-- Sheen: the kit's one moving light, a soft white band that crosses a surface at one angle, strength and speed.
+         The primary button runs it once on hover; KSheenLayer runs it over a whole screen (the hero, the glass cards
+         and their buttons catch the same light) once every KSheenEvery while the layer can be seen. No screen
+         tunes its own: change these values and every sheen changes with them. -->
+    <Point x:Key="KSheenFrom">0,0</Point>
+    <Point x:Key="KSheenTo">1,0.35</Point>
+    <Color x:Key="KSheenLight">#38FFFFFF</Color>
+    <Color x:Key="KSheenClear">#00FFFFFF</Color>
+    <Duration x:Key="KSheenPass">0:0:0.9</Duration>
+    <Duration x:Key="KSheenEvery">0:0:14</Duration>
+    <!-- The screen-wide sheen. It runs only while it is visible: a screen collapses it to stop it (when its window is
+         hidden or minimised, or Windows' animations are off), and the light starts again with a pass when it shows.
+         Its corners match the screens' glass shell (19). -->
+    <Style x:Key="KSheenLayer" TargetType="ContentControl">
+      <Setter Property="IsHitTestVisible" Value="False"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="IsTabStop" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ContentControl">
+            <Border x:Name="sheen" CornerRadius="19" IsHitTestVisible="False">
+              <Border.Background>
+                <LinearGradientBrush StartPoint="{StaticResource KSheenFrom}" EndPoint="{StaticResource KSheenTo}">
+                  <GradientStop Color="{StaticResource KSheenClear}" Offset="-0.3"/>
+                  <GradientStop Color="{StaticResource KSheenLight}" Offset="-0.15"/>
+                  <GradientStop Color="{StaticResource KSheenClear}" Offset="0"/>
+                </LinearGradientBrush>
+              </Border.Background>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsVisible" Value="True">
+                <Trigger.EnterActions>
+                  <BeginStoryboard Name="sweep">
+                    <Storyboard Duration="{StaticResource KSheenEvery}" RepeatBehavior="Forever">
+                      <DoubleAnimation Storyboard.TargetName="sheen" Storyboard.TargetProperty="(Panel.Background).(GradientBrush.GradientStops)[0].(GradientStop.Offset)" From="-0.3" To="1" Duration="{StaticResource KSheenPass}"/>
+                      <DoubleAnimation Storyboard.TargetName="sheen" Storyboard.TargetProperty="(Panel.Background).(GradientBrush.GradientStops)[1].(GradientStop.Offset)" From="-0.15" To="1.15" Duration="{StaticResource KSheenPass}"/>
+                      <DoubleAnimation Storyboard.TargetName="sheen" Storyboard.TargetProperty="(Panel.Background).(GradientBrush.GradientStops)[2].(GradientStop.Offset)" From="0" To="1.3" Duration="{StaticResource KSheenPass}"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <StopStoryboard BeginStoryboardName="sweep"/>
+                </Trigger.ExitActions>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- Buttons. Every one has the same states: hover and press are a veil of the button's own text colour
          (matching the dark glass kit), press also sinks 3%, disabled fades, Tab shows the ring.
          KBtnPrimary: the one main action of a screen. KBtnGlass: other actions. KBtnGhost: quiet actions
@@ -189,10 +239,10 @@ $xamlRaw = @'
               </Border>
               <Border x:Name="sheen" CornerRadius="18" Opacity="0" IsHitTestVisible="False">
                 <Border.Background>
-                  <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.35">
-                    <GradientStop Color="#00FFFFFF" Offset="-0.3"/>
-                    <GradientStop Color="#59FFFFFF" Offset="-0.15"/>
-                    <GradientStop Color="#00FFFFFF" Offset="0"/>
+                  <LinearGradientBrush StartPoint="{StaticResource KSheenFrom}" EndPoint="{StaticResource KSheenTo}">
+                    <GradientStop Color="{StaticResource KSheenClear}" Offset="-0.3"/>
+                    <GradientStop Color="{StaticResource KSheenLight}" Offset="-0.15"/>
+                    <GradientStop Color="{StaticResource KSheenClear}" Offset="0"/>
                   </LinearGradientBrush>
                 </Border.Background>
               </Border>
@@ -216,9 +266,9 @@ $xamlRaw = @'
                       <DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="0.10" Duration="0:0:0.12"/>
                       <DoubleAnimation Storyboard.TargetName="lift" Storyboard.TargetProperty="Opacity" To="0.6" Duration="0:0:0.2"/>
                       <DoubleAnimation Storyboard.TargetName="sheen" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.05"/>
-                      <DoubleAnimation Storyboard.TargetName="sheen" Storyboard.TargetProperty="(Panel.Background).(GradientBrush.GradientStops)[0].(GradientStop.Offset)" From="-0.3" To="1" Duration="0:0:0.6"/>
-                      <DoubleAnimation Storyboard.TargetName="sheen" Storyboard.TargetProperty="(Panel.Background).(GradientBrush.GradientStops)[1].(GradientStop.Offset)" From="-0.15" To="1.15" Duration="0:0:0.6"/>
-                      <DoubleAnimation Storyboard.TargetName="sheen" Storyboard.TargetProperty="(Panel.Background).(GradientBrush.GradientStops)[2].(GradientStop.Offset)" From="0" To="1.3" Duration="0:0:0.6"/>
+                      <DoubleAnimation Storyboard.TargetName="sheen" Storyboard.TargetProperty="(Panel.Background).(GradientBrush.GradientStops)[0].(GradientStop.Offset)" From="-0.3" To="1" Duration="{StaticResource KSheenPass}"/>
+                      <DoubleAnimation Storyboard.TargetName="sheen" Storyboard.TargetProperty="(Panel.Background).(GradientBrush.GradientStops)[1].(GradientStop.Offset)" From="-0.15" To="1.15" Duration="{StaticResource KSheenPass}"/>
+                      <DoubleAnimation Storyboard.TargetName="sheen" Storyboard.TargetProperty="(Panel.Background).(GradientBrush.GradientStops)[2].(GradientStop.Offset)" From="0" To="1.3" Duration="{StaticResource KSheenPass}"/>
                     </Storyboard>
                   </BeginStoryboard>
                 </Trigger.EnterActions>
@@ -691,19 +741,6 @@ $xamlRaw = @'
           </Rectangle.Fill>
         </Rectangle>
 
-        <!-- Sweeping storm-light beam -->
-        <Rectangle Height="14" VerticalAlignment="Top" IsHitTestVisible="False" Opacity="0.11">
-          <Rectangle.Fill>
-            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-              <GradientStop Color="#003EE6FF" Offset="0"/>
-              <GradientStop Color="#AA3EE6FF" Offset="0.5"/>
-              <GradientStop Color="#AA9B4DFF" Offset="0.6"/>
-              <GradientStop Color="#00C82E86" Offset="1"/>
-            </LinearGradientBrush>
-          </Rectangle.Fill>
-          <Rectangle.RenderTransform><TranslateTransform x:Name="TrackY" Y="-24"/></Rectangle.RenderTransform>
-        </Rectangle>
-
         <!-- LAYER 2: TOP BAR (plain KTextLabel caption left, window buttons right, matching Voice Studio) -->
         <Border x:Name="DragBar" VerticalAlignment="Top" Height="44" Background="Transparent" Padding="24,10,16,0">
           <Grid>
@@ -900,6 +937,9 @@ $xamlRaw = @'
             </Grid>
           </StackPanel>
         </Border>
+        <!-- The kit's sheen over the whole screen (KSheenLayer): the hero, the glass cards and the buttons catch the same
+             light. The HERO block shows it only while the window can be seen and Windows' animations are on. -->
+        <ContentControl x:Name="SheenLayer" Style="{StaticResource KSheenLayer}" Visibility="Collapsed"/>
       </Grid>
     </Border>
   </Border>
@@ -963,6 +1003,13 @@ $script:heroBitmapOrder = New-Object Collections.ArrayList
 $script:heroTilt = @(0.0, 0.0)
 $script:heroTimer = $null
 $script:heroVoice = 0.0
+# Whether anyone can see the window. While nobody can (hidden to the tray, or minimised) everything that moves only
+# for show is stopped: the hero, the screen's own show timers (Add-HeroTimer), its endless spins (Add-HeroSpin) and
+# the kit's sheen layer, so an idle app costs next to nothing (Suspend-Hero, Resume-Hero).
+$script:heroAwake = $true
+$script:heroWatching = $false
+$script:heroTimers = New-Object Collections.ArrayList
+$script:heroSpins = New-Object Collections.ArrayList
 # Shared inks: recolouring these recolours every thread at once (Set-HeroTint).
 $script:heroInk = @{}
 foreach ($inkName in 'Silk', 'Tail', 'Body', 'Head', 'Glow') { $script:heroInk[$inkName] = New-Object Windows.Media.SolidColorBrush }
@@ -1430,6 +1477,8 @@ function Show-Hero([string]$Id) {
             $script:heroSlots = @((New-HeroSlot), (New-HeroSlot))
             Start-HeroLens
             Start-HeroParallax
+            Watch-HeroWindow
+            Update-HeroSheen
         }
         $old = $script:heroTop
         $new = if ([object]::ReferenceEquals($old, $script:heroSlots[0])) { $script:heroSlots[1] } else { $script:heroSlots[0] }
@@ -1439,7 +1488,8 @@ function Show-Hero([string]$Id) {
         $script:heroOld = $null
         if ($old) { $old.View.BeginAnimation([Windows.UIElement]::OpacityProperty, $null); $old.View.Opacity = 1 }
         $pick = Get-HeroPick $Id
-        $layered = Set-HeroSlot $new $pick $script:heroMotion
+        # (a scene shown while nobody can see the window starts still; Resume-Hero sets it moving)
+        $layered = Set-HeroSlot $new $pick ($script:heroMotion -and $script:heroAwake)
         # The new picture starts at the same mouse tilt as the one it replaces
         if ($script:heroMotion) { Set-HeroShift $new $script:heroTilt[0] $script:heroTilt[1] $false }
         $script:heroShown = $Id
@@ -1565,29 +1615,75 @@ function Start-HeroParallax {
     $script:heroTimer = New-Object Windows.Threading.DispatcherTimer
     $script:heroTimer.Interval = [TimeSpan]::FromMilliseconds(90)
     $script:heroTimer.Add_Tick({ Update-HeroParallax })
-    $script:heroTimer.Start()
-    # Nothing moves while nobody can see it
-    $window.Add_StateChanged({
-        if ($window.WindowState -eq [Windows.WindowState]::Minimized) { Suspend-Hero } else { Resume-Hero }
-    })
-    $window.Add_IsVisibleChanged({ if ($window.IsVisible) { Resume-Hero } else { Suspend-Hero } })
+    if ($script:heroAwake) { $script:heroTimer.Start() }
+}
+
+function Watch-HeroWindow {
+    # Nothing moves while nobody can see it: hooked once, whether or not the hero itself moves (the screen's show
+    # timers and spins run with Windows' animations off too)
+    if ($script:heroWatching) { return }
+    $script:heroWatching = $true
+    $window.Add_StateChanged({ Update-HeroAwake })
+    $window.Add_IsVisibleChanged({ Update-HeroAwake })
+}
+
+function Update-HeroAwake {
+    # Seen means shown and not minimised: a window brought back from the tray while still minimised stays asleep
+    if ($window.IsVisible -and $window.WindowState -ne [Windows.WindowState]::Minimized) { Resume-Hero } else { Suspend-Hero }
+}
+
+function Add-HeroTimer($ShowTimer) {
+    # A screen's own timer for show (logo glitch, equalizer, glow pulse): it runs only while the window can be seen
+    [void]$script:heroTimers.Add($ShowTimer)
+    Watch-HeroWindow
+    if ($script:heroAwake) { $ShowTimer.Start() }
+}
+
+function Add-HeroSpin($Target, $Property, $Animation) {
+    # A screen's endless animation (the portrait rings): taken off while nobody can see the window, begun again after
+    if ($null -eq $Target) { return }
+    [void]$script:heroSpins.Add(@($Target, $Property, $Animation))
+    Watch-HeroWindow
+    if ($script:heroAwake) { $Target.BeginAnimation($Property, $Animation) }
+}
+
+function Update-HeroSheen {
+    # The kit's sheen (KSheenLayer) runs while its layer is visible: it shows only while the window can be seen and
+    # Windows' animations are on (so the screenshot runs, which turn motion off, stay still)
+    $layer = Find-El 'SheenLayer'
+    if ($null -eq $layer) { return }
+    $layer.Visibility = if ($script:heroAwake -and $script:heroMotion) { [Windows.Visibility]::Visible } else { [Windows.Visibility]::Collapsed }
 }
 
 function Suspend-Hero {
+    if (-not $script:heroAwake) { return }
+    $script:heroAwake = $false
+    foreach ($showTimer in @($script:heroTimers)) { try { $showTimer.Stop() } catch { } }
+    foreach ($spin in @($script:heroSpins)) { try { $spin[0].BeginAnimation($spin[1], $null) } catch { } }
+    try { Update-HeroSheen } catch { }
     try {
         if ($script:heroTimer) { $script:heroTimer.Stop() }
-        foreach ($slot in $script:heroSlots) {
-            Stop-HeroClocks $slot
-            foreach ($layerName in 'Dust', 'Back', 'Front', 'Near', 'Glitch') { $slot[$layerName].Children.Clear() }
-            Stop-HeroDrift $slot
+        if ($script:heroMotion) {
+            foreach ($slot in $script:heroSlots) {
+                Stop-HeroClocks $slot
+                foreach ($layerName in 'Dust', 'Back', 'Front', 'Near', 'Glitch') { $slot[$layerName].Children.Clear() }
+                Stop-HeroDrift $slot
+            }
         }
     } catch { }
 }
 
 function Resume-Hero {
+    if ($script:heroAwake) { return }
+    $script:heroAwake = $true
+    foreach ($spin in @($script:heroSpins)) { try { $spin[0].BeginAnimation($spin[1], $spin[2]) } catch { } }
+    foreach ($showTimer in @($script:heroTimers)) { try { $showTimer.Start() } catch { } }
+    try { Update-HeroSheen } catch { }
     try {
-        if (-not $script:heroTop -or $script:heroTop.Dust.Children.Count -gt 0) { return }
-        [void](Set-HeroSlot $script:heroTop $script:heroShown $script:heroMotion)
+        # The same scene again (an alternate stays itself), rebuilt moving
+        if ($script:heroMotion -and $script:heroTop -and $script:heroShown) {
+            [void](Set-HeroSlot $script:heroTop (Get-HeroPick $script:heroShown) $true)
+        }
         if ($script:heroTimer) { $script:heroTimer.Start() }
     } catch { }
 }
@@ -1613,7 +1709,8 @@ function Start-RingSpin([string]$rotName, [double]$from, [double]$to, [double]$s
     try {
         $anim = New-Object Windows.Media.Animation.DoubleAnimation($from, $to, [TimeSpan]::FromSeconds($seconds))
         $anim.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever
-        (Find-El $rotName).BeginAnimation([Windows.Media.RotateTransform]::AngleProperty, $anim)
+        # Endless, so it stops while nobody can see the window (Add-HeroSpin in the HERO block)
+        Add-HeroSpin (Find-El $rotName) ([Windows.Media.RotateTransform]::AngleProperty) $anim
     } catch { }
 }
 Start-RingSpin 'AvOuterRot'    0   360  16
@@ -1690,7 +1787,6 @@ function Format-GB([double]$bytes) { return ('{0:N2} GB' -f ($bytes / 1GB)) }
 # ---- HUD Motion Timer ----
 $startUtc = Get-Date
 $script:tickCount = 0
-$script:trackY = -24.0
 $script:lastBytes = 0.0
 $script:lastSample = Get-Date
 $script:smoothBps = 0.0
@@ -1703,10 +1799,6 @@ $animTimer = New-Object Windows.Threading.DispatcherTimer
 $animTimer.Interval = [TimeSpan]::FromMilliseconds(65)
 $animTimer.Add_Tick({
     $script:tickCount++
-    $script:trackY += 2.8
-    if ($script:trackY -gt 650) { $script:trackY = -120 }
-    (Find-El 'TrackY').Y = $script:trackY
-
     $phase = $script:tickCount % 58
     if ($phase -eq 51) {
         $logoCyanEl.Clip = New-Object Windows.Media.RectangleGeometry (New-Object Windows.Rect(0, 4, 134, 20))
@@ -1728,7 +1820,8 @@ $animTimer.Add_Tick({
         (Find-El 'LogoBaseTx').X = 0; (Find-El 'LogoBaseSkew').AngleX = 0
     }
 })
-$animTimer.Start()
+# Runs only while the window can be seen (Suspend-Hero / Resume-Hero in the HERO block)
+Add-HeroTimer $animTimer
 
 # ---- Live State Poll Timer (200 ms) ----
 $pollTimer = New-Object Windows.Threading.DispatcherTimer
