@@ -38,10 +38,10 @@ TODO = not started.
 | Duplicate processes in Task Manager | **TODO** (root cause known, section 3) | `install/common.ps1`, launchers |
 | Hero sheen consistency | **TODO** | `helper-ui.ps1`, `installer-ui.ps1`, `download-ui.ps1`, shared `KIT:` block |
 | Concept art (penthouse, balcony) as hero scenes | **TODO** (images were shared in chat, not yet in `install/assets`) | `install/assets/` |
-| Rust-first transport (named pipe / shared memory) | **TODO** (research + spec) | `bridge/src/client.rs` uses TCP today |
-| Pinned-RAM fast VRAM swap | **TODO** | `models.py`, `backends.py` |
-| Louie's 5060 Ti latency logs (about 4 s) | **TODO** (zip was never analysed) | user upload `logs_Louis_5060ti_16gb.zip` |
-| PowerShell version / wrapper-replacement plan | **TODO** (writing only) | section 8 |
+| Rust-first transport (named pipe / shared memory) | Spec written (`docs/RUST_PLAN.md` section 3), code **TODO** | `bridge/src/client.rs` uses TCP today |
+| Pinned-RAM fast VRAM swap | Plan written (`docs/RUST_PLAN.md` section 6, measure first), code **TODO** | `models.py`, `backends.py` |
+| A tester's RTX 5060 Ti 16 GB latency logs (about 4 s) | **TODO** (zip was never analysed; likely cause and method in `docs/RUST_PLAN.md` section 4) | the tester's log zip (not in the repo) |
+| PowerShell version / wrapper-replacement plan | DONE (writing) | `docs/RUST_PLAN.md` |
 
 ## 1. Version numbering and updater (finish and verify)
 
@@ -50,7 +50,7 @@ TODO = not started.
   is only a download-cache note and went stale (UI showed V9 with v11 installed). Confirm `Get-InstalledKitTag`-style logic
   in `common.ps1` and `installed_kit_version()` in `kafka_tray.py` agree (the tray already prefers `kit-version.txt`).
 - Both Voice Studio and the tray must call the same rule. Add a test that feeds `kit-v0.12.2`, `kit-v11`, `v0.12.0 (abc1234)`.
-- Decide the Alpha number policy and write it down (suggested: `0.MINOR.PATCH`, minor bumps for features, patch for fixes).
+- Alpha number policy: DONE, written down in `docs/VERSIONING.md` (`0.MINOR.PATCH`, minor bumps for features, patch for fixes).
 
 ## 2. Tray: right-click highlight
 
@@ -129,6 +129,9 @@ and show the active preset in the UI.
 
 ## 8. Rust-first plan and PowerShell question (writing)
 
+DONE: expanded into a decision doc, `docs/RUST_PLAN.md`. The notes below are the original brief.
+
+
 - Latest PowerShell: **7.x** (cross-platform, .NET). The app uses **Windows PowerShell 5.1** because it ships with every Windows 10/11
   and needs no install. WPF windows work in both, but 7.x is not preinstalled, so the one-line installer cannot assume it.
 - Better wrapper options, in order of effort: (1) keep PowerShell only as the installer, move the window and tray to one compiled
@@ -138,7 +141,7 @@ and show the active preset in the UI.
 - Transport: today `bridge/src/client.rs` opens a TCP connection per line (measured 3 to 6 ms overhead, so not the main cost).
   A persistent Windows named pipe or shared-memory PCM ring buffer removes connection setup and can get under 0.5 ms. Worth doing
   after the first-audio latency below, because model time dominates.
-- Where the time really goes (from Louie's earlier logs): bridge + HTTP 3 to 6 ms; Qwen first audio 174 to 224 ms uncontended;
+- Where the time really goes (from a tester's earlier logs): bridge + HTTP 3 to 6 ms; Qwen first audio 174 to 224 ms uncontended;
   WoW uncapped frames starve the GPU and drop Qwen to 0.56x to 0.63x realtime. Fixes that matter more than the protocol:
   cap WoW foreground FPS, higher-priority CUDA stream (done), smaller `chunk_frames` (done), a lighter model (LuxTTS).
 - Piper-class speed for a cloned voice: LuxTTS gets to about 300 ms a line on an RTX 3070 Ti today. Next candidates to evaluate
@@ -146,10 +149,10 @@ and show the active preset in the UI.
 
 ## 9. Open items from your chat that were never actioned
 
-- Analyse `logs_Louis_5060ti_16gb.zip` (about 4 s latency) and report numbers per stage.
-- Add "Louie" pronunciation and name editing checks to the new Voice Studio (greeting uses the saved name).
-- Unify "Alpha" wording: channel name is **Alpha**, version is **0.x.y**, release tag stays `kit-v0.x.y`.
-- Tutorial / Setup Guide: update for the single-app model, Models tab and HF search.
+- Analyse the tester's RTX 5060 Ti 16 GB log zip (about 4 s latency) and report numbers per stage (method: `docs/RUST_PLAN.md` section 4).
+- Add player-name pronunciation and name editing checks to the new True Kafka TTS window (greeting uses the saved name).
+- DONE (README, Setup Guide, READ ME FIRST): unify "Alpha" wording: channel name is **Alpha**, version is **0.x.y**, release tag stays `kit-v0.x.y`.
+- DONE (as the design): Tutorial / Setup Guide and README updated for the single-app model, Models tab and HF search.
 
 ## 10. Verification checklist before the next release
 
