@@ -1163,6 +1163,8 @@ function Load-Bitmap([string]$path) {
 # slow and close round her. While she speaks they follow her voice (Set-HeroVoice): brighter, quicker, opening out.
 # Rings (art pixels): centre x, centre y, radius x, radius y, tilt in degrees, seconds per turn, direction
 # (1 or -1), share of the ring the light covers, line width. Focus: the point the camera drifts towards.
+# Spot (optional, art pixels): 'x y r; x1,y1 x2,y2 ...' a heartbeat on her at (x, y), radius r: light runs along the
+# path (e.g. a stethoscope's tubing) to the point, which glows twice a beat (lub-dub) and sends out a ripple.
 # A screen can have alternates, '<id>_alt1', '<id>_alt2', ...: each window picks one of them (or the main one) the
 # first time it shows that screen and keeps it, so the scene changes from one launch to the next (Get-HeroPick).
 $script:HeroSpec = @{
@@ -1313,7 +1315,8 @@ function New-HeroSlot {
     $root.RenderTransform = $scale
     $view.Child = $root
     $slot = @{ View = $view; Root = $root; Scale = $scale; Id = ''; Art = $null; Speed = 1.0
-               Clocks = (New-Object Collections.ArrayList); Swells = (New-Object Collections.ArrayList) }
+               Clocks = (New-Object Collections.ArrayList); Swells = (New-Object Collections.ArrayList)
+               Beats = (New-Object Collections.ArrayList) }
     # Backdrop, her shadow, far dust, her rim light, threads behind her, Kafka, threads in front, near dust, glitch
     foreach ($layerName in 'Plate', 'Shade', 'Dust', 'Aura', 'Back', 'Fig', 'Front', 'Near', 'Glitch') {
         if ($layerName -eq 'Plate' -or $layerName -eq 'Fig') {
@@ -1477,6 +1480,118 @@ function Add-HeroMotes($Slot, [string]$Id, [double]$W, [double]$H, [bool]$Motion
     }
 }
 
+function New-HeroBeat([object[]]$Frames, [double]$Seconds) {
+    # One beat as key frames (share of the beat, value), repeated for ever
+    $k = New-Object Windows.Media.Animation.DoubleAnimationUsingKeyFrames
+    $k.Duration = New-Object Windows.Duration([TimeSpan]::FromSeconds($Seconds))
+    $k.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever
+    foreach ($f in $Frames) {
+        $time = [Windows.Media.Animation.KeyTime]::FromPercent([double]$f[0])
+        [void]$k.KeyFrames.Add((New-Object Windows.Media.Animation.LinearDoubleKeyFrame([double]$f[1], $time)))
+    }
+    return $k
+}
+
+function Add-HeroSpot($Slot, [string]$Def, [bool]$Motion) {
+    # A heartbeat on her (HeroSpec Spot): light runs along a path to a point that glows twice a beat and sends out a
+    # ripple. It is drawn in the front layer, which moves with her, so it stays on the spot it marks.
+    $parts = @($Def -split ';' | Where-Object { $_.Trim() })
+    $b = @(ConvertTo-HeroNumbers $parts[0])
+    if ($b.Count -lt 3) { return }
+    $cx = $b[0]; $cy = $b[1]; $r = $b[2]
+    $beat = 1.0   # seconds per beat at rest (60 a minute); Set-HeroLook speeds it up with her voice
+    $layer = New-Object Windows.Controls.Canvas
+    $layer.Width = $Slot.Root.Width; $layer.Height = $Slot.Root.Height
+    $layer.IsHitTestVisible = $false
+    $v = if ($parts.Count -gt 1) { @(ConvertTo-HeroNumbers $parts[1]) } else { @() }
+    if ($v.Count -ge 4) {
+        $fig = New-Object Windows.Media.PathFigure
+        $fig.StartPoint = New-Object Windows.Point($v[0], $v[1])
+        $line = New-Object Windows.Media.PolyLineSegment
+        $len = 0.0
+        for ($k = 2; $k + 1 -lt $v.Count; $k += 2) {
+            [void]$line.Points.Add((New-Object Windows.Point($v[$k], $v[$k + 1])))
+            $len += [Math]::Sqrt(($v[$k] - $v[$k - 2]) * ($v[$k] - $v[$k - 2]) + ($v[$k + 1] - $v[$k - 1]) * ($v[$k + 1] - $v[$k - 1]))
+        }
+        [void]$fig.Segments.Add($line)
+        $geo = New-Object Windows.Media.PathGeometry
+        [void]$geo.Figures.Add($fig)
+        $geo.Freeze()
+        $L = [Math]::Min(70.0, $len * 0.35)   # the length of the running light
+        foreach ($run in @(@{ Ink = 'Glow'; W = 9.0; Op = 0.55; Blur = 6.0 }, @{ Ink = 'Head'; W = 3.0; Op = 0.95; Blur = 0.0 })) {
+            $p = New-Object Windows.Shapes.Path
+            $p.Data = $geo
+            $p.Stroke = $script:heroInk[$run.Ink]
+            $p.StrokeThickness = $run.W
+            $p.Opacity = $run.Op
+            $p.StrokeDashCap = [Windows.Media.PenLineCap]::Round
+            $dash = New-Object Windows.Media.DoubleCollection
+            [void]$dash.Add($L / $run.W)
+            [void]$dash.Add(($len + $L) / $run.W)
+            $p.StrokeDashArray = $dash
+            if ($run.Blur -gt 0) {
+                $soft = New-Object Windows.Media.Effects.BlurEffect
+                $soft.Radius = $run.Blur
+                $soft.RenderingBias = [Windows.Media.Effects.RenderingBias]::Performance
+                $p.Effect = $soft
+            }
+            if ($Motion) {
+                # From just before the path's start to its end, quickening as it nears the heart: it arrives on the beat
+                $a = New-Object Windows.Media.Animation.DoubleAnimation(($L / $run.W), (-$len / $run.W), [TimeSpan]::FromSeconds($beat))
+                $a.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever
+                $e = New-Object Windows.Media.Animation.QuadraticEase
+                $e.EasingMode = [Windows.Media.Animation.EasingMode]::EaseIn
+                $a.EasingFunction = $e
+                $clock = $a.CreateClock()
+                $p.ApplyAnimationClock([Windows.Shapes.Shape]::StrokeDashOffsetProperty, $clock)
+                [void]$Slot.Beats.Add($clock)
+            } else {
+                $p.StrokeDashOffset = -0.6 * $len / $run.W   # a still frame shows the light most of the way down
+            }
+            [void]$layer.Children.Add($p)
+        }
+    }
+    # The glow on the point: white at the heart of it, the threads' cyan round it
+    $g = New-Object Windows.Media.RadialGradientBrush
+    foreach ($stop in @(@('#F2FFFFFF', 0.0), @('#CC8FEFFF', 0.3), @('#558FEFFF', 0.62), @('#008FEFFF', 1.0))) {
+        [void]$g.GradientStops.Add((New-Object Windows.Media.GradientStop(([Windows.Media.ColorConverter]::ConvertFromString($stop[0])), $stop[1])))
+    }
+    $dot = New-Object Windows.Shapes.Ellipse
+    $dot.Width = 3 * $r; $dot.Height = 3 * $r
+    $dot.Fill = $g
+    [Windows.Controls.Canvas]::SetLeft($dot, $cx - 1.5 * $r)
+    [Windows.Controls.Canvas]::SetTop($dot, $cy - 1.5 * $r)
+    if ($Motion) {
+        $clock = (New-HeroBeat @(@(0.0, 0.2), @(0.07, 0.95), @(0.18, 0.4), @(0.27, 0.8), @(0.5, 0.2), @(1.0, 0.2)) $beat).CreateClock()
+        $dot.ApplyAnimationClock([Windows.UIElement]::OpacityProperty, $clock)
+        [void]$Slot.Beats.Add($clock)
+        # The ripple: a thin ring that opens out from the point and fades on each beat
+        $ring = New-Object Windows.Shapes.Ellipse
+        $ring.Width = 2 * $r; $ring.Height = 2 * $r
+        $ring.Stroke = $script:heroInk.Head
+        $ring.StrokeThickness = 2
+        $ring.RenderTransformOrigin = New-Object Windows.Point(0.5, 0.5)
+        $grow = New-Object Windows.Media.ScaleTransform(1.0, 1.0)
+        $ring.RenderTransform = $grow
+        [Windows.Controls.Canvas]::SetLeft($ring, $cx - $r)
+        [Windows.Controls.Canvas]::SetTop($ring, $cy - $r)
+        $size = @(@(0.0, 0.8), @(0.07, 1.0), @(0.6, 2.6), @(1.0, 2.6))
+        foreach ($prop in [Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty) {
+            $clock = (New-HeroBeat $size $beat).CreateClock()
+            $grow.ApplyAnimationClock($prop, $clock)
+            [void]$Slot.Beats.Add($clock)
+        }
+        $clock = (New-HeroBeat @(@(0.0, 0.0), @(0.07, 0.7), @(0.6, 0.0), @(1.0, 0.0)) $beat).CreateClock()
+        $ring.ApplyAnimationClock([Windows.UIElement]::OpacityProperty, $clock)
+        [void]$Slot.Beats.Add($clock)
+        [void]$layer.Children.Add($ring)
+    } else {
+        $dot.Opacity = 0.55
+    }
+    [void]$layer.Children.Add($dot)
+    [void]$Slot.Front.Children.Add($layer)
+}
+
 function Start-HeroDrift($Slot, [bool]$Motion) {
     # The slow camera move: in towards her face and back out, about a minute for the round trip. Each layer
     # grows a little more the nearer it is, all on the same beat, so near things pass far ones as the camera moves.
@@ -1503,8 +1618,9 @@ function Stop-HeroDrift($Slot) {
 
 function Stop-HeroClocks($Slot) {
     # Stop the light running round a slot's threads (a clock left running would go on after its thread is gone)
-    foreach ($clock in @($Slot.Clocks)) { try { $clock.Controller.Remove() } catch { } }
+    foreach ($clock in @($Slot.Clocks) + @($Slot.Beats)) { try { $clock.Controller.Remove() } catch { } }
     $Slot.Clocks.Clear()
+    $Slot.Beats.Clear()
     $Slot.Swells.Clear()
 }
 
@@ -1561,6 +1677,7 @@ function Set-HeroSlot($Slot, [string]$Id, [bool]$Motion) {
         $i = 0
         foreach ($ring in @($spec.Rings -split ';' | Where-Object { $_.Trim() })) { Add-HeroRing $Slot $ring $i $Motion; $i++ }
     }
+    if ($layered -and $spec.Spot) { Add-HeroSpot $Slot $spec.Spot $Motion }
     Add-HeroMotes $Slot $Id $W $H $Motion $layered
     Start-HeroDrift $Slot $Motion
     Set-HeroLook $Slot $false
@@ -1736,6 +1853,8 @@ function Set-HeroLook($Slot, [bool]$Ease) {
     $speed = [Math]::Round($look.Speed, 2)
     if (-not $Ease -or [Math]::Abs($speed - $Slot.Speed) -ge 0.03) {
         foreach ($clock in $Slot.Clocks) { try { $clock.Controller.SpeedRatio = $speed } catch { } }
+        $pulse = [Math]::Round(1.0 + 0.5 * $script:heroVoice, 2)   # a heart that races a little while she speaks
+        foreach ($clock in $Slot.Beats) { try { $clock.Controller.SpeedRatio = $pulse } catch { } }
         $Slot.Speed = $speed
     }
 }
