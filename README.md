@@ -56,7 +56,7 @@ True Kafka TTS is **one app**: its main window and the tray icon by the clock ar
 
 - **Find more voices** searches Hugging Face for TTS models, shows your GPU, VRAM, CPU and RAM, and gives each result a fit badge: **Runs great**, **Runs** or **Too big**. Downloads show progress and can be cancelled.
 - Only models the engine can run can be used: **Qwen3-TTS** and **LuxTTS** today. Others are download-only. Gated repositories need a Hugging Face login. Every voice clones Kafka from the same reference clip (`refs/kafka_ref_clean.wav`).
-- **Memory:** only one model is loaded at a time. **Free VRAM now** unloads it at once; **Unload after N idle minutes** does it for you (default 10 minutes for Qwen on a GPU, off for LuxTTS). Piper speaks while a model reloads.
+- **Memory:** only one model is loaded at a time. **Free VRAM now** ends the model's process at once, so its VRAM and RAM go back to zero; **Unload after N idle minutes** does the same for you (default 10 minutes for Qwen on a GPU, off for LuxTTS). Piper speaks while a model reloads.
 - **Voice stability:** **Steady**, **Balanced** (default) or **Expressive**.
 
 | Part | VRAM |

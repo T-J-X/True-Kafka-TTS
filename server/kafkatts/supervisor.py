@@ -79,6 +79,9 @@ STALL_S = 10.0
 SLOW_LINES_TO_RESTART = 3
 # How often a line waiting on the worker looks whether the bridge hung up (a skipped line frees the GPU).
 LOOK_S = 0.25
+# A worker that let its model go after the idle time is ended (parked) to free its CUDA context and
+# RAM too, but not within this long of a line: that line has set it loading again.
+LINE_WAKES_S = 30.0
 
 
 # ---- Piper ----------------------------------------------------------------------------------------
@@ -246,6 +249,8 @@ class Worker:
         self.quick_deaths = 0
         self.starts = 0
         self.ever_ready = False
+        self.parked = False                    # ended on purpose to free all its memory; the next line starts it
+        self.line_at = 0.0                     # time.monotonic() of the last line that came in
         self.stopping = False
         self.wake = threading.Event()
         self.kill_with_me = KillWithMe()
@@ -317,6 +322,43 @@ class Worker:
                 pass
         self.wake.set()
 
+    def park(self, why: str) -> Optional[int]:
+        """End the worker and leave it down until unpark(): its model, its CUDA context and the
+        PyTorch it imported all go, so it holds 0 VRAM and 0 RAM. Returns the pid it ended."""
+        with self.lock:
+            proc = self.proc
+            self.proc, self.snapshot = None, None
+            self.parked = True
+            self.slow_lines = 0
+        if proc is None or proc.poll() is not None:
+            return None
+        log.info("ending the Qwen3-TTS worker (pid %d) to free all of its memory (%s); "
+                 "the next line starts it again", proc.pid, why)
+        proc.kill()
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            pass
+        return proc.pid
+
+    def line_came(self) -> None:
+        """Every line: an idle worker the line reaches starts loading again, so it is not ended for
+        being idle for a while after; a parked one is started again (Piper says this line)."""
+        self.line_at = time.monotonic()
+        self.unpark("a line came")
+
+    def unpark(self, why: str) -> bool:
+        """Start a parked worker again. False when it was not parked."""
+        with self.lock:
+            if not self.parked:
+                return False
+            self.parked = False
+            self.next_start = 0.0
+            self.quick_deaths = 0
+        log.info("starting the Qwen3-TTS worker again: %s", why)
+        self.wake.set()
+        return True
+
     def stop(self) -> None:
         self.stopping = True
         self.wake.set()
@@ -343,7 +385,7 @@ class Worker:
         with self.lock:
             proc = self.proc
             if proc is None:
-                if now >= self.next_start:
+                if not self.parked and now >= self.next_start:
                     self.start()
                 return
             port = self.port
@@ -376,15 +418,28 @@ class Worker:
                     self.ever_ready, self.quick_deaths = True, 0
                 if health.get("error"):
                     self.last_error = self.last_cause = str(health["error"])[:300]
+                # It loaded, then let its model go after the idle time: end it too, so its CUDA
+                # context and PyTorch's RAM go as well. (Not before its first load: "idle" then means
+                # it is waiting to try loading again.)
+                idled = (self.ever_ready and health.get("state") == "idle"
+                         and now - self.line_at > LINE_WAKES_S)
             elif now - self.answered_at > UNANSWERED_S:
                 log.error("the worker process has not answered for %.0f s: ending it", now - self.answered_at)
                 proc.kill()
+                return
+            else:
+                return
+        if idled:
+            self.park("its model was unloaded after the idle time")
 
     def health(self) -> dict:
         """Qwen's part of /health."""
         now = time.monotonic()
         proc, snap = self.proc, self.snapshot
         info = {"pid": proc.pid if proc is not None else None, "starts": self.starts}
+        if proc is None and self.parked:
+            return {"state": "idle", "error": None, "parked": True,
+                    "worker": {**info, "status": "ended to free memory; the next line starts it"}}
         if proc is None:
             wait = max(0, int(self.next_start - now))
             return {"state": "error", "error": f"{self.last_error or 'not started yet'}; starting it again in {wait} s",
@@ -578,13 +633,14 @@ class Supervisor:
         }
 
     def unload_vram(self) -> tuple[int, dict]:
-        res = self._post_worker_json("/unload", {})
-        if res is not None:
-            with self.worker.lock:
-                if isinstance(self.worker.snapshot, dict) and res.get("state") == "unloaded":
-                    self.worker.snapshot["state"] = "idle"
-            return 200, res
-        return 200, {"ok": True, "state": "unloaded"}
+        """Free VRAM now: end the worker, not just its model. A worker that only drops its model
+        still holds a 400-500 MB CUDA context and PyTorch's RAM."""
+        pid = self.worker.park("Free VRAM now")
+        return 200, {"ok": True, "state": "unloaded", "ended_pid": pid}
+
+    def wake_for_line(self) -> None:
+        """A line came: a parked worker is started again (Piper says this line)."""
+        self.worker.line_came()
 
     def switch_to_model(self, spec) -> None:
         """Persist `spec` as active and offload + restart the worker on it (100% VRAM reclaimed)."""
@@ -596,6 +652,7 @@ class Supervisor:
         self.models.save_active_id(spec.id)
         new_argv = replace_worker_model_args(self.worker.argv, str(local), spec.backend)
         self.worker.replace_argv(new_argv)
+        self.worker.unpark(f"{spec.id} was picked")
         log.info("switched active model to %s (%s -> %s)", spec.id, spec.backend, local)
 
     def select_model(self, model_id: str) -> tuple[int, dict]:
@@ -821,6 +878,7 @@ class SupervisorHandler(BaseHTTPRequestHandler):
             self._json(400, {"error": "bad JSON"})
             return
         sup = self.sup
+        sup.wake_for_line()
         voice = sup.voice()
         if voice == "none":
             self._json(503, {"error": "no voice ready yet", **sup.health()})

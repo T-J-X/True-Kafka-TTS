@@ -108,9 +108,10 @@ it asks once first (tick "Don't ask again" to skip that).
 
 MODELS TAB: pick Qwen3-TTS 1.7B, Qwen3-TTS 0.6B or LuxTTS, or "Find more
 voices" on Hugging Face (with a Runs great / Runs / Too big badge for your
-PC). Only one model is loaded at a time; "Free VRAM now" unloads it, and
-"Unload after N idle minutes" does it for you. Piper speaks while a model
-reloads. "Voice stability" sets Steady, Balanced or Expressive.
+PC). Only one model is loaded at a time; "Free VRAM now" ends the model's
+process, so its VRAM and RAM go back to zero, and "Unload after N idle
+minutes" does the same for you. Piper speaks while a model reloads.
+"Voice stability" sets Steady, Balanced or Expressive.
 
 
 TRY IT WITHOUT THE GAME

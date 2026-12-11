@@ -2971,6 +2971,9 @@ function Format-GreetingLine($health) {
         $eta = Format-EtaText $health
         return "Hi $who, take your time, relax, and the TTS server will be on in $eta."
     }
+    if ($st -eq 'idle') {
+        return "Hi $who, my voice model is resting so your graphics card has its memory back. The next line wakes it; Piper says that one."
+    }
     $err = if ($health.PSObject.Properties['error'] -and $health.error) { "$($health.error)" } else { 'warming up' }
     if ($err -match 'starting it again in (\d+)\s*s') {
         $mins = [Math]::Max(1, [int][Math]::Ceiling([int]$Matches[1] / 60.0))
@@ -3234,6 +3237,12 @@ function Update-LiveStatus {
             $colour = 'amber'
             $eta = Format-EtaText $h
             $stateLine = "Piper Backup Active  $dot  Loading $activeModelName ($eta)"
+            $stateKey = 'ThemeWarn'
+        } elseif ($st -eq 'idle') {
+            # Free VRAM now, or the idle time passed: the model's process has ended, so its VRAM and
+            # RAM are back. The next line starts it again and Piper says that one.
+            $colour = 'amber'
+            $stateLine = "$activeModelName Resting  $dot  VRAM free, the next line wakes it"
             $stateKey = 'ThemeWarn'
         } elseif ("$($h.voice)" -eq 'piper') {
             $colour = 'amber'
@@ -5017,7 +5026,7 @@ function Get-TrayTip {
     # Windows takes at most 63 characters here (more throws)
     $state = switch ($script:currentColour) {
         'green' { 'Kafka is ready' }
-        'amber' { "Kafka's Piper backup speaks" }
+        'amber' { if ("$($script:lastHealth.state)" -eq 'idle') { 'Kafka is resting, VRAM free' } else { "Kafka's Piper backup speaks" } }
         'red'   { if ($null -eq $script:lastHealth) { 'the voice server is off' } else { 'the voice has a problem' } }
         default { 'checking' }
     }

@@ -1,6 +1,7 @@
 """The supervisor: Kafka's Piper voice speaks whenever Qwen3-TTS cannot, and the Qwen3-TTS worker (a
 real child process, the stub backend) is started again when it stops, without the port going down."""
 
+import http.client
 import json
 import os
 import socket
@@ -149,6 +150,66 @@ def test_a_killed_worker_is_replaced_and_lines_go_on(run):
     wait_for(lambda: sup.worker.proc is not None and sup.worker.proc.pid != first and health(port)["state"] == "ready",
              30, "a new worker ready")
     assert speak(port, "Back on Qwen.")[1] == "qwen"
+
+
+def post_json(port, path, body):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request("POST", path, body=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        return json.loads(conn.getresponse().read())
+    finally:
+        conn.close()
+
+
+def test_free_vram_ends_the_worker_until_the_next_line(run):
+    """Dropping the model alone leaves the worker's CUDA context (400-500 MB) and PyTorch's RAM: Free
+    VRAM now ends the whole process, and nothing starts it again until a line comes."""
+    port, sup = run()
+    wait_for(lambda: health(port)["state"] == "ready", 30, "Qwen (stub) ready")
+    proc, starts = sup.worker.proc, sup.worker.starts
+    assert post_json(port, "/unload", {}) == {"ok": True, "state": "unloaded", "ended_pid": proc.pid}
+    assert proc.poll() is not None
+    time.sleep(1.0)  # five watch ticks: a stopped worker would be started again by now
+    h = health(port)
+    assert (h["state"], h["parked"], h["error"]) == ("idle", True, None)
+    assert sup.worker.proc is None and sup.worker.starts == starts
+    assert post_json(port, "/unload", {})["ended_pid"] is None  # again: nothing left to end
+
+    speak(port, "Wake up.")  # Piper says this one (without Piper the bridge's Windows voice does)
+    wait_for(lambda: health(port)["state"] == "ready", 30, "a new worker ready")
+    assert sup.worker.proc.pid != proc.pid and sup.worker.starts == starts + 1
+    assert speak(port, "Back on Qwen.")[1] == "qwen"
+
+
+def test_a_worker_that_unloaded_after_its_idle_time_is_ended_too(run):
+    port, sup = run()
+    wait_for(lambda: health(port)["state"] == "ready", 30, "Qwen (stub) ready")
+    proc = sup.worker.proc
+    # What the worker does by itself once the idle time has passed (httpd.Service._watch)
+    assert post_json(sup.worker.port, "/unload", {})["state"] == "unloaded"
+    wait_for(lambda: proc.poll() is not None and sup.worker.parked, 15, "the idle worker to be ended")
+    assert health(port)["state"] == "idle"
+
+
+def test_an_idle_worker_a_line_just_reached_is_left_to_load(run):
+    port, sup = run()
+    wait_for(lambda: health(port)["state"] == "ready", 30, "Qwen (stub) ready")
+    assert speak(port, "One line.")[1] == "qwen"
+    proc = sup.worker.proc
+    post_json(sup.worker.port, "/unload", {})
+    time.sleep(1.0)
+    assert sup.worker.proc is proc and proc.poll() is None and not sup.worker.parked
+
+
+def test_a_parked_worker_starts_again_for_a_new_model_but_not_for_new_voice_settings(tmp_path):
+    worker = Worker([sys.executable, "-c", "pass"])
+    worker.park("test")
+    worker.replace_argv([sys.executable, "-c", "pass", "--seed", "7"])  # what a stability change does
+    assert worker.parked and worker.next_start == 0.0
+    worker.tick()
+    assert worker.proc is None and worker.health()["state"] == "idle"
+    assert worker.unpark("a model was picked") and not worker.parked
+    assert not worker.unpark("again")
 
 
 def test_without_piper_lines_wait_for_qwen(run):
