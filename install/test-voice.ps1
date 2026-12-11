@@ -361,6 +361,7 @@ if ($StartServer) {
     }
     if (-not $health) {
         Clear-LoadTries -User $player   # it loads at once, without waiting after earlier failed tries
+        Clear-AppQuitFlag -User $player # testing the voice asks for it, even after Quit in True Kafka TTS
         Start-VoiceServer
         [void](Wait-Until ${function:Test-Answers} 90 'starting the server')
     }

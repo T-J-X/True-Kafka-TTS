@@ -143,7 +143,7 @@ foreach ($g in $gpus) {
         if ($mib -lt 6000) { Write-Warning "$($f[0]) has $([Math]::Round($mib / 1024, 1)) GB of memory: the voice needs about 5 GB next to WoW, so it may not fit" }
     } else { Write-Host "  GPU: $g" }
 }
-while (Get-Process -Name 'Wow', 'WowT', 'WowB', 'WowClassic', 'WowClassicT', 'WowClassicB' -ErrorAction SilentlyContinue) {
+while (Test-WowRunning) {
     Read-Host '  World of Warcraft is running: close it completely, then press Enter here' | Out-Null
 }
 
@@ -235,11 +235,11 @@ if ($clone) {
 # ---- 2. Files --------------------------------------------------------------------------------
 Write-GlitchStep 2 7 'DEPLOYING RUST BRIDGE, PIPER FALLBACK & SIGNING CERTIFICATES'
 $taskWasOn = Suspend-ServerTask  # re-registered (enabled) below; enabled again if the install stops
-Stop-KafkaTray    # it runs from the venv too
-# An open Voice Studio would keep running (and showing) the old version, and opening it again would only bring
-# that one to the front: close it now, open it again at the end.
+# A running True Kafka TTS would keep running (and showing) the old version, and opening it again would only bring
+# that one to the front: close it now (asked first, so its tray icon goes too), open it again at the end.
 $studioWasOpen = $false
 try { $studioWasOpen = Stop-VoiceStudio } catch { }
+Stop-KafkaTray    # the app's logon task, and the tray icon of kits before Alpha 0.13 (it ran from the venv)
 Stop-KafkaServer  # a running server holds files in the venv and the server folder
 $dll = Find-BridgeDll -Kit $Kit
 $dllSum = Join-Path $Kit 'bridge\dist\kafka_sapi.dll.sha256'
@@ -439,9 +439,17 @@ if ($clone) {
 if ($piperVoice) { $serverArgs += @('--piper', "`"$piperVoice`"") }
 $startCmd = Join-Path $InstallDir 'start-server.cmd'
 $serverDir = Join-Path $InstallDir 'server'
-Write-StartServerCmd -Path $startCmd -Task $TaskName -Pythonw $venvPythonw -ServerArgs $serverArgs -WorkingDirectory $serverDir -Port $Port
+# The base interpreter the venv's pythonw.exe would start (and wait for): started directly, one process, not two
+$basePythonw = Get-BasePythonw $venvPythonw
+Write-StartServerCmd -Path $startCmd -Task $TaskName -Pythonw $venvPythonw -ServerArgs $serverArgs -WorkingDirectory $serverDir -Port $Port -BasePythonw $(if ($basePythonw) { $basePythonw } else { '' })
+# How True Kafka TTS starts the server itself (common.ps1 Start-KafkaServerDirect)
+New-Item -Path $SettingsKey -Force -ErrorAction SilentlyContinue | Out-Null
+Set-ItemProperty $SettingsKey -Name 'ServerPythonw' -Value $venvPythonw
+Set-ItemProperty $SettingsKey -Name 'ServerArgs' -Value ($serverArgs -join ' ')
+Set-ItemProperty $SettingsKey -Name 'ServerDir' -Value $serverDir
+Clear-AppQuitFlag -User $User   # installing is asking for the voice: a Quit before it no longer keeps it down
 if (-not $NoTask) {
-    Write-GlitchStep 4 7 'REGISTERING LOGON AUTO-START SERVER TASK'
+    Write-GlitchStep 4 7 'REGISTERING THE VOICE SERVER TASK'
     Register-ServerTask -Task $TaskName -Pythonw $venvPythonw -ServerArgs $serverArgs -WorkingDirectory $serverDir -User $User
     Clear-LoadTries -User $User   # earlier failed tries would make the new server wait before loading
     Start-ScheduledTask -TaskName $TaskName
@@ -517,25 +525,22 @@ foreach ($icon in @(@('Test Kafka Voice', 'Hear the Kafka voice, and type lines 
     } catch { Write-Warning "could not put '$($icon[0])' on the desktop ($($_.Exception.Message)): it is in $InstallDir" }
 }
 
-# The tray icon, at logon for the player, and in the Start menu (to start it again after Quit).
-$trayScript = Join-Path $InstallDir 'kafka_tray.py'
+# True Kafka TTS in the Start menu: one app, its window and its tray icon (hidden in the tray at logon, the task
+# registered in step 6; this opens it, or brings an open one to the front). Kits before Alpha 0.13 had a separate
+# tray program and a "Voice Studio" entry: their shortcuts go.
+$studioPs1 = Join-Path $InstallDir 'helper-ui.ps1'
 try {
     $programs = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Kafka voice'
     New-Item -ItemType Directory -Force -Path $programs | Out-Null
-    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $programs 'Kafka voice tray.lnk'))
-    $lnk.TargetPath = $venvPythonw
-    $lnk.Arguments = "`"$trayScript`""
-    $lnk.WorkingDirectory = $InstallDir
-    $lnk.Description = 'The Kafka voice tray icon: is the voice working, test it, start its server'
-    if (Test-Path -LiteralPath $appIco) { $lnk.IconLocation = "$appIco,0" }
-    $lnk.Save()
-    $studioPs1 = Join-Path $InstallDir 'helper-ui.ps1'
+    foreach ($old in 'Kafka voice tray.lnk', 'True Kafka Voice Studio.lnk') {
+        Remove-Item -LiteralPath (Join-Path $programs $old) -Force -ErrorAction SilentlyContinue
+    }
     if (Test-Path -LiteralPath $studioPs1) {
-        $slnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $programs 'True Kafka Voice Studio.lnk'))
+        $slnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $programs 'True Kafka TTS.lnk'))
         $slnk.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
         $slnk.Arguments = "-STA -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File `"$studioPs1`""
         $slnk.WorkingDirectory = $InstallDir
-        $slnk.Description = 'True Kafka TTS Voice Studio: test sentences live, check WoW setup & SAPI health'
+        $slnk.Description = 'True Kafka TTS: test lines live, WoW setup, voice health and models; lives in the tray'
         if (Test-Path -LiteralPath $appIco) { $slnk.IconLocation = "$appIco,0" }
         $slnk.Save()
     }
@@ -548,10 +553,10 @@ try {
         if (Test-Path -LiteralPath $appIco) { $glnk.IconLocation = "$appIco,0" }
         $glnk.Save()
     }
-} catch { Write-Warning "could not add 'Kafka voice tray' to the Start menu: $($_.Exception.Message)" }
+} catch { Write-Warning "could not add 'True Kafka TTS' to the Start menu: $($_.Exception.Message)" }
 
 # ---- 6. Prove it: what WoW needs, checked where WoW looks ------------------------------------------------
-Write-GlitchStep 6 7 'VERIFYING WOW SAPI REGISTRATION, SIGNATURE & LAUNCHING TRAY'
+Write-GlitchStep 6 7 'VERIFYING WOW SAPI REGISTRATION, SIGNATURE & LAUNCHING THE APP'
 $wineKey = Get-WineKey -User $User
 if (Test-Path -LiteralPath $wineKey) {
     # Blizzard's own fix (support article 354390): while this key exists, WoW shows no Windows voice.
@@ -579,22 +584,23 @@ if ($problems.Count) {
 
 $trayState = 'not set up (-NoTask)'
 if (-not $NoTask) {
-    Write-Step "Starting the tray icon"
-    Register-TrayTask -Task $TrayTaskName -Pythonw $venvPythonw -Script $trayScript -User $User
+    Write-Step "Starting True Kafka TTS in the tray"
+    # The app at logon, hidden in the tray (it starts the server); the same task name the tray program had
+    Register-StudioTrayTask -Task $TrayTaskName -Script $studioPs1 -User $User
     Start-ScheduledTask -TaskName $TrayTaskName
-    $until = (Get-Date).AddSeconds(20)
+    $until = (Get-Date).AddSeconds(30)
     while (@(Get-TrayProcesses).Count -eq 0 -and (Get-Date) -lt $until) { Start-Sleep -Seconds 1 }
-    Start-Sleep -Seconds 3   # one that fails at once (a missing package) exits in this time
+    Start-Sleep -Seconds 3   # one that fails at once exits in this time
     if (@(Get-TrayProcesses).Count) {
-        $trayState = 'running (bottom right of the taskbar; click ^ if it is hidden)'
+        $trayState = 'running in the tray (bottom right of the taskbar; click ^ if it is hidden)'
     } else {
         $trayState = 'did not start'
         $profileDir = Get-UserProfileDir $User
-        $trayLog = if ($profileDir) { Join-Path $profileDir 'AppData\Local\KafkaTTS\tray.log' } else { Join-Path (Get-LogDir) 'tray.log' }
-        Write-Warning "the tray icon did not start (the voice works without it). $trayLog says:"
-        Get-Content -LiteralPath $trayLog -Tail 8 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    $_" }
+        $appLog = if ($profileDir) { Join-Path $profileDir 'AppData\Local\KafkaTTS\app.log' } else { Join-Path (Get-LogDir) 'app.log' }
+        Write-Warning "True Kafka TTS did not start in the tray (the voice works without it). $appLog says:"
+        Get-Content -LiteralPath $appLog -Tail 8 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    $_" }
     }
-    Write-Host "  tray icon: $trayState"
+    Write-Host "  True Kafka TTS: $trayState"
 }
 
 # ---- 7. Prove it: start the server, wait, and speak through the real voice ---------------------------------
@@ -612,14 +618,14 @@ Write-GlitchBox 'TRUE KAFKA TTS // INSTALLATION COMPLETE' @(
     "Project    : $ProjectName by $ProjectAuthor"
     "GitHub     : $ProjectGitHub"
     "Voice      : $VoiceName (64-bit SAPI 5, signed & trusted Valid)"
-    "Tray Icon  : $trayState"
+    "App        : True Kafka TTS, $trayState"
     "WoW Setup  : Close & restart WoW, type /sp, pick '$VoiceName'"
-    "Logs       : %LOCALAPPDATA%\KafkaTTS (server.log, qwen.log, bridge.log, tray.log)"
+    "Logs       : %LOCALAPPDATA%\KafkaTTS (server.log, qwen.log, bridge.log, app.log)"
     "Lexicon    : $lexicon (live reload on next line)"
 ) 'Green'
 if ($RestartNeeded) { Write-Host "  Restart the PC once to finish installing the Visual C++ runtime." -ForegroundColor Yellow }
 Write-Host "  Checked: the voice engine is signed (Valid) and trusted, '$VoiceName' is registered where WoW looks, and Windows lists it." -ForegroundColor Green
-Write-Host "  Tray icon: $trayState"
+Write-Host "  True Kafka TTS: $trayState"
 switch ($tested) {
     0 { Write-Host "  Test: KAFKA spoke the test line through the real Windows voice. Everything works." -ForegroundColor Green }
     2 { Write-Host "  Test: her Piper backup voice spoke; her real voice was not ready within 10 minutes (see the report above)." -ForegroundColor Yellow }
@@ -627,12 +633,12 @@ switch ($tested) {
 }
 Write-Host ''
 Write-Host "  In WoW: start the game AFTER this install (it reads the voice list when it starts), type /sp and pick '$VoiceName'."
-Write-Host "  The tray icon turns green when Kafka is ready; right-click it for Test voice, How to Use (Tutorial), or Kafka Doctor."
-Write-Host "  Logs: %LOCALAPPDATA%\KafkaTTS (server.log, qwen.log, bridge.log, tray.log)"
+Write-Host "  True Kafka TTS lives in the tray: its icon turns green when Kafka is ready; click it to open the app, right-click for Test voice, Kafka Doctor or Quit."
+Write-Host "  Logs: %LOCALAPPDATA%\KafkaTTS (server.log, qwen.log, bridge.log, app.log)"
 Write-Host "  Pronunciations: $lexicon (applies on the next line, no restart)"
 if ($studioWasOpen) {
-    Write-Host '  Opening Voice Studio again (it was open when the update started).'
-    try { Start-VoiceStudio $InstallDir } catch { Write-Warning "could not open Voice Studio again ($($_.Exception.Message)): it is in the Start menu" }
+    Write-Host '  Opening True Kafka TTS again (it was open when the update started).'
+    try { Start-VoiceStudio $InstallDir } catch { Write-Warning "could not open True Kafka TTS again ($($_.Exception.Message)): it is in the Start menu" }
 }
 $finished = $true
 
@@ -640,7 +646,7 @@ if ($interactiveInstall) {
     while ($true) {
         Write-GlitchBox 'NEXT ACTIONS // TRY TRUE KAFKA TTS RIGHT NOW' @(
             '[1] Open Setup Guide in browser (tutorial.html)'
-            '[2] Open Quick Tray Helper Popup (live telemetry + tabs)'
+            '[2] Open True Kafka TTS (live status, WoW setup, models)'
             '[3] Open Interactive Voice Playground (type custom lines)'
             '[4] Run WoW Spoken Players Simulator (simulate-wow.ps1)'
             '[Enter] Finish'

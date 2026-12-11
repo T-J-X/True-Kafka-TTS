@@ -19,10 +19,12 @@ $settings = Get-ItemProperty $SettingsKey -ErrorAction SilentlyContinue
 $installDir = if ($settings -and $settings.PSObject.Properties['InstallDir']) { $settings.InstallDir } else { $null }
 $tokenKey = if ($settings -and $settings.PSObject.Properties['TokenKey']) { $settings.TokenKey } else { 'SpokenPlayers_kafka' }
 
-Write-Step 'Stopping the server and the tray icon'
+Write-Step 'Stopping True Kafka TTS and the server'
 Suspend-ServerTask | Out-Null
+try { [void](Stop-VoiceStudio) } catch { }   # asked first, so its tray icon goes too
 Stop-KafkaTray
 Stop-KafkaServer
+Clear-AppQuitFlag
 foreach ($task in $TaskName, $TrayTaskName) {
     if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
         Unregister-ScheduledTask -TaskName $task -Confirm:$false

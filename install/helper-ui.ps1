@@ -17,18 +17,30 @@ param(
     [string]$PreviewState = 'auto',
     # Previews and CI shots: hold Kafka's threads at this voice level (0 at rest .. 1 loud) as if she were speaking
     [ValidateRange(-1.0, 1.0)]
-    [double]$PreviewVoice = -1
+    [double]$PreviewVoice = -1,
+    # At logon (the KafkaTTS Tray task): start hidden in the tray, the window opens from the tray icon
+    [switch]$StartMinimized
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
-# Single-instance mutex so clicking or double-clicking the tray icon focuses cleanly
+# One app: True Kafka TTS is this window and its tray icon, once. Started again (the Start menu, the installer), it
+# only asks the running one to show its window (the show event: a window hidden in the tray has no handle to focus).
 $mutex = $null
 if (-not $env:KAFKA_UI_SHOT) {
     $createdNew = $false
-    $mutex = New-Object System.Threading.Mutex($true, 'Local\KafkaTTS-HelperUI', [ref]$createdNew)
+    $mutex = New-Object System.Threading.Mutex($true, $AppMutexName, [ref]$createdNew)
     if (-not $createdNew) {
+        $show = $null
+        try {
+            if ([Threading.EventWaitHandle]::TryOpenExisting($AppShowEventName, [ref]$show)) {
+                if (-not $StartMinimized) { [void]$show.Set() }
+                $show.Dispose()
+                return
+            }
+        } catch { }
+        # An app from before the show event: bring its window to the front
         try {
             Add-Type -Namespace KafkaWin -Name Focus -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
@@ -95,7 +107,7 @@ if (-not $VoiceName) {
 $xamlRaw = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="True Kafka TTS by TJX - Voice Studio"
+        Title="True Kafka TTS by TJX"
         Width="1224" Height="700"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"

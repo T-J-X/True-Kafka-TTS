@@ -72,8 +72,11 @@ try {
     Info "$($voices.Count) voices on this PC: $($voices -join ', ')"
 } catch { }
 $trays = @(Get-TrayProcesses)
-if ($trays.Count) { Good 'the tray icon is running' }
-elseif (Get-ScheduledTask -TaskName $TrayTaskName -ErrorAction SilentlyContinue) { Info "the tray icon is not running: Start menu > 'Kafka voice tray' starts it" }
+if ($trays.Count) { Good 'True Kafka TTS is running (its tray icon)' }
+elseif (Get-ScheduledTask -TaskName $TrayTaskName -ErrorAction SilentlyContinue) { Info "True Kafka TTS is not running: Start menu > Kafka voice > True Kafka TTS starts it" }
+if (Test-Path -LiteralPath (Get-AppQuitFlagPath)) {
+    Info 'True Kafka TTS was quit, which keeps the voice server off until the app opens again: Kafka Doctor starts it now'
+}
 
 # ---- GPU, Python, PyTorch ------------------------------------------------------------------------
 Section 'GPU and Python'
@@ -119,17 +122,17 @@ if ($task) {
             Enable-ScheduledTask -TaskName $TaskName -ErrorAction Stop | Out-Null
             Good "the task '$TaskName' was disabled (a startup cleaner, or an install that stopped half way): enabled it again"
         } catch {
-            Bad "the task '$TaskName' is disabled (by a startup cleaner?): the server will not start at logon" "enable it in Task Scheduler, or $reinstall"
+            Bad "the task '$TaskName' is disabled (by a startup cleaner?): a line from WoW cannot start the server" "enable it in Task Scheduler, or $reinstall"
         }
     }
-} else { Bad "no scheduled task '$TaskName' (the server will not start at logon)" $reinstall }
+} else { Bad "no scheduled task '$TaskName' (a line from WoW cannot start the server)" $reinstall }
 $health = Get-Health
 $dead = $false
 $taskUser = if ($task) { "$($task.Principal.UserId)" } else { '' }
 if ($health -and $health.state -eq 'error') {
     # A failed server exits by itself a little later, or waits before trying again after earlier
     # failures: start afresh now, so that what follows tests the current state. The record of failed
-    # tries goes first, so that a server started meanwhile (the task's 5-minute run) loads at once too.
+    # tries goes first, so that a server started meanwhile (by True Kafka TTS) loads at once too.
     Info "the server had failed: $($health.error)"
     Info 'stopping it to start it again'
     Clear-LoadTries -User $taskUser
@@ -139,6 +142,7 @@ if ($health -and $health.state -eq 'error') {
 if (-not $health) {
     Info 'the server is not running: starting it'
     Clear-LoadTries -User $taskUser   # it loads at once, without waiting after earlier failed tries
+    Clear-AppQuitFlag -User $taskUser # after Quit in the app it would not start at all
     if ($task) { Invoke-Quiet { & schtasks.exe /Run /TN $TaskName } | Out-Null }
     $until = (Get-Date).AddSeconds(30)
     while (-not (Get-Health) -and (Get-Date) -lt $until) { Start-Sleep -Seconds 2 }

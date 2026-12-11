@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-  What the tray icon (kafka_tray.py) asks of Windows, run hidden:
+  What the app's tray icon and buttons ask of Windows, run hidden (helper-ui.ps1; kafka_tray.py before it):
     -Action Checks    the voice checks (common.ps1's Get-VoiceChecks, as the installer and Kafka Doctor
                       run them), as JSON on one line
-    -Action Start     starts the server the way the voice does (start-server.cmd), loading at once
+    -Action Start     starts the server (Start-KafkaServerDirect in common.ps1), loading at once
     -Action Restart   stops the server and starts it again
 #>
 [CmdletBinding()]
@@ -23,13 +23,6 @@ if ($Action -eq 'Checks') {
     exit 0
 }
 
-$hklm = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
-$token = $hklm.OpenSubKey("SOFTWARE\Microsoft\Speech\Voices\Tokens\$TokenKey")
-$startCommand = if ($token) { $token.GetValue('StartCommand') } else { $null }
 if ($Action -eq 'Restart') { Stop-KafkaServer }
-Clear-LoadTries   # loads at once, without waiting after earlier failed tries
-if ($startCommand -match '^"([^"]+)"\s*(.*)$') {
-    Start-Process -FilePath $Matches[1] -ArgumentList $Matches[2] -WindowStyle Hidden
-} else {
-    Start-ScheduledTask -TaskName $TaskName
-}
+# On the base interpreter when it can (one process in Task Manager), else as the voice starts it (common.ps1)
+[void](Start-KafkaServerDirect -TokenKey $TokenKey)

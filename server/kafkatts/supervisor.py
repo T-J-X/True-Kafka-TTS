@@ -49,6 +49,7 @@ from .backends import (
 )
 from .hardware import detect_hardware
 from .httpd import END, MAX_BODY, Server, Writer, frame, to_pcm16
+from .launch import direct_python
 from .pacing import SAMPLE_RATE, Cancelled
 from .stretch import rate_to_speed
 from .textnorm import LexiconFile, normalize
@@ -276,8 +277,10 @@ class Worker:
                 out = open(self.console, "ab")
             except OSError:
                 out = subprocess.DEVNULL
+        # On Windows, past the venv's launcher: one worker process in Task Manager, not two (kafkatts/launch.py)
+        command, env = direct_python(command)
         try:
-            self.proc = subprocess.Popen(command, cwd=self.cwd, creationflags=flags,
+            self.proc = subprocess.Popen(command, cwd=self.cwd, creationflags=flags, env=env,
                                          stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         finally:
             if out is not subprocess.DEVNULL:

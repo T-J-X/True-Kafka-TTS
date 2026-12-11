@@ -493,8 +493,8 @@ function Stop-KafkaServer {
 # otherwise starts the server itself. A listening socket is told by its foreign address, 0.0.0.0:0
 # (netstat translates "LISTENING"); plain find, no findstr regex. /End first: an old instance that lost
 # its port (a crash Windows kept alive) would make the task ignore the run. What it did goes to
-# start.log next to the other logs.
-function Write-StartServerCmd([string]$Path, [string]$Task, [string]$Pythonw, [string[]]$ServerArgs, [string]$WorkingDirectory, [int]$Port) {
+# start.log next to the other logs. After Quit in the app (app-quit.flag) it starts nothing.
+function Write-StartServerCmd([string]$Path, [string]$Task, [string]$Pythonw, [string[]]$ServerArgs, [string]$WorkingDirectory, [int]$Port, [string]$BasePythonw = '') {
     $q = { param($text) $text.Replace('%', '%%') }   # cmd expands % in these values
     $lines = @(
         '@echo off',
@@ -504,6 +504,7 @@ function Write-StartServerCmd([string]$Path, [string]$Task, [string]$Pythonw, [s
         'if defined KAFKA_TTS_LOG_DIR set "logdir=%KAFKA_TTS_LOG_DIR%"',
         'if not exist "%logdir%" mkdir "%logdir%" >nul 2>&1',
         'set "log=%logdir%\start.log"',
+        "if exist `"%LOCALAPPDATA%\KafkaTTS\$AppQuitFlagName`" goto quit",
         "schtasks.exe /End /TN `"$(& $q $Task)`" >nul 2>&1",
         "schtasks.exe /Run /TN `"$(& $q $Task)`" >nul 2>&1 || goto direct",
         '>>"%log%" echo %date% %time% asked the scheduled task to start the server',
@@ -521,8 +522,22 @@ function Write-StartServerCmd([string]$Path, [string]$Task, [string]$Pythonw, [s
         "netstat -an -p TCP | find `"127.0.0.1:$Port `" | find `"0.0.0.0:0 `" >nul",
         'exit /b %errorlevel%',
         ':direct',
-        '>>"%log%" echo %date% %time% starting the server directly',
-        "start `"`" /D `"$(& $q $WorkingDirectory)`" `"$(& $q $Pythonw)`" $(& $q ($ServerArgs -join ' '))"
+        '>>"%log%" echo %date% %time% starting the server directly'
+    )
+    if ($BasePythonw) {
+        # The base interpreter as the venv (__PYVENV_LAUNCHER__): one process, not the venv's launcher and its child
+        $lines += @(
+            "set `"__PYVENV_LAUNCHER__=$(& $q $Pythonw)`"",
+            "start `"`" /D `"$(& $q $WorkingDirectory)`" `"$(& $q $BasePythonw)`" $(& $q ($ServerArgs -join ' '))"
+        )
+    } else {
+        $lines += "start `"`" /D `"$(& $q $WorkingDirectory)`" `"$(& $q $Pythonw)`" $(& $q ($ServerArgs -join ' '))"
+    }
+    $lines += @(
+        'exit /b 0',
+        ':quit',
+        '>>"%log%" echo %date% %time% not starting the server: True Kafka TTS was quit, opening the app starts it',
+        'exit /b 1'
     )
     $oem = [Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
     [IO.File]::WriteAllLines($Path, [string[]]$lines, $oem)
@@ -533,21 +548,18 @@ function Get-StartCommand([string]$StartCmd) {
     return "`"$env:SystemRoot\System32\cmd.exe`" /d /s /c `"`"$StartCmd`"`""
 }
 
-# The server's scheduled task: at logon, as the playing user, never stopped for running long. A second
-# trigger runs it every 5 minutes from a minute after registering, for good (a logon trigger's own
-# repetition would only begin at the next logon): while the server runs that does nothing (IgnoreNew),
-# and a server that exited after a failed load comes back without waiting for a line from the game.
+# The server's scheduled task: runs the server as the playing user, never stopped for running long. It has
+# no trigger of its own: True Kafka TTS (the app, started hidden in the tray at logon by $TrayTaskName) starts
+# the server and starts it again when it stops, and Quit in the app keeps it down until the app is opened
+# again (app-quit.flag). The task is what start-server.cmd runs when a line from WoW finds the server down,
+# and what the installer and Kafka Doctor start.
 function Register-ServerTask([string]$Task, [string]$Pythonw, [string[]]$ServerArgs, [string]$WorkingDirectory, [string]$User) {
     $action = New-ScheduledTaskAction -Execute $Pythonw -Argument ($ServerArgs -join ' ') -WorkingDirectory $WorkingDirectory
-    $trigger = @(
-        (New-ScheduledTaskTrigger -AtLogOn -User $User),
-        (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5))
-    )
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) `
         -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew -StartWhenAvailable -Priority 4
     $principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
-    Register-ScheduledTask -TaskName $Task -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
-        -Description 'Kafka TTS: keeps the Qwen3-TTS voice model loaded for the Kafka Windows voice.' -Force | Out-Null
+    Register-ScheduledTask -TaskName $Task -Action $action -Settings $settings -Principal $principal `
+        -Description 'True Kafka TTS: the voice server (Qwen3-TTS and the Piper backup), started on demand.' -Force | Out-Null
 }
 
 # Keeps the task from starting the server again (its 5-minute runs) while files are replaced or removed.
@@ -851,17 +863,18 @@ function Register-TrayTask([string]$Task, [string]$Pythonw, [string]$Script, [st
         -Description 'Kafka TTS: the tray icon that shows whether the Kafka voice works.' -Force | Out-Null
 }
 
+# True Kafka TTS at logon for the player: the app (helper-ui.ps1) starts hidden in the tray and starts the server.
 function Register-StudioTrayTask([string]$Task = 'KafkaTTS Tray', [string]$Script, [string]$User) {
     $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $action = New-ScheduledTaskAction -Execute $psExe `
-        -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Script`" -StartMinimized" `
+        -Argument "-STA -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Script`" -StartMinimized" `
         -WorkingDirectory (Split-Path $Script)
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $User
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) `
         -MultipleInstances IgnoreNew -Priority 7
     $principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName $Task -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
-        -Description 'True Kafka TTS: desktop Voice Studio and system tray icon.' -Force | Out-Null
+        -Description 'True Kafka TTS: the app and its tray icon, hidden in the tray at logon; it starts the voice server.' -Force | Out-Null
 }
 
 # ---- Versions and updates -----------------------------------------------------------------------
@@ -968,10 +981,18 @@ function Get-VoiceStudioProcesses {
 }
 
 function Stop-VoiceStudio {
-    # $true when a Voice Studio was open (it is closed now).
+    # $true when the app was running (it is closed now). It is asked first (its exit event: it takes its tray
+    # icon away and leaves the server running), then its window is closed, then it is ended.
     $open = @(Get-VoiceStudioProcesses)
     if ($open.Count -eq 0) { return $false }
-    foreach ($p in $open) {
+    $exit = $null
+    try {
+        if ([Threading.EventWaitHandle]::TryOpenExisting($AppExitEventName, [ref]$exit)) {
+            [void]$exit.Set()
+            for ($i = 0; $i -lt 16 -and @(Get-VoiceStudioProcesses).Count -gt 0; $i++) { Start-Sleep -Milliseconds 250 }
+        }
+    } catch { } finally { if ($exit) { $exit.Dispose() } }
+    foreach ($p in @(Get-VoiceStudioProcesses)) {
         try { [void](Get-Process -Id $p.ProcessId -ErrorAction Stop).CloseMainWindow() } catch { }
     }
     for ($i = 0; $i -lt 10 -and @(Get-VoiceStudioProcesses).Count -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
@@ -997,4 +1018,99 @@ function Start-VoiceStudio([string]$InstallDir) {
         Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -WorkingDirectory $InstallDir `
             -ArgumentList '-STA', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$ps1`""
     }
+}
+
+# ---- One app: True Kafka TTS (helper-ui.ps1) with its tray icon --------------------------------------
+# X hides the window to the tray; Quit in the tray menu ends the app and stops the server it started. Quit
+# leaves app-quit.flag next to the logs: until the app is opened again (it removes the flag), a server started
+# any other way exits at once (server/kafkatts/launch.py) and start-server.cmd does not try.
+
+$AppQuitFlagName = 'app-quit.flag'          # server/kafkatts/launch.py QUIT_FLAG_NAME
+$AppMutexName = 'Local\KafkaTTS-App'        # one app: a second start only shows the first one's window
+$AppShowEventName = 'Local\KafkaTTS-App-Show'
+$AppExitEventName = 'Local\KafkaTTS-App-Exit'   # the installer closes the app this way before replacing its files
+$WowProcessNames = @('Wow', 'WowT', 'WowB', 'WowClassic', 'WowClassicT', 'WowClassicB')
+
+function Test-WowRunning {
+    return [bool](Get-Process -Name $WowProcessNames -ErrorAction SilentlyContinue)
+}
+
+function Get-AppQuitFlagPath([string]$User) {
+    # The server's state folder (%LOCALAPPDATA%\KafkaTTS), the player's when the installer runs as someone else
+    $base = $env:LOCALAPPDATA
+    if ($User) {
+        $userDir = Get-UserProfileDir $User
+        if ($userDir) { $base = Join-Path $userDir 'AppData\Local' }
+    }
+    return (Join-Path (Join-Path $base 'KafkaTTS') $AppQuitFlagName)
+}
+
+function Set-AppQuitFlag {
+    $path = Get-AppQuitFlagPath
+    try {
+        New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
+        [IO.File]::WriteAllText($path, "True Kafka TTS was quit at $((Get-Date).ToString('o')); opening it starts the voice again`r`n")
+    } catch { }
+}
+
+function Clear-AppQuitFlag([string]$User) {
+    foreach ($path in @((Get-AppQuitFlagPath), (Get-AppQuitFlagPath -User $User))) {
+        Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Get-BasePythonw([string]$VenvPythonw) {
+    # The interpreter a venv's Scripts\pythonw.exe starts (pyvenv.cfg's home), or $null. The venv's own one is a
+    # launcher that waits for it: started directly, the server is one process in Task Manager, not two.
+    if (-not $VenvPythonw) { return $null }
+    $cfg = Join-Path (Split-Path (Split-Path $VenvPythonw -Parent) -Parent) 'pyvenv.cfg'
+    if (-not (Test-Path -LiteralPath $cfg)) { return $null }
+    foreach ($line in @(Get-Content -LiteralPath $cfg -ErrorAction SilentlyContinue)) {
+        if ("$line" -match '^\s*home\s*=\s*(.+?)\s*$') {
+            $exe = Join-Path $Matches[1] (Split-Path $VenvPythonw -Leaf)
+            if (Test-Path -LiteralPath $exe) { return $exe }
+        }
+    }
+    return $null
+}
+
+function Get-KafkaServerProcesses {
+    return @(Get-CimInstance Win32_Process -Filter "Name LIKE 'python%'" -ErrorAction SilentlyContinue |
+        Where-Object { "$($_.CommandLine)" -like '*kafka_server.py*' })
+}
+
+function Start-KafkaServerDirect([string]$TokenKey = 'SpokenPlayers_kafka') {
+    # Starts the server as the signed-in user, now. On the base interpreter as the venv when the install says how
+    # (install.ps1 writes ServerPythonw, ServerArgs and ServerDir), else the voice's StartCommand (start-server.cmd),
+    # else the scheduled task. Says which: 'direct', 'command', 'task' or ''.
+    Clear-AppQuitFlag
+    Clear-LoadTries   # loads at once, without waiting after earlier failed tries
+    $venvPythonw = Get-RegValue $SettingsKey 'ServerPythonw'
+    $argLine = Get-RegValue $SettingsKey 'ServerArgs'
+    $dir = Get-RegValue $SettingsKey 'ServerDir'
+    if ($venvPythonw -and $argLine -and $dir -and (Test-Path -LiteralPath $venvPythonw)) {
+        $base = Get-BasePythonw $venvPythonw
+        $had = $env:__PYVENV_LAUNCHER__
+        try {
+            if ($base) { $env:__PYVENV_LAUNCHER__ = $venvPythonw }
+            $exe = if ($base) { $base } else { $venvPythonw }
+            Start-Process -FilePath $exe -ArgumentList $argLine -WorkingDirectory $dir -WindowStyle Hidden
+            return 'direct'
+        } catch {
+        } finally {
+            if ($had) { $env:__PYVENV_LAUNCHER__ = $had } else { Remove-Item Env:__PYVENV_LAUNCHER__ -ErrorAction SilentlyContinue }
+        }
+    }
+    $hklm = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+    $token = $hklm.OpenSubKey("SOFTWARE\Microsoft\Speech\Voices\Tokens\$TokenKey")
+    $startCommand = if ($token) { $token.GetValue('StartCommand') } else { $null }
+    if ($startCommand -match '^"([^"]+)"\s*(.*)$') {
+        Start-Process -FilePath $Matches[1] -ArgumentList $Matches[2] -WindowStyle Hidden
+        return 'command'
+    }
+    if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+        Start-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        return 'task'
+    }
+    return ''
 }

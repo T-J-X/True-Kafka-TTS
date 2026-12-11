@@ -315,6 +315,11 @@ def run_supervisor(args: argparse.Namespace, argv: list[str]) -> int:
     log = logging.getLogger("kafkatts")
     python = sys.executable
     state_dir = Path(log_path).parent
+    from kafkatts.launch import app_quit_requested, quit_flag_path
+    if app_quit_requested(state_dir):
+        # Quit in the app: nothing starts the voice again until the app is opened (it removes the marker)
+        log.info("not starting: True Kafka TTS was quit (%s); opening the app starts the server", quit_flag_path(state_dir))
+        return 0
     consistency, seed, _ = resolve_startup_voice_settings(args, state_dir)
     idle_unload_minutes = resolve_startup_idle_unload_minutes(args, state_dir)
     explicit = getattr(args, "_explicit", set())
