@@ -9,7 +9,7 @@
   endpoints that already exist) -> section 1 check -> section 7 (sheen, art) -> sections 8 and 9 (writing, log analysis).
 - Tests (the torch-dependent ones need the installed venv; Program Files is read-only, so put pytest on `PYTHONPATH`):
   `uv pip install pytest --target <scratch dir> --python "<install dir>\venv\Scripts\python.exe"`, then with `PYTHONPATH=<scratch dir>` and
-  `NUMBA_CACHE_DIR=%LOCALAPPDATA%\KafkaTTS\numba_cache` run `python -m pytest server\tests install\tests -q`. Last result on this branch: **223 passed**.
+  `NUMBA_CACHE_DIR=%LOCALAPPDATA%\KafkaTTS\numba_cache` run `python -m pytest server\tests install\tests -q`. Last result on this branch: **402 passed, 7 skipped** (Linux, with `tools\tests`).
   UI renders: `powershell -File install\tests\ui_checks.ps1`. Installer and one-liner: `install\tests\installer_checks.ps1`, `tools\tests\get_kafka_test.ps1`.
 - Repo rules: commit as `TJX <TJX@Ngage.com>`, never add a `Co-Authored-By` trailer, no real names or `C:\Users\<name>` paths and no AI tool names in
   committed files. `.ps1` files stay pure ASCII with LF endings, and the `KIT:BEGIN..KIT:END` block must stay identical in all three screens

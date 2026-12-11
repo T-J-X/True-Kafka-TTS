@@ -323,22 +323,28 @@ def test_voice_settings_http_endpoints_and_health(tmp_path):
         srv.server_close()
 
 
-def test_supervisor_unload_forwards_to_live_worker(tmp_path):
+def test_supervisor_unload_ends_the_live_worker(tmp_path):
+    """Free VRAM now ends the worker process, not just its model: the CUDA context and PyTorch's RAM
+    go too. It stays down (parked) until a line comes (test_supervisor.py runs that end to end)."""
     lex = Path(__file__).resolve().parents[1] / "lexicon.txt"
-    backend = StubBackend()
-    backend.ensure_loaded(background=False)
-    worker_svc = Service(backend, LexiconFile(lex))
-    worker_srv = make_server(worker_svc, "127.0.0.1", 0)
-    threading.Thread(target=worker_srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
 
     class AliveProc:
         pid = 9999
-        def poll(self):
-            return None
+        killed = False
 
+        def poll(self):
+            return 1 if self.killed else None
+
+        def kill(self):
+            self.killed = True
+
+        def wait(self, timeout=None):
+            return 1
+
+    proc = AliveProc()
     worker = Worker(["unused"])
-    worker.proc = AliveProc()
-    worker.port = worker_srv.server_address[1]
+    worker.proc = proc
+    worker.port = 1
     worker.snapshot = {"state": "ready"}
     sup = Supervisor(worker, PiperFallback(None), LexiconFile(lex), state_dir=tmp_path)
     srv = make_supervisor_server(sup, "127.0.0.1", 0)
@@ -348,14 +354,12 @@ def test_supervisor_unload_forwards_to_live_worker(tmp_path):
         conn.request("POST", "/unload", body=b"{}", headers={"Content-Type": "application/json"})
         res = json.loads(conn.getresponse().read().decode())
         conn.close()
-        assert res == {"ok": True, "state": "unloaded", "backend_state": "idle"}
-        assert backend.state == "idle"
-        assert worker.snapshot["state"] == "idle"
+        assert res == {"ok": True, "state": "unloaded", "ended_pid": 9999}
+        assert proc.killed and worker.proc is None and worker.parked
+        assert sup.health()["state"] == "idle" and sup.health()["voice"] == "none"
     finally:
         srv.shutdown()
         srv.server_close()
-        worker_srv.shutdown()
-        worker_srv.server_close()
 
 
 def test_qwen_warm_ram_offload_and_reload_without_disk_reinit(monkeypatch):
