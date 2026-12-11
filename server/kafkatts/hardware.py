@@ -145,7 +145,24 @@ def detect_gpu() -> dict[str, Any]:
     }
 
 
+def _cpu_name_from_proc_cpuinfo(path: str = "/proc/cpuinfo") -> str:
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                key, sep, value = line.partition(":")
+                if sep and key.strip().lower() in ("model name", "hardware", "processor") and value.strip():
+                    if key.strip().lower() == "processor" and value.strip().isdigit():
+                        continue  # "processor : 0" is an index, not a name
+                    return value.strip()
+    except OSError:
+        pass
+    return ""
+
+
 def detect_cpu() -> dict[str, Any]:
+    # Never call platform.processor(): on Linux and macOS it spawns `uname -p` (a child process on
+    # every /hardware request, and it returns only the architecture anyway). The registry on Windows
+    # and /proc/cpuinfo elsewhere give the marketing name without starting a process.
     name = ""
     if sys.platform == "win32":
         try:
@@ -157,10 +174,12 @@ def detect_cpu() -> dict[str, Any]:
             ) as key:
                 val, _ = winreg.QueryValueEx(key, "ProcessorNameString")
                 name = " ".join(str(val).split())
-        except OSError:
+        except (ImportError, OSError):
             name = ""
+    else:
+        name = " ".join(_cpu_name_from_proc_cpuinfo().split())
     if not name:
-        name = " ".join((platform.processor() or platform.machine() or "Unknown CPU").split())
+        name = " ".join((platform.machine() or "Unknown CPU").split())
 
     logical = os.cpu_count() or 1
     physical = None

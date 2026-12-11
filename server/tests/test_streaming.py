@@ -293,17 +293,35 @@ def test_backend_refuses_mismatched_models(tts, base_tts):
 def test_seed_makes_a_line_come_out_the_same(base_tts):
     prompt = clone_prompt()
     backend = ready_backend(base_tts, ref_audio="ref.wav", ref_text=REF_TEXT, prompt=prompt)
-    backend.gen_overrides = {"do_sample": True, "subtalker_dosample": True, "temperature": 1.5}
-    takes = []
-    for _ in range(2):
+    # The sampling, stated in full rather than left to the default preset ("consistent", which narrows
+    # top-k/top-p): what is under test is the seed, so the sampling is wide open and the same every take.
+    backend.consistency = "expressive"
+    backend.gen_overrides = {"do_sample": True, "subtalker_dosample": True, "temperature": 1.5,
+                             "top_k": 50, "top_p": 1.0, "subtalker_top_k": 50, "subtalker_top_p": 1.0}
+    # The codes the talker samples, frame by frame: the seed decides these. The audio alone is a weak
+    # witness here, because the tiny random decoder moves the waveform only about 1e-3 per changed code.
+    import torch
+    from kafkatts.streaming import _talker_frames
+    codes = []
+    handle = base_tts.model.talker.register_forward_hook(
+        lambda _m, _a, out: codes[-1].append(_talker_frames(out)[0].clone()) if _talker_frames(out) is not None else None)
+
+    def take():
+        codes.append([])
         chunks = []
         backend.say("A line for the raid.", chunks.append)
-        takes.append(np.concatenate(chunks))
-    # Same codes; the audio only differs by rounding where the chunks fall (they follow timing).
-    assert len(takes[0]) == len(takes[1])
-    np.testing.assert_allclose(takes[0], takes[1], atol=1e-5)
-    backend.seed = -1
-    chunks = []
-    backend.say("A line for the raid.", chunks.append)
-    other = np.concatenate(chunks)
-    assert len(other) != len(takes[0]) or np.abs(other - takes[0]).max() > 1e-3
+        return np.concatenate(chunks), torch.stack(codes[-1])
+
+    try:
+        takes = [take(), take()]
+        backend.seed = -1
+        other, other_codes = take()
+    finally:
+        handle.remove()
+    # Same seed: the same codes; the audio only differs by rounding where the chunks fall (they follow timing).
+    assert torch.equal(takes[0][1], takes[1][1])
+    assert len(takes[0][0]) == len(takes[1][0])
+    np.testing.assert_allclose(takes[0][0], takes[1][0], atol=1e-5)
+    # No seed: other codes, and audio that differs far beyond that rounding.
+    assert other_codes.shape != takes[0][1].shape or not torch.equal(other_codes, takes[0][1])
+    assert len(other) != len(takes[0][0]) or np.abs(other - takes[0][0]).max() > 1e-4
