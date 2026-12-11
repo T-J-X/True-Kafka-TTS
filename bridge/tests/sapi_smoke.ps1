@@ -255,7 +255,8 @@ try {
         Start-ScheduledTask -TaskName $smokeTask
         Start-Sleep -Seconds 2
         Register-ServerTask -Task $smokeTask -Pythonw $pythonw -ServerArgs $serverArgs -WorkingDirectory "$Root\server" -User $interactive
-        $reps = @((Get-ScheduledTask -TaskName $smokeTask).Triggers | ForEach-Object { "$($_.CimClass.CimClassName) $($_.Repetition.Interval) '$($_.Repetition.Duration)'" })
+        # Where-Object: on 5.1, $null piped to ForEach-Object still runs it once
+        $reps = @((Get-ScheduledTask -TaskName $smokeTask).Triggers | Where-Object { $null -ne $_ } | ForEach-Object { "$($_.CimClass.CimClassName) $($_.Repetition.Interval) '$($_.Repetition.Duration)'" })
         # No triggers: the app starts the server, and a line from WoW does through start-server.cmd. A
         # logon or 5-minute trigger would bring the server back after Quit.
         Check 'the task has no triggers: it runs only when asked' ($reps.Count -eq 0) ($reps -join '; ')
