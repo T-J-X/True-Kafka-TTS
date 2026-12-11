@@ -936,6 +936,8 @@ function Load-Bitmap([string]$path) {
 # slow and close round her. While she speaks they follow her voice (Set-HeroVoice): brighter, quicker, opening out.
 # Rings (art pixels): centre x, centre y, radius x, radius y, tilt in degrees, seconds per turn, direction
 # (1 or -1), share of the ring the light covers, line width. Focus: the point the camera drifts towards.
+# A screen can have alternates, '<id>_alt1', '<id>_alt2', ...: each window picks one of them (or the main one) the
+# first time it shows that screen and keeps it, so the scene changes from one launch to the next (Get-HeroPick).
 $script:HeroSpec = @{
     'download'      = @{ Art = 'kafka_hero_desk.jpg';   Focus = '0.74,0.16'; Rings = '1490 600 280 49 -8 13 1 0.32 4.4; 1500 430 230 40 8 17 -1 0.26 3.6' }
     'install'       = @{ Art = 'kafka_hero_walk.jpg';   Focus = '0.68,0.18'; Rings = '1354 540 255 45 -3 14 1 0.32 4.4; 1355 411 225 39 3 18 -1 0.26 3.6' }
@@ -953,6 +955,7 @@ $script:heroSlots = @()
 $script:heroTop = $null
 $script:heroOld = $null
 $script:heroShown = ''
+$script:heroPick = @{}
 $script:heroMotion = $false
 $script:heroBitmaps = @{}
 $script:heroBitmapOrder = New-Object Collections.ArrayList
@@ -1396,6 +1399,24 @@ function Update-HeroLens {
     } catch { }
 }
 
+function Get-HeroPick([string]$Id) {
+    # The scene this window shows for a screen: the main one or one of its alternates whose art is on disk (the
+    # downloader runs before the kit is installed and only has the main art). The screenshot runs always take the
+    # main one, so the pictures CI checks stay the same.
+    if ($script:heroPick.ContainsKey($Id)) { return $script:heroPick[$Id] }
+    $pick = $Id
+    if (-not $env:KAFKA_UI_SHOT) {
+        $alts = @($script:HeroSpec.Keys | Where-Object { $_ -match ('^' + [regex]::Escape($Id) + '_alt\d+$') } | Sort-Object |
+            Where-Object { Test-Path -LiteralPath (Join-Path $Assets $script:HeroSpec[$_].Art) })
+        if ($alts.Count -gt 0) {
+            $all = @($Id) + $alts
+            $pick = $all[(Get-Random -Maximum $all.Count)]
+        }
+    }
+    $script:heroPick[$Id] = $pick
+    return $pick
+}
+
 function Show-Hero([string]$Id) {
     try {
         if (-not $script:HeroSpec.ContainsKey($Id) -or $Id -eq $script:heroShown) { return }
@@ -1412,7 +1433,8 @@ function Show-Hero([string]$Id) {
         if ($script:heroOld -and -not [object]::ReferenceEquals($script:heroOld, $old)) { Clear-HeroSlot $script:heroOld }
         $script:heroOld = $null
         if ($old) { $old.View.BeginAnimation([Windows.UIElement]::OpacityProperty, $null); $old.View.Opacity = 1 }
-        $layered = Set-HeroSlot $new $Id $script:heroMotion
+        $pick = Get-HeroPick $Id
+        $layered = Set-HeroSlot $new $pick $script:heroMotion
         # The new picture starts at the same mouse tilt as the one it replaces
         if ($script:heroMotion) { Set-HeroShift $new $script:heroTilt[0] $script:heroTilt[1] $false }
         $script:heroShown = $Id
@@ -1437,7 +1459,7 @@ function Show-Hero([string]$Id) {
             $new.View.Opacity = 1
             Clear-HeroSlot $old
         }
-        Write-HeroNote 'info' ("hero $Id " + $(if ($layered) { '3d' } else { 'flat' }))
+        Write-HeroNote 'info' ("hero $Id " + $(if ($layered) { '3d' } else { 'flat' }) + $(if ($pick -ne $Id) { " ($pick)" } else { '' }))
     } catch {
         Write-HeroNote 'warn' "hero: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
     }

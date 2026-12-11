@@ -204,6 +204,21 @@ def test_each_screen_shows_a_hero_the_block_knows(name):
     assert "HeroStage" in names_outside_templates(tree_of(name)), f"{name}: no HeroStage in the XAML"
 
 
+def test_alternate_scenes_belong_to_a_screen_and_stay_out_of_the_screenshots():
+    """'<id>_alt1', ... are other scenes for screen <id>: a window picks one per launch, only among the ones whose
+    art is on disk, and the screenshot runs always show the main scene."""
+    specs = hero_specs()
+    for key in specs:
+        alt = re.match(r"(\w+?)_alt\d+$", key)
+        if alt:
+            assert alt.group(1) in specs, f"{key}: no main scene '{alt.group(1)}'"
+    block = hero_of(SCREENS[0])
+    pick = re.search(r"^function Get-HeroPick.*?^}$", block, re.S | re.M)
+    assert pick, "Get-HeroPick not found"
+    assert "KAFKA_UI_SHOT" in pick.group(0) and "Test-Path" in pick.group(0) and "heroPick[$Id] = $pick" in pick.group(0)
+    assert "$pick = Get-HeroPick $Id" in block and "Set-HeroSlot $new $pick" in block
+
+
 def test_every_3d_expectation_has_its_cut_out():
     """ui_checks.ps1 expects 'hero X 3d' on the Windows screens job: X shows layered only with its _clean.jpg and
     _mask.png beside the art (Set-HeroSlot shows it 'flat' otherwise), so expect it only once both are in."""
