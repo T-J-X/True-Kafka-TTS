@@ -185,8 +185,12 @@ def test_a_worker_that_unloaded_after_its_idle_time_is_ended_too(run):
     port, sup = run()
     wait_for(lambda: health(port)["state"] == "ready", 30, "Qwen (stub) ready")
     proc = sup.worker.proc
-    # What the worker does by itself once the idle time has passed (httpd.Service._watch)
-    assert post_json(sup.worker.port, "/unload", {})["state"] == "unloaded"
+    # What the worker does by itself once the idle time has passed (httpd.Service._watch). The supervisor
+    # can end it as soon as it reports idle, before this reply is out: a cut reply is that very thing.
+    try:
+        assert post_json(sup.worker.port, "/unload", {})["state"] == "unloaded"
+    except (http.client.IncompleteRead, ConnectionError):  # RemoteDisconnected is a ConnectionError
+        pass
     wait_for(lambda: proc.poll() is not None and sup.worker.parked, 15, "the idle worker to be ended")
     assert health(port)["state"] == "idle"
 
