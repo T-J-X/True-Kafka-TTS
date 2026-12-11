@@ -2,14 +2,14 @@ name: app
 
 # True Kafka TTS.exe (app/): the core crate's tests and lints, the Tauri shell cross-checked and built for
 # Windows from Linux (MinGW), screenshots of the UI, and on Windows the MSVC release build with its tests,
-# lints and a smoke start of the exe.
+# lints, a smoke start of the exe, and its lifecycle against a stub server.
 
 on:
   push:
     branches: [main]
-    paths: ["app/**", "install/assets/**", "install/tests/test_version_rule.py", "tools/shot_app.js", ".github/workflows/app.yml"]
+    paths: ["app/**", "install/assets/**", "install/tests/test_version_rule.py", "server/kafkatts/supervisor.py", "tools/shot_app.js", ".github/workflows/app.yml"]
   pull_request:
-    paths: ["app/**", "install/assets/**", "install/tests/test_version_rule.py", "tools/shot_app.js", ".github/workflows/app.yml"]
+    paths: ["app/**", "install/assets/**", "install/tests/test_version_rule.py", "server/kafkatts/supervisor.py", "tools/shot_app.js", ".github/workflows/app.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -142,6 +142,12 @@ jobs:
           if (-not $p.WaitForExit(60000)) { Stop-Process -Id $p.Id -Force; throw 'the speak mode did not finish' }
           if ($p.ExitCode -notin 10, 11) { throw "speaking with a missing voice exited with $($p.ExitCode)" }
           "speak mode exit codes: 12, $($p.ExitCode)"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Lifecycle against a stub server (one app, show and exit events, Quit, the job)
+        shell: pwsh
+        run: ./app/shell/tests/lifecycle/lifecycle.ps1 -Exe (Resolve-Path 'app\target\release\true_kafka_tts.exe').Path
       - name: Name the exe
         shell: powershell
         run: |
