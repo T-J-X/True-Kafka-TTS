@@ -32,8 +32,30 @@ class DownloadCancelled(RuntimeError):
     """Raised when an active download is cancelled via POST /hf/cancel."""
 
 
+# What /hf/download and /hf/status say (as "reason" and "error_kind") when a model needs a Hugging Face login.
+NEEDS_HF_LOGIN = "needs_hf_login"
+
+
+def hf_login_message(repo: str) -> str:
+    """The words the Models tab shows for a gated or private repository: Kafka downloads without a
+    Hugging Face account, so such a model cannot be fetched here at all."""
+    return (f"{repo} needs a Hugging Face login (it is gated or private). Kafka downloads models without "
+            "an account, so it cannot fetch this one: pick a model that is not gated.")
+
+
 class GatedModelError(RuntimeError):
-    """Raised when Hugging Face returns 401/403 for a gated or private repository."""
+    """A gated or private repository: Hugging Face says so in the model's details ("gated"), or
+    answers 401/403. The message is hf_login_message()."""
+
+    def __init__(self, repo: str, detail: str = "") -> None:
+        super().__init__(hf_login_message(repo))
+        self.repo = repo
+        self.detail = detail
+
+    def payload(self) -> dict[str, Any]:
+        """The JSON body of the refusal: the UI shows `error`, and can tell it apart by `reason`."""
+        return {"ok": False, "gated": True, "needs_login": True, "reason": NEEDS_HF_LOGIN,
+                "repo": self.repo, "url": f"https://huggingface.co/{self.repo}", "error": str(self)}
 
 
 @dataclass(frozen=True)
@@ -503,6 +525,7 @@ class ModelManager:
         self._download_pct: int = 0
         self._download_status: str = ""
         self._download_error: str = ""
+        self._download_error_kind: str = ""   # NEEDS_HF_LOGIN, or "" for any other error
         self.active_id: str = self._load_active_id()
 
     def build_hf_spec(self, repo: str) -> ModelSpec:
@@ -705,12 +728,15 @@ class ModelManager:
             pct = self._download_pct
             status = self._download_status
             error = self._download_error
+            error_kind = self._download_error_kind
         return {
             "downloading": downloading,
             "repo": repo,
             "pct": pct,
             "status": status,
             "error": error,
+            "error_kind": error_kind,
+            "needs_login": error_kind == NEEDS_HF_LOGIN,
             "installed_hf": self.list_installed_hf(),
         }
 
@@ -780,10 +806,13 @@ class ModelManager:
                 meta = json.loads(resp.read().decode("utf-8", "replace"))
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
-                raise GatedModelError(
-                    f"Authentication required on Hugging Face for {spec.repo} (HTTP {exc.code})"
-                ) from exc
+                raise GatedModelError(spec.repo, f"HTTP {exc.code} for the model's details") from exc
             raise
+        # A gated repository's details come without a login ("gated": "auto" or "manual"), but every file
+        # then answers 401: say so now, before the download starts, not as a failure half way.
+        gated = meta.get("gated") if isinstance(meta, dict) else None
+        if gated not in (None, False, "", "false", "False"):
+            raise GatedModelError(spec.repo, f"gated: {gated}")
         siblings = {
             str(s["rfilename"]): int(s.get("size") or 0)
             for s in (meta.get("siblings") or [])
@@ -825,6 +854,7 @@ class ModelManager:
             self._download_pct = 1
             self._download_status = f"Connecting to Hugging Face ({spec.repo})..."
             self._download_error = ""
+            self._download_error_kind = ""
 
         self._spawn_download_thread(spec, on_ready=on_ready)
         return True, f"downloading {spec.name} from Hugging Face"
@@ -849,6 +879,7 @@ class ModelManager:
             self._download_pct = 1
             self._download_status = f"Checking {spec.repo} on Hugging Face..."
             self._download_error = ""
+            self._download_error_kind = ""
 
         try:
             wanted, siblings = self._fetch_repo_plan(spec)
@@ -862,13 +893,15 @@ class ModelManager:
                 remaining_bytes += want_sz
             self._check_disk_space(dst, remaining_bytes)
         except GatedModelError as exc:
+            log.info("not downloading %s: %s (%s)", spec.repo, exc, exc.detail)
             with self.lock:
                 self._downloading_id = None
                 self._downloading_repo = None
                 self._download_pct = 0
                 self._download_status = ""
                 self._download_error = str(exc)
-            return 403, {"ok": False, "gated": True, "error": str(exc)}
+                self._download_error_kind = NEEDS_HF_LOGIN
+            return 403, exc.payload()
         except ValueError as exc:
             with self.lock:
                 self._downloading_id = None
@@ -910,9 +943,10 @@ class ModelManager:
                     self._download_status = ""
                     self._download_pct = 0
             except GatedModelError as exc:
-                log.warning("download of %s rejected (gated/auth): %s", spec.repo, exc)
+                log.warning("download of %s rejected (gated/auth, %s): %s", spec.repo, exc.detail, exc)
                 with self.lock:
-                    self._download_error = f"gated: {exc}"
+                    self._download_error = str(exc)
+                    self._download_error_kind = NEEDS_HF_LOGIN
                     self._download_status = ""
                     self._download_pct = 0
             except Exception as exc:  # noqa: BLE001
@@ -1013,9 +1047,7 @@ class ModelManager:
                 except urllib.error.HTTPError as exc:
                     tmp.unlink(missing_ok=True)
                     if exc.code in (401, 403):
-                        raise GatedModelError(
-                            f"Authentication required on Hugging Face for {spec.repo} (HTTP {exc.code})"
-                        ) from exc
+                        raise GatedModelError(spec.repo, f"HTTP {exc.code} for {rel}") from exc
                     raise
                 except BaseException:
                     tmp.unlink(missing_ok=True)
