@@ -176,7 +176,7 @@ try {
                 $ready = (@($ra | Where-Object { $_.name -eq 'kit.json' -or $_.name -eq 'SHA256SUMS.txt' }).Count -gt 0)
                 (-not $_.draft) -and $ready -and ($_.tag_name -like 'kit-*') -and (($Channel -eq 'alpha') -or (-not $_.prerelease))
             } | Sort-Object @{ Expression = { Get-KitVersion "$($_.tag_name)" }; Descending = $true },
-                            @{ Expression = { [datetime]$_.published_at }; Descending = $true })[0]
+                            @{ Expression = { try { [datetime]$_.published_at } catch { [datetime]::MinValue } }; Descending = $true })[0]
         }
     } catch {
         $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }
@@ -217,10 +217,40 @@ try {
 
     # ---- 2. Already there? -----------------------------------------------------------------------
     New-Item -ItemType Directory -Force -Path $Root | Out-Null
-    $installedFile = Join-Path $Root 'installed.txt'
-    $installedTag = if (Test-Path -LiteralPath $installedFile) { (Get-Content -LiteralPath $installedFile -TotalCount 1).Trim() } else { '' }
     $hasVoice = Test-Path $SettingsKey
-    if ($installedTag -eq $tag -and $hasVoice) {
+    $existingInstallDir = $null
+    if ($hasVoice) {
+        try { $existingInstallDir = (Get-ItemProperty -LiteralPath $SettingsKey -Name 'InstallDir' -ErrorAction SilentlyContinue).InstallDir } catch { }
+    }
+    $installedFile = Join-Path $Root 'installed.txt'
+    $installedTag = ''
+    if ($existingInstallDir) {
+        $existingVersionFile = Join-Path $existingInstallDir 'kit-version.txt'
+        if (Test-Path -LiteralPath $existingVersionFile) {
+            $v = Get-Content -LiteralPath $existingVersionFile -TotalCount 1 -ErrorAction SilentlyContinue
+            if ($v -and "$v".Trim()) { $installedTag = "$v".Trim() }
+        }
+    }
+    if (-not $installedTag -and (Test-Path -LiteralPath $installedFile)) {
+        $t = Get-Content -LiteralPath $installedFile -TotalCount 1 -ErrorAction SilentlyContinue
+        if ($t -and "$t".Trim()) { $installedTag = "$t".Trim() }
+    }
+    $zeroVer = New-Object Version 0, 0, 0
+    $instVer = Get-KitVersion $installedTag
+    $tagVer = Get-KitVersion $tag
+    $instNonZero = ($instVer -gt $zeroVer)
+    $tagNonZero = ($tagVer -gt $zeroVer)
+    $isAlreadyInstalled = $false
+    if ($hasVoice -and $installedTag) {
+        if ($env:KAFKA_KIT_VERSION) {
+            $isAlreadyInstalled = ($instNonZero -and $tagNonZero -and ($instVer -eq $tagVer)) -or ($installedTag -eq $tag)
+        } elseif ($instNonZero -and $tagNonZero) {
+            $isAlreadyInstalled = ($instVer -ge $tagVer)
+        } elseif ((-not $instNonZero) -and (-not $tagNonZero)) {
+            $isAlreadyInstalled = ($installedTag -eq $tag)
+        }
+    }
+    if ($isAlreadyInstalled) {
         Say "  The Kafka voice $kitLabel is already installed: nothing to download." 'Green'
         $answer = if ($Unattended) { 'n' } else { Read-Host '  Install it again anyway (it repairs a broken install)? (y/n)' }
         if ($answer -notmatch '^[yY]') {
@@ -242,10 +272,6 @@ try {
     # Fast update mode: when a healthy existing install already has the Qwen 1.7B model, Piper ONNX,
     # and verified Python/PyTorch venv, download only the tiny ~10 MB code/UI/bridge update archive
     # instead of re-downloading the 7.3 GB offline kit. Set $env:KAFKA_FULL_KIT = '1' to force full kit.
-    $existingInstallDir = $null
-    if ($hasVoice) {
-        try { $existingInstallDir = (Get-ItemProperty -LiteralPath $SettingsKey -Name 'InstallDir' -ErrorAction SilentlyContinue).InstallDir } catch { }
-    }
     $canFastUpdate = $false
     if ($existingInstallDir -and ($env:KAFKA_FULL_KIT -ne '1') -and (Test-Path -LiteralPath $existingInstallDir)) {
         $hasVenvOk  = (Test-Path -LiteralPath (Join-Path $existingInstallDir 'venv\.kafka-ok')) -and (Test-Path -LiteralPath (Join-Path $existingInstallDir 'venv\Scripts\python.exe'))

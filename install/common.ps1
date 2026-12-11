@@ -796,32 +796,72 @@ function Get-WineKey([string]$User) {
     return "Registry::HKEY_USERS\$sid\Software\Wine"
 }
 
-# ---- The tray icon ------------------------------------------------------------------------------
-# kafka_tray.py, run by the venv's pythonw (no console window), at logon for the playing user.
+# ---- The tray icon & unified True Kafka TTS desktop process -------------------------------------
 
 function Get-TrayProcesses {
-    return @(Get-CimInstance Win32_Process -Filter "Name LIKE 'python%'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.CommandLine -like '*kafka_tray.py*' })
+    $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+    $matched = @($procs | Where-Object {
+        $cmd = "$($_.CommandLine)"
+        if (-not $cmd) { return $false }
+        if ($cmd -like '*ui_checks.ps1*' -or $cmd -like '*installer_checks.ps1*' -or $cmd -like '*sapi_smoke.ps1*') { return $false }
+        (($_.Name -like 'powershell*' -or $_.Name -like 'pwsh*') -and $cmd -like '*helper-ui.ps1*') -or
+        ($_.Name -like 'python*' -and $cmd -like '*kafka_tray.py*')
+    })
+    if ($matched.Count -eq 0) { return @() }
+    $pids = @($matched | ForEach-Object { [uint32]$_.ProcessId })
+    $children = @($procs | Where-Object {
+        ($_.Name -like 'python*') -and
+        ($pids -contains [uint32]$_.ParentProcessId) -and
+        ($pids -notcontains [uint32]$_.ProcessId) -and
+        ("$($_.CommandLine)" -notlike '*ui_checks.ps1*') -and
+        ("$($_.CommandLine)" -notlike '*installer_checks.ps1*') -and
+        ("$($_.CommandLine)" -notlike '*sapi_smoke.ps1*')
+    })
+    return @($matched + $children)
 }
 
 function Stop-KafkaTray {
+    param([switch]$Quiet)
     if (Get-ScheduledTask -TaskName $TrayTaskName -ErrorAction SilentlyContinue) {
         Stop-ScheduledTask -TaskName $TrayTaskName -ErrorAction SilentlyContinue
     }
-    foreach ($p in (Get-TrayProcesses)) {
+    foreach ($p in @(Get-TrayProcesses)) {
         try { Invoke-CimMethod -InputObject $p -MethodName Terminate -ErrorAction Stop | Out-Null } catch { }
     }
-    for ($i = 0; $i -lt 20 -and @(Get-TrayProcesses).Count -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
+    for ($i = 0; $i -lt 20; $i++) {
+        $rem = @(Get-TrayProcesses)
+        if ($rem.Count -eq 0) { break }
+        if ($i -eq 1 -or $i -eq 5) {
+            foreach ($p in $rem) {
+                Invoke-Quiet { & taskkill.exe /F /T /PID $p.ProcessId } | Out-Null
+            }
+        }
+        Start-Sleep -Milliseconds 500
+    }
 }
 
-function Register-TrayTask([string]$Task, [string]$Pythonw, [string]$Script, [string]$User) {
-    $action = New-ScheduledTaskAction -Execute $Pythonw -Argument "`"$Script`"" -WorkingDirectory (Split-Path $Script)
+function Register-TrayTask([string]$Task, [string]$Pythonw, [string]$Script, [string]$User, [string]$Arguments = '') {
+    $argStr = if ($Arguments) { "`"$Script`" $Arguments" } else { "`"$Script`"" }
+    $action = New-ScheduledTaskAction -Execute $Pythonw -Argument $argStr -WorkingDirectory (Split-Path $Script)
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $User
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) `
         -MultipleInstances IgnoreNew -Priority 7
     $principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName $Task -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
         -Description 'Kafka TTS: the tray icon that shows whether the Kafka voice works.' -Force | Out-Null
+}
+
+function Register-StudioTrayTask([string]$Task = 'KafkaTTS Tray', [string]$Script, [string]$User) {
+    $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $action = New-ScheduledTaskAction -Execute $psExe `
+        -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Script`" -StartMinimized" `
+        -WorkingDirectory (Split-Path $Script)
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $User
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) `
+        -MultipleInstances IgnoreNew -Priority 7
+    $principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
+    Register-ScheduledTask -TaskName $Task -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
+        -Description 'True Kafka TTS: desktop Voice Studio and system tray icon.' -Force | Out-Null
 }
 
 # ---- Versions and updates -----------------------------------------------------------------------
@@ -837,6 +877,11 @@ function Get-KitVersion([string]$Tag) {
         return New-Object Version ([int]$Matches[1]), ([int]$Matches[2]), $patch
     }
     return New-Object Version 0, 0, 0
+}
+
+function Parse-KitVersion([string]$Tag) {
+    $v = Get-KitVersion $Tag
+    return ,([int[]]@($v.Major, $v.Minor, $v.Build))
 }
 
 function Format-KitVersion([string]$Tag) {
@@ -875,8 +920,12 @@ function Select-KitUpdate([string]$Json, [string]$InstalledTag, [string]$Channel
     # Windows PowerShell 5.1's ConvertFrom-Json hands back a JSON array as one object: ForEach-Object unrolls it.
     # Fields are read through PSObject.Properties: install.ps1 runs in strict mode, where a missing one throws.
     $list = @(ConvertFrom-Json -InputObject $Json | ForEach-Object { $_ })
+    $zero = New-Object Version 0, 0, 0
+    $installedVer = Get-KitVersion $InstalledTag
+    $installedNonZero = ($installedVer -gt $zero)
     $best = $null
-    $bestVersion = Get-KitVersion $InstalledTag
+    $bestVersion = $zero
+    $bestPub = [datetime]::MinValue
     foreach ($r in $list) {
         if ($null -eq $r -or -not $r.PSObject) { continue }
         $f = $r.PSObject.Properties
@@ -888,9 +937,21 @@ function Select-KitUpdate([string]$Json, [string]$InstalledTag, [string]$Channel
         $ready = @($assets | Where-Object { $_ -and $_.PSObject.Properties['name'] -and $_.PSObject.Properties['name'].Value -eq 'kit.json' })
         if ($ready.Count -eq 0) { continue }
         $v = Get-KitVersion $tag
-        if ($v -gt $bestVersion) { $bestVersion = $v; $best = $r }
+        $pubRaw = if ($f['published_at']) { "$($f['published_at'].Value)" } else { '' }
+        $pub = try { if ($pubRaw) { [datetime]$pubRaw } else { [datetime]::MinValue } } catch { [datetime]::MinValue }
+        if ($null -eq $best -or ($v -gt $bestVersion) -or ($v -eq $bestVersion -and $pub -gt $bestPub)) {
+            $bestVersion = $v; $bestPub = $pub; $best = $r
+        }
     }
-    return $best
+    if ($null -eq $best) { return $null }
+    if ($bestVersion -gt $zero) {
+        if (-not $installedNonZero -or $bestVersion -gt $installedVer) { return $best }
+        return $null
+    }
+    if ($installedNonZero) { return $null }
+    $bestTag = "$($best.PSObject.Properties['tag_name'].Value)"
+    if ($bestTag -ne "$InstalledTag".Trim()) { return $best }
+    return $null
 }
 
 # ---- Voice Studio (helper-ui.ps1) -----------------------------------------------------------------
@@ -899,7 +960,11 @@ function Select-KitUpdate([string]$Json, [string]$InstalledTag, [string]$Channel
 
 function Get-VoiceStudioProcesses {
     return @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*helper-ui.ps1*' })
+        Where-Object {
+            $cmd = "$($_.CommandLine)"
+            $_.ProcessId -ne $PID -and $cmd -like '*helper-ui.ps1*' -and
+            $cmd -notlike '*ui_checks.ps1*' -and $cmd -notlike '*installer_checks.ps1*' -and $cmd -notlike '*sapi_smoke.ps1*'
+        })
 }
 
 function Stop-VoiceStudio {
@@ -910,7 +975,7 @@ function Stop-VoiceStudio {
         try { [void](Get-Process -Id $p.ProcessId -ErrorAction Stop).CloseMainWindow() } catch { }
     }
     for ($i = 0; $i -lt 10 -and @(Get-VoiceStudioProcesses).Count -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
-    foreach ($p in (Get-VoiceStudioProcesses)) {
+    foreach ($p in @(Get-VoiceStudioProcesses)) {
         try { Invoke-CimMethod -InputObject $p -MethodName Terminate -ErrorAction Stop | Out-Null } catch { }
     }
     for ($i = 0; $i -lt 10 -and @(Get-VoiceStudioProcesses).Count -gt 0; $i++) { Start-Sleep -Milliseconds 300 }
@@ -920,9 +985,12 @@ function Stop-VoiceStudio {
 function Start-VoiceStudio([string]$InstallDir) {
     # Through Explorer and the Start menu entry when there is one, so that from an elevated installer it
     # still opens as the signed-in user (not as administrator); else straight from the install folder.
-    $lnk = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Kafka voice\True Kafka Voice Studio.lnk'
-    if (Test-Path -LiteralPath $lnk) {
-        try { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$lnk`""; return } catch { }
+    $programs = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Kafka voice'
+    foreach ($name in 'True Kafka TTS.lnk', 'True Kafka Voice Studio.lnk') {
+        $lnk = Join-Path $programs $name
+        if (Test-Path -LiteralPath $lnk) {
+            try { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$lnk`""; return } catch { }
+        }
     }
     $ps1 = Join-Path $InstallDir 'helper-ui.ps1'
     if (Test-Path -LiteralPath $ps1) {
