@@ -1,0 +1,248 @@
+#!/usr/bin/env node
+'use strict';
+/*
+ * Screenshots of the app's window (app/ui) with the preview answers of app/ui/dev/mock.js, for looking at the
+ * UI without Windows, WebView2 or a running server.
+ *
+ *   node tools/shot_app.js [--state ready|loading|piper|offline|all] [--tab voice|wow|health|models|all]
+ *                          [--out DIR] [--scale N]
+ *
+ * Defaults: every state and every tab, 1224x700 (the window), scale 1, DIR .ui-shots/app under the repo root
+ * (git-ignored). Each picture is DIR/<state>-<tab>.png. The Voice tab also gets DIR/<state>-voice-chat.png (a
+ * conversation, typed and clicked through the real composer) and, when ready, DIR/ready-voice-speaking.png
+ * (while she speaks); each scene checks what the tab did (the bubbles, the voice they name, Stop and Esc).
+ *
+ * The page is served the way the exe serves it: from http://tauri.localhost/, with app/ui at the root and the
+ * art listed in app/shell/ui-assets.txt from install/assets under assets/ (as app/shell/build.rs stages it).
+ * Nothing is copied: every request is answered from disk. Prints every console error, page error, failed or
+ * missing file and any request that would leave the page, and exits 1 if there were any.
+ * Needs only the playwright package (and its Chromium).
+ */
+
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+
+const ROOT = path.resolve(__dirname, '..');
+const UI = path.join(ROOT, 'app', 'ui');
+const ASSETS = path.join(ROOT, 'install', 'assets');
+const ASSET_LIST = path.join(ROOT, 'app', 'shell', 'ui-assets.txt');
+const ORIGIN = 'http://tauri.localhost';
+const STATES = ['ready', 'loading', 'piper', 'offline'];
+const TABS = ['voice', 'wow', 'health', 'models'];
+const WIDTH = 1224;
+const HEIGHT = 700;
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.ico': 'image/x-icon',
+  '.svg': 'image/svg+xml',
+  '.ttf': 'font/ttf',
+  '.wav': 'audio/wav',
+};
+
+function usage(code) {
+  const text = 'usage: node tools/shot_app.js [--state ready|loading|piper|offline|all] ' +
+    '[--tab voice|wow|health|models|all] [--out DIR] [--scale N]';
+  (code ? console.error : console.log)(text);
+  process.exit(code);
+}
+
+function parseArgs(argv) {
+  const opts = { states: STATES, tabs: TABS, out: path.join(ROOT, '.ui-shots', 'app'), scale: 1 };
+  for (let i = 0; i < argv.length; i++) {
+    let [arg, value] = argv[i].split(/=(.*)/s);
+    const next = () => (value !== undefined ? value : argv[++i]);
+    if (arg === '--state') {
+      const v = next();
+      if (v !== 'all' && !STATES.includes(v)) usage(2);
+      opts.states = v === 'all' ? STATES : [v];
+    } else if (arg === '--tab') {
+      const v = next();
+      if (v !== 'all' && !TABS.includes(v)) usage(2);
+      opts.tabs = v === 'all' ? TABS : [v];
+    } else if (arg === '--out') {
+      const v = next();
+      if (!v) usage(2);
+      opts.out = path.resolve(v);
+    } else if (arg === '--scale') {
+      opts.scale = Number(next());
+      if (!(opts.scale >= 1 && opts.scale <= 3)) usage(2);
+    } else if (arg === '-h' || arg === '--help') {
+      usage(0);
+    } else {
+      console.error(`unknown argument: ${argv[i]}`);
+      usage(2);
+    }
+  }
+  return opts;
+}
+
+// The patterns of app/shell/ui-assets.txt as regular expressions over paths relative to install/assets.
+function assetPatterns() {
+  return fs.readFileSync(ASSET_LIST, 'utf8').split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .map((glob) => new RegExp(`^${glob.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*')}$`));
+}
+
+// The file a request maps to, or null: app/ui for the page, install/assets for listed art.
+function fileFor(url, patterns) {
+  let rel = decodeURIComponent(new URL(url).pathname).replace(/^\/+/, '');
+  if (rel === '') rel = 'index.html';
+  if (rel.split('/').some((part) => part === '..' || part === '')) return null;
+  if (rel.startsWith('assets/')) {
+    const art = rel.slice('assets/'.length);
+    return patterns.some((re) => re.test(art)) ? path.join(ASSETS, art) : null;
+  }
+  return path.join(UI, rel);
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  fs.mkdirSync(opts.out, { recursive: true });
+  const patterns = assetPatterns();
+  const problems = [];
+  const saved = [];
+  const browser = await chromium.launch();
+
+  async function shoot(state, tab) {
+    const label = `${state}-${tab}`;
+    const context = await browser.newContext({
+      viewport: { width: WIDTH, height: HEIGHT },
+      deviceScaleFactor: opts.scale,
+    });
+    const page = await context.newPage();
+    await page.route('**/*', async (route) => {
+      const url = route.request().url();
+      if (!url.startsWith(`${ORIGIN}/`)) {
+        problems.push(`[${label}] request leaves the page: ${route.request().method()} ${url}`);
+        return route.abort('blockedbyclient');
+      }
+      const file = fileFor(url, patterns);
+      if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+        problems.push(`[${label}] no such file: ${url}`);
+        return route.fulfill({ status: 404, body: 'not found' });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
+        body: fs.readFileSync(file),
+      });
+    });
+    page.on('console', (message) => {
+      if (message.type() === 'error') problems.push(`[${label}] console error: ${message.text()}`);
+    });
+    page.on('pageerror', (error) => problems.push(`[${label}] page error: ${error.message}`));
+    page.on('requestfailed', (request) => {
+      const why = request.failure() ? request.failure().errorText : '';
+      if (why !== 'net::ERR_BLOCKED_BY_CLIENT') problems.push(`[${label}] request failed: ${request.url()} ${why}`);
+    });
+
+    try {
+      await page.goto(`${ORIGIN}/index.html?state=${state}&tab=${tab}`, { waitUntil: 'load' });
+      await page.waitForFunction(() => window.__kafkaMock && window.__kafkaMock.ready, null, { timeout: 15000 });
+      await page.evaluate(() => document.fonts.ready);
+      const report = await page.evaluate(() => window.__kafkaMock.ready);
+      if (report.open_tab !== tab) problems.push(`[${label}] opened tab ${report.open_tab}, not ${tab}`);
+      if (!report.fonts) problems.push(`[${label}] the fonts did not load`);
+      if (!report.hero) problems.push(`[${label}] the hero art did not load`);
+      if (report.panels !== TABS.length) problems.push(`[${label}] ${report.panels} panels, not ${TABS.length}`);
+      await page.waitForTimeout(800);   // the hero's crossfade
+      const file = path.join(opts.out, `${label}.png`);
+      await page.screenshot({ path: file, animations: 'disabled' });
+      saved.push(file);
+      if (tab === 'voice') await voiceScenes(page, state, label);
+    } catch (error) {
+      problems.push(`[${label}] ${error.message.split('\n')[0]}`);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // The Voice tab driven through its own controls: a conversation, then (ready) a line while she speaks.
+  async function voiceScenes(page, state, label) {
+    const check = (ok, what) => { if (!ok) problems.push(`[${label}] ${what}`); };
+    const name = await page.inputValue('#player-name');
+    check(name === 'Arthas', `the name field shows "${name}", not the saved name`);
+    check((await page.textContent('#greeting-text')).startsWith('Hi Arthas,'), 'the greeting does not say the saved name');
+    check(await page.isVisible('#chat-empty'), 'an empty chat shows no hint');
+    check(await page.isDisabled('#btn-clear'), 'Clear is enabled with nothing to clear');
+
+    await page.evaluate(() => { window.__kafkaMock.speech = 'instant'; });
+    const input = page.locator('#speak-input');
+    for (const line of ['For the Horde!', 'Is the raid ready?']) {
+      await input.fill(line);
+      await input.press('Enter');
+      await page.waitForFunction(() => !document.querySelector('.bubble.is-live'));
+    }
+    await page.click('.quick-row [data-quick="1"]');
+    await page.waitForFunction(() => document.querySelectorAll('.bubble').length === 6 && !document.querySelector('.bubble.is-live'));
+    const spoken = await page.evaluate(() => window.__kafkaMock.spoken);
+    check(spoken[2] === 'Did someone say [Thunderfury, Blessed Blade of the Windseeker]?', `the Thunderfury test said ${JSON.stringify(spoken[2])}`);
+    const voiceWord = { ready: 'Qwen 1.7B Neural', loading: 'Piper CPU', piper: 'Piper CPU', offline: 'Backup voice' }[state];
+    const heads = await page.$$eval('.bubble.is-kafka .bubble-head', (els) => els.map((e) => e.textContent));
+    check(heads.every((h) => h.includes(voiceWord) && /spoken in \d/.test(h)), `Kafka's bubbles say ${JSON.stringify(heads)}`);
+    await input.press('ArrowUp');
+    check(await input.inputValue() === 'Did someone say [Thunderfury, Blessed Blade of the Windseeker]?', 'Up does not bring back the last line');
+    await input.press('ArrowDown');
+    check(await input.inputValue() === '', 'Down past the newest line does not clear the box');
+    await page.waitForTimeout(300);   // the bubbles' entrance
+    const chat = path.join(opts.out, `${state}-voice-chat.png`);
+    await page.screenshot({ path: chat, animations: 'disabled' });
+    saved.push(chat);
+
+    if (state !== 'ready') return;
+    await page.evaluate(() => { window.__kafkaMock.speech = 'hold'; });
+    await input.fill('Stay a while and listen.');
+    await page.click('#btn-speak');
+    await page.waitForFunction(() => document.body.classList.contains('is-speaking'));
+    check(!(await page.isDisabled('#btn-stop')), 'Stop is not enabled while she speaks');
+    await page.waitForTimeout(400);
+    const speakingShot = path.join(opts.out, 'ready-voice-speaking.png');
+    await page.screenshot({ path: speakingShot, animations: 'disabled' });
+    saved.push(speakingShot);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.body.classList.contains('is-speaking'));
+    const last = await page.$$eval('.bubble.is-kafka .bubble-head', (els) => els[els.length - 1].textContent);
+    check(last.endsWith('stopped'), `Esc left the reply saying ${JSON.stringify(last)}`);
+    check(await page.isDisabled('#btn-stop'), 'Stop is still enabled after Esc');
+    await page.click('#btn-clear');
+    check(await page.isVisible('#chat-empty'), 'Clear does not bring the empty hint back');
+    // Clear while she speaks: the line can still be stopped, and the tab leaves the speaking state after.
+    await input.fill('One more thing.');
+    await input.press('Enter');
+    await page.waitForFunction(() => document.body.classList.contains('is-speaking'));
+    await page.click('#btn-clear');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.body.classList.contains('is-speaking'));
+    check(await page.isDisabled('#btn-stop'), 'Stop is still enabled after Clear and Esc');
+    check((await page.textContent('#speak-feedback')) === 'Speech stopped', 'the feedback does not say the speech stopped');
+  }
+
+  try {
+    for (const state of opts.states) {
+      for (const tab of opts.tabs) await shoot(state, tab);
+    }
+  } finally {
+    await browser.close();
+  }
+
+  for (const file of saved) console.log(path.relative(process.cwd(), file));
+  if (problems.length) {
+    console.error(`\n${problems.length} problem(s):`);
+    for (const problem of problems) console.error(`  ${problem}`);
+    process.exit(1);
+  }
+  console.log(`\n${saved.length} screenshots, no console or page errors.`);
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
