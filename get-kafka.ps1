@@ -69,6 +69,16 @@ function Get-KitName([string]$Tag) {
     if ($v.Major -eq 0) { return "Alpha $num" }
     return $num
 }
+# What is installed (as common.ps1's Get-InstalledKitTag and the tray read it): the install folder's
+# kit-version.txt first, else this script's own note, which is written only after the installer closes.
+function Get-InstalledKitTag([string]$InstallDir, [string]$NoteFile) {
+    foreach ($f in @($(if ($InstallDir) { Join-Path $InstallDir 'kit-version.txt' }), $NoteFile)) {
+        if (-not $f -or -not (Test-Path -LiteralPath $f)) { continue }
+        $t = Get-Content -LiteralPath $f -TotalCount 1 -ErrorAction SilentlyContinue
+        if ($t -and "$t".Trim()) { return "$t".Trim() }
+    }
+    return ''
+}
 
 $script:UiStateFile = $null
 function Set-DownloadHud([hashtable]$Data) {
@@ -223,18 +233,7 @@ try {
         try { $existingInstallDir = (Get-ItemProperty -LiteralPath $SettingsKey -Name 'InstallDir' -ErrorAction SilentlyContinue).InstallDir } catch { }
     }
     $installedFile = Join-Path $Root 'installed.txt'
-    $installedTag = ''
-    if ($existingInstallDir) {
-        $existingVersionFile = Join-Path $existingInstallDir 'kit-version.txt'
-        if (Test-Path -LiteralPath $existingVersionFile) {
-            $v = Get-Content -LiteralPath $existingVersionFile -TotalCount 1 -ErrorAction SilentlyContinue
-            if ($v -and "$v".Trim()) { $installedTag = "$v".Trim() }
-        }
-    }
-    if (-not $installedTag -and (Test-Path -LiteralPath $installedFile)) {
-        $t = Get-Content -LiteralPath $installedFile -TotalCount 1 -ErrorAction SilentlyContinue
-        if ($t -and "$t".Trim()) { $installedTag = "$t".Trim() }
-    }
+    $installedTag = Get-InstalledKitTag $existingInstallDir $installedFile
     $zeroVer = New-Object Version 0, 0, 0
     $instVer = Get-KitVersion $installedTag
     $tagVer = Get-KitVersion $tag
