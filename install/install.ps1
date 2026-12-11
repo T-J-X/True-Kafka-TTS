@@ -239,7 +239,7 @@ $taskWasOn = Suspend-ServerTask  # re-registered (enabled) below; enabled again 
 # that one to the front: close it now (asked first, so its tray icon goes too), open it again at the end.
 $studioWasOpen = $false
 try { $studioWasOpen = Stop-VoiceStudio } catch { }
-Stop-KafkaTray    # the app's logon task, and the tray icon of kits before Alpha 0.13 (it ran from the venv)
+Stop-KafkaTray    # the app's logon task, and the tray icon of kits before Alpha 0.12.3 (it ran from the venv)
 Stop-KafkaServer  # a running server holds files in the venv and the server folder
 $dll = Find-BridgeDll -Kit $Kit
 $dllSum = Join-Path $Kit 'bridge\dist\kafka_sapi.dll.sha256'
@@ -526,7 +526,7 @@ foreach ($icon in @(@('Test Kafka Voice', 'Hear the Kafka voice, and type lines 
 }
 
 # True Kafka TTS in the Start menu: one app, its window and its tray icon (hidden in the tray at logon, the task
-# registered in step 6; this opens it, or brings an open one to the front). Kits before Alpha 0.13 had a separate
+# registered in step 6; this opens it, or brings an open one to the front). Kits before Alpha 0.12.3 had a separate
 # tray program and a "Voice Studio" entry: their shortcuts go.
 $studioPs1 = Join-Path $InstallDir 'helper-ui.ps1'
 try {
