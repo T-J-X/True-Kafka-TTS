@@ -88,7 +88,8 @@ def installed_kit_version(install_dir: Path = HERE, local_appdata: Optional[Path
     for candidate in (install_dir / "kit-version.txt", base / "KafkaKit" / "installed.txt"):
         try:
             if candidate.is_file():
-                line = candidate.read_text(encoding="utf-8", errors="replace").splitlines()[0].strip()
+                # utf-8-sig: Windows PowerShell 5.1's Set-Content -Encoding UTF8 puts a byte-order mark in front.
+                line = candidate.read_text(encoding="utf-8-sig", errors="replace").splitlines()[0].strip()
                 if line:
                     return line
         except (OSError, IndexError):
@@ -120,29 +121,44 @@ def write_update_channel(channel: str) -> str:
     return norm
 
 
+def _published_at(rel: dict) -> float:
+    try:
+        return dt.datetime.fromisoformat(str(rel.get("published_at") or "").replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return float("-inf")
+
+
 def find_ready_release(releases: list, installed_tag: str, channel: str = "alpha") -> Optional[str]:
-    """Return the newest non-draft kit-* tag that has kit.json uploaded (full build green) and is newer
-    than `installed_tag`, respecting `channel` ('alpha' includes pre-releases; 'stable' skips them)."""
+    """The newest ready kit's tag that is newer than `installed_tag`, or None: the rule of common.ps1's
+    Select-KitUpdate (install/tests/test_version_rule.py holds the two side by side). Ready: not a draft,
+    a kit-* tag, kit.json uploaded (the last file a build publishes); 'stable' skips pre-releases. Between
+    two tags of the same version the later upload wins. Tags with no version (test kits) only count when
+    nothing installed has one, and then any other tag is an update."""
     have = parse_kit_version(installed_tag)
-    ch = str(channel or "alpha").strip().lower()
+    stable = str(channel or "alpha").strip().lower() == "stable"
     best_tag: Optional[str] = None
-    best = have
+    best_ver, best_pub = (0, 0, 0), float("-inf")
     for rel in releases or ():
         if not isinstance(rel, dict) or rel.get("draft"):
             continue
-        if ch == "stable" and rel.get("prerelease"):
-            continue
         tag = str(rel.get("tag_name") or "")
-        if not tag.startswith("kit-"):
+        if not tag.lower().startswith("kit-"):
+            continue
+        if stable and rel.get("prerelease"):
             continue
         assets = rel.get("assets") or ()
         if not any(isinstance(a, dict) and a.get("name") == "kit.json" for a in assets):
             continue
-        ver = parse_kit_version(tag)
-        if ver > best:
-            best = ver
-            best_tag = tag
-    return best_tag
+        ver, pub = parse_kit_version(tag), _published_at(rel)
+        if best_tag is None or ver > best_ver or (ver == best_ver and pub > best_pub):
+            best_tag, best_ver, best_pub = tag, ver, pub
+    if best_tag is None:
+        return None
+    if best_ver > (0, 0, 0):
+        return best_tag if have == (0, 0, 0) or best_ver > have else None
+    if have > (0, 0, 0):
+        return None
+    return best_tag if best_tag.lower() != str(installed_tag or "").strip().lower() else None
 
 
 def check_github_update(installed_tag: str, api_url: str = GITHUB_RELEASES_API,

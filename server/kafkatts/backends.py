@@ -28,7 +28,12 @@ RETRY_AFTER_ERROR_S = 600.0
 
 DEFAULT_CONSISTENCY = "consistent"
 DEFAULT_SEED = 1234
-DEFAULT_IDLE_UNLOAD_MINUTES = 0.0
+DEFAULT_IDLE_UNLOAD_MINUTES = 0.0   # off: what a Supervisor or Service built without a choice uses
+# Free the GPU after this long without a line, when nobody chose otherwise (--idle-unload-minutes, or
+# /voice-settings, saved in voice-settings.json): only for a model that holds GPU memory worth freeing.
+# Qwen3-TTS holds 2 to 4 GB of VRAM and reloads in about 15 s (Piper says the line meanwhile); LuxTTS
+# holds about 0.5 GB and reloads in under 2 s, so it stays loaded.
+GPU_IDLE_UNLOAD_MINUTES = 10.0
 CONSISTENCY_PRESET_ORDER: tuple[str, ...] = ("deterministic", "consistent", "expressive")
 CONSISTENCY_PRESETS: dict[str, dict[str, Any]] = {
     "consistent": {
@@ -94,12 +99,41 @@ def default_state_dir() -> Path:
     return Path(base) / "KafkaTTS"
 
 
+def default_idle_unload_minutes(backend: Optional[str]) -> float:
+    """The idle unload a backend gets when nobody chose one: GPU_IDLE_UNLOAD_MINUTES for Qwen3-TTS
+    ("qwen"), off (0) for LuxTTS and anything else."""
+    return GPU_IDLE_UNLOAD_MINUTES if str(backend or "").strip().lower() == "qwen" else 0.0
+
+
+def saved_idle_unload_minutes(state_dir: Optional[Path] = None) -> Optional[float]:
+    """The idle unload saved in voice-settings.json, or None when none was ever chosen."""
+    return load_voice_settings(state_dir)["idle_unload_minutes"]
+
+
+def resolve_idle_unload_minutes(
+    cli_minutes: Optional[float],
+    state_dir: Optional[Path],
+    backend: Optional[str],
+) -> Optional[float]:
+    """The idle unload a process starts with: --idle-unload-minutes when given, else the saved choice,
+    else the default for `backend` (default_idle_unload_minutes). With no backend (the supervisor, which
+    does not load a model) and nothing chosen: None, automatic, so the worker picks by its own model."""
+    if cli_minutes is not None:
+        return float(cli_minutes)
+    saved = saved_idle_unload_minutes(state_dir)
+    if saved is not None:
+        return float(saved)
+    return default_idle_unload_minutes(backend) if backend else None
+
+
 def load_voice_settings(state_dir: Optional[Path] = None) -> dict[str, Any]:
+    """voice-settings.json, with defaults for what it lacks. "idle_unload_minutes" is None when none was
+    ever chosen: then each model gets its own default (default_idle_unload_minutes)."""
     root = Path(state_dir) if state_dir is not None else default_state_dir()
     path = root / "voice-settings.json"
     consistency = DEFAULT_CONSISTENCY
     seed = DEFAULT_SEED
-    idle_unload_minutes = DEFAULT_IDLE_UNLOAD_MINUTES
+    idle_unload_minutes: Optional[float] = None
     try:
         if path.is_file():
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -132,12 +166,16 @@ def save_voice_settings(
     seed_val = int(seed)
     root = Path(state_dir) if state_dir is not None else default_state_dir()
     if idle_unload_minutes is None:
+        # Not chosen now: keep an earlier choice, and when there is none stay automatic (no key written,
+        # so a later switch between Qwen3-TTS and LuxTTS still gets that model's default).
         idle_val = load_voice_settings(root)["idle_unload_minutes"]
     else:
         idle_val = float(idle_unload_minutes)
         if idle_val < 0.0:
             raise ValueError("idle_unload_minutes must be >= 0")
-    payload = {"consistency": key, "seed": seed_val, "idle_unload_minutes": idle_val}
+    payload: dict[str, Any] = {"consistency": key, "seed": seed_val}
+    if idle_val is not None:
+        payload["idle_unload_minutes"] = idle_val
     try:
         root.mkdir(parents=True, exist_ok=True)
         path = root / "voice-settings.json"
@@ -146,7 +184,7 @@ def save_voice_settings(
         os.replace(tmp, path)
     except OSError:
         pass
-    return payload
+    return {**payload, "idle_unload_minutes": idle_val}
 
 
 def gpu_lost(exc: BaseException) -> bool:

@@ -308,7 +308,7 @@ def test_hf_download_security_locking_progress_and_cancel(monkeypatch, tmp_path)
 
     monkeypatch.setattr(models.urllib.request, "urlopen", gated_urlopen)
     status, payload = mm.start_hf_download("owner/gated-repo")
-    assert status == 403 and payload.get("gated") is True
+    assert status == 403 and payload.get("gated") is True and payload.get("needs_login") is True
 
     # 3. Insufficient disk space -> 400
     monkeypatch.setattr(
@@ -458,3 +458,87 @@ def test_is_hf_complete_rejects_partial_multishard_and_in_flight(tmp_path):
     # 3. Any leftover .part file -> incomplete
     (d_idx / "extra.safetensors.part").write_bytes(b"partial")
     assert is_hf_complete(d_idx) is False
+
+
+def test_hf_download_of_a_gated_repo_says_it_needs_a_login(monkeypatch, tmp_path):
+    """A gated repository's details come without a login, with "gated": "manual" (or "auto"), and then
+    every file answers 401. /hf/download must refuse at once with words the Models tab can show, not
+    accept the download and fail half way with a bare HTTP error."""
+
+    class FakeResp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.close()
+
+    file_requests = []
+
+    def gated_hf(req, timeout=10):
+        if "api/models/" in req.full_url:
+            meta = {"id": "owner/gated-tts", "gated": "manual",
+                    "siblings": [{"rfilename": "config.json", "size": 25}, {"rfilename": "model.safetensors", "size": 12}]}
+            return FakeResp(json.dumps(meta).encode())
+        file_requests.append(req.full_url)
+        raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, None)
+
+    monkeypatch.setattr(models.urllib.request, "urlopen", gated_hf)
+    monkeypatch.setattr(models.shutil, "disk_usage", lambda _p: type("U", (), {"free": 500 * 1024 ** 3})())
+    mm = ModelManager(state_dir=tmp_path / "state")
+    sup = Supervisor(Worker(["unused"]), PiperFallback(None), LexiconFile(Path(__file__).resolve().parents[1] / "lexicon.txt"), models=mm)
+    srv = make_supervisor_server(sup, "127.0.0.1", 0)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("POST", "/hf/download", body=json.dumps({"repo": "owner/gated-tts"}).encode(),
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        body = json.loads(resp.read().decode())
+        conn.close()
+        assert resp.status == 403
+        assert body["ok"] is False and body["gated"] is True and body["needs_login"] is True
+        assert body["reason"] == models.NEEDS_HF_LOGIN and body["repo"] == "owner/gated-tts"
+        assert body["url"] == "https://huggingface.co/owner/gated-tts"
+        assert "needs a Hugging Face login" in body["error"] and "owner/gated-tts" in body["error"]
+        assert file_requests == []  # refused before any file was asked for
+        assert not (mm.models_dir / "owner--gated-tts").exists()
+
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("GET", "/hf/status")
+        st = json.loads(conn.getresponse().read().decode())
+        conn.close()
+        assert st["downloading"] is False and st["needs_login"] is True
+        assert st["error_kind"] == models.NEEDS_HF_LOGIN and "needs a Hugging Face login" in st["error"]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    # A private repository (or one whose details do not say "gated") that answers 401 on a file: the
+    # background download ends with the same words in /hf/status, and leaves no partial files.
+    def private_files(req, timeout=10):
+        if "api/models/" in req.full_url:
+            return FakeResp(json.dumps({"siblings": [{"rfilename": "model.safetensors", "size": 12}]}).encode())
+        raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, None)
+
+    monkeypatch.setattr(models.urllib.request, "urlopen", private_files)
+    status, payload = mm.start_hf_download("owner/private-tts")
+    assert status == 202
+    deadline = time.monotonic() + 5.0
+    while mm.hf_status()["downloading"] and time.monotonic() < deadline:
+        time.sleep(0.05)
+    st = mm.hf_status()
+    assert st["downloading"] is False and st["needs_login"] is True
+    assert "owner/private-tts needs a Hugging Face login" in st["error"]
+    assert list((mm.models_dir / "owner--private-tts").rglob("*.part")) == []
+
+    # The next download starts clean: no stale login error.
+    monkeypatch.setattr(models.urllib.request, "urlopen",
+                        lambda req, timeout=10: FakeResp(json.dumps({"siblings": [{"rfilename": "config.json", "size": 2}]}).encode())
+                        if "api/models/" in req.full_url else FakeResp(b"{}"))
+    assert mm.start_hf_download("owner/open-tts")[0] == 202
+    assert mm.hf_status()["error_kind"] == "" and mm.hf_status()["needs_login"] is False
+    deadline = time.monotonic() + 5.0
+    while mm.hf_status()["downloading"] and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert mm.hf_status()["needs_login"] is False  # whatever else this stand-in repository lacks
