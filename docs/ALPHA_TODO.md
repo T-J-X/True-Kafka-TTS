@@ -2,7 +2,9 @@
 
 ## Start here (for whoever picks this up)
 
-- Branch: `wip/alpha-redesign` (based on `main` at `fe8886b`, kit `0.12.2`). Do not push to `main` until the checklist in section 10 passes.
+- Branch: the Alpha work branch (based on `main` at `fe8886b`, kit `0.12.2`). Do not push to `main` until the checklist in section 10 passes.
+- Status (latest pass): sections 1 to 7 are written and covered by tests on Linux. What is left needs a Windows PC (the live checks in
+  section 10), the new hero art (section 7) or the tester's log zip (section 9).
 - Work order that unblocks the most: section 3 (one app, clean Quit) -> section 2 (tray highlight) -> section 4 and 5 (Models tab UI over the
   endpoints that already exist) -> section 1 check -> section 7 (sheen, art) -> sections 8 and 9 (writing, log analysis).
 - Tests (the torch-dependent ones need the installed venv; Program Files is read-only, so put pytest on `PYTHONPATH`):
@@ -27,17 +29,18 @@ TODO = not started.
 | Area | State | Where |
 | :-- | :-- | :-- |
 | Hardware probe (GPU, VRAM, CPU, RAM) | DONE (tests) | `server/kafkatts/hardware.py`, `server/tests/test_hardware_hf.py` |
-| Hugging Face TTS search + compatibility + download | PARTIAL: server endpoints exist, **no UI** | `supervisor.py` routes `/hardware`, `/hf/search`, `/hf/download`, `/hf/cancel`, `/hf/status`; `models.py` |
-| Qwen consistency presets and seed | PARTIAL: backend + `/voice-settings`, **no UI** | `backends.py`, `streaming.py`, `httpd.py`, `server/tests/test_consistency.py` |
-| Manual unload of VRAM | PARTIAL: `/unload` route exists, **no button** | `supervisor.py`, `httpd.py` |
-| Idle auto-unload | PARTIAL: flag exists, **default is off** (`0`) | `kafka_server.py` `--idle-unload-minutes` |
-| Version display `Alpha 0.x.y` and stale-`installed.txt` bug | PARTIAL: parsing done in `common.ps1`, `get-kafka.ps1`, `kafka_tray.py`; **needs an end-to-end check against `kit-v0.12.2` and legacy `kit-vN`** | `install/common.ps1`, `get-kafka.ps1`, `install/kafka_tray.py` |
-| Unified single app (Voice Studio = the app, tray = its Windows tray icon) | **TODO** | `install/helper-ui.ps1`, `install/kafka_tray.py` unchanged from 0.12.2 |
-| Tray right-click highlight | **TODO** | `kafka_tray.py` (pystray menu, see section 2) |
-| Quit shuts the server down fully | **TODO** | tray `quit()` and helper `Add_Closed` |
-| Duplicate processes in Task Manager | **TODO** (root cause known, section 3) | `install/common.ps1`, launchers |
-| Hero sheen consistency | **TODO** | `helper-ui.ps1`, `installer-ui.ps1`, `download-ui.ps1`, shared `KIT:` block |
-| Concept art (penthouse, balcony) as hero scenes | **TODO** (images were shared in chat, not yet in `install/assets`) | `install/assets/` |
+| Hugging Face TTS search + compatibility + download | DONE (tests), live check pending: Models tab "Find more voices", gated repos say they need a login | `helper-ui.ps1`, `install/tests/test_models_tab.py`, `models.py` |
+| Qwen consistency presets and seed | DONE (tests): "Voice stability" Steady / Balanced / Expressive; the phrase cache is keyed by preset and seed | `helper-ui.ps1`, `backends.py`, `server/tests/test_consistency.py` |
+| Manual unload of VRAM | DONE (tests): **Free VRAM now** ends the worker process (0 VRAM, 0 RAM); the next line or a model pick starts it, Piper says that line | `supervisor.py` (`Worker.park`), `server/tests/test_supervisor.py` |
+| Idle auto-unload | DONE (tests): default 10 min for Qwen on a GPU, off for LuxTTS; an idle worker is ended too | `backends.py`, `supervisor.py`, `server/tests/test_memory.py` |
+| Version display `Alpha 0.x.y` and stale-`installed.txt` bug | DONE (tests): one rule checked across the tray, `common.ps1` and `get-kafka.ps1` | `install/tests/test_version_rule.py`, `install/tests/version_checks.ps1` |
+| Unified single app (the window is the app, the tray is its icon) | DONE (tests), live check pending | `helper-ui.ps1` (`APP:` block), `install/tests/test_app_lifecycle.py`; `kafka_tray.py` steps aside |
+| Tray right-click highlight | DONE (option b, a kit WPF menu), live dark/light check pending | `helper-ui.ps1` `New-TrayMenu` |
+| Quit shuts the server down fully | DONE (tests), live check pending: Quit stops the server, and `app-quit.flag` keeps WoW or a task from starting it until the app opens | `helper-ui.ps1`, `common.ps1`, `server/kafkatts/launch.py` |
+| Duplicate processes in Task Manager | DONE (tests), live check pending: the base interpreter is started with `__PYVENV_LAUNCHER__` | `server/kafkatts/launch.py`, `common.ps1` `Start-KafkaServerDirect` |
+| Web pages could drive the local server | DONE (tests): loopback Host only, browsers may only read `/health`, POST bodies must be JSON | `server/kafkatts/guard.py`, `server/tests/test_guard.py` |
+| Hero sheen consistency | DONE (tests): one `KSheen*` definition in the `KIT:` block, timers stop when hidden | `helper-ui.ps1`, `installer-ui.ps1`, `download-ui.ps1` |
+| Concept art (penthouse, balcony) as hero scenes | **TODO**: waiting for the images to be added to the repo | `install/assets/` |
 | Rust-first transport (named pipe / shared memory) | Spec written (`docs/RUST_PLAN.md` section 3), code **TODO** | `bridge/src/client.rs` uses TCP today |
 | Pinned-RAM fast VRAM swap | Plan written (`docs/RUST_PLAN.md` section 6, measure first), code **TODO** | `models.py`, `backends.py` |
 | A tester's RTX 5060 Ti 16 GB latency logs (about 4 s) | **TODO** (zip was never analysed; likely cause and method in `docs/RUST_PLAN.md` section 4) | the tester's log zip (not in the repo) |
@@ -125,7 +128,8 @@ and show the active preset in the UI.
 - Add the two concept-art scenes (rainy penthouse window, rainy balcony) as extra hero scenes. Keep the left half dark and calm so
   the glass column stays readable; keep the subject on the right stage. Generate extra scenes in the same style with ComfyUI,
   optionally add depth maps for parallax. Keep all art tasteful for a 21+ audience and inside the existing "lace set" look.
-- Check the 21+ gate and text in the installer, guide and README are consistent.
+- Check the 21+ gate and text in the installer, guide and README are consistent. Found: there is no 21+ gate anywhere today;
+  whether to add one is the owner's decision.
 
 ## 8. Rust-first plan and PowerShell question (writing)
 
