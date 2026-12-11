@@ -4150,7 +4150,9 @@ $script:trayShownColour = ''
 $script:trayHintShown = $false
 $script:serverStartedAt = [DateTime]::MinValue
 $script:serverDownSince = $null
-$script:appEvents = @()
+$script:showEvent = $null
+$script:exitEvent = $null
+$appEventTimer = $null
 # The server is the app's to start only in real use (not in previews and screenshot runs)
 $script:appOwnsServer = ($PreviewState -eq 'auto') -and -not $env:KAFKA_UI_SHOT
 
@@ -4384,7 +4386,9 @@ function New-TrayMenuItem([string]$Text, [scriptblock]$OnClick, [bool]$Strong = 
     $btn.Width = 228
     $btn.Height = 30
     $btn.HorizontalAlignment = [Windows.HorizontalAlignment]::Left
-    $btn.Add_Click($OnClick)
+    $btn.Tag = $OnClick
+    # An error in an item would end the app's message loop: it goes to app.log instead
+    $btn.Add_Click({ try { & $this.Tag } catch { Write-AppLog "tray menu: $($_.Exception.Message)" } })
     return $btn
 }
 
@@ -4514,8 +4518,11 @@ function New-AppTrayIcon {
         $icon.Text = 'True Kafka TTS'
         $icon.Add_MouseClick({
             param($sender, $e)
-            if ($e.Button -eq [Windows.Forms.MouseButtons]::Right) { Show-TrayMenu }
-            elseif ($e.Button -eq [Windows.Forms.MouseButtons]::Left) { Show-AppWindow }
+            # An error here would end the app's message loop: it goes to app.log instead
+            try {
+                if ($e.Button -eq [Windows.Forms.MouseButtons]::Right) { Show-TrayMenu }
+                elseif ($e.Button -eq [Windows.Forms.MouseButtons]::Left) { Show-AppWindow }
+            } catch { Write-AppLog "tray click: $($_.Exception.Message)" }
         })
         $icon.Add_BalloonTipClicked({ Show-AppWindow })
         $icon.Visible = $true
@@ -4535,8 +4542,10 @@ if (-not $env:KAFKA_UI_SHOT) {
         $appEventTimer = New-Object Windows.Threading.DispatcherTimer
         $appEventTimer.Interval = [TimeSpan]::FromMilliseconds(400)
         $appEventTimer.Add_Tick({
-            if ($script:exitEvent.WaitOne(0)) { Exit-AppForUpdate; return }
-            if ($script:showEvent.WaitOne(0)) { Show-AppWindow }
+            try {
+                if ($script:exitEvent.WaitOne(0)) { Exit-AppForUpdate; return }
+                if ($script:showEvent.WaitOne(0)) { Show-AppWindow }
+            } catch { Write-AppLog "app event: $($_.Exception.Message)" }
         })
         $appEventTimer.Start()
     } catch {
@@ -4550,7 +4559,7 @@ $window.Add_Closing({
     # X and Alt+F4 hide to the tray; only Quit (or the installer, or a screenshot run) ends the app
     if ($script:appQuitting -or $env:KAFKA_UI_SHOT -or -not $script:trayIcon) { return }
     $e.Cancel = $true
-    Hide-AppWindow
+    try { Hide-AppWindow } catch { Write-AppLog "hiding to the tray: $($_.Exception.Message)" }
 })
 # APP:END
 
