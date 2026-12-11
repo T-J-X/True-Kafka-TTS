@@ -46,6 +46,7 @@ const SECTIONS = [
   { id: 'bridge', name: '02-bridge' },
   { id: 'certs', name: '03-certs' },
   { id: 'tools', name: '04-tools' },
+  { id: 'models', name: '05-models' },
 ];
 
 function parseArgs(argv) {
