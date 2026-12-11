@@ -407,3 +407,53 @@ def test_piper_says_ready_only_after_its_warm_up_line(monkeypatch):
     piper.say("Piper speaks while Qwen loads.", 1.0, lambda _pcm: first or first.append(time.monotonic()))
     loader.join(30)
     assert first and first[0] - asked < 1.0, "the first line waited behind Piper's warm-up"
+
+
+class _Ending:
+    """A worker process that ends when told to."""
+    pid = 4242
+
+    def __init__(self):
+        self.ended = False
+
+    def poll(self):
+        return 1 if self.ended else None
+
+    def kill(self):
+        self.ended = True
+
+    def wait(self, timeout=None):
+        return 1
+
+
+@pytest.mark.parametrize("before", [None, b"2 1700000000 logon\n"])
+def test_a_worker_ended_on_purpose_while_it_loads_leaves_no_failed_try(tmp_path, before):
+    """The worker notes a load try as it starts loading and clears it only after a good load. Free VRAM
+    now (or a model pick) during a load is not a failed load: the next worker must not wait minutes."""
+    record = tmp_path / "restarts.txt"
+    if before is not None:
+        record.write_bytes(before)
+    worker = Worker([sys.executable, "-c", "pass"], restarts_file=record)
+    worker.tries_before = before            # what start() read before the process ran
+    worker.proc = _Ending()
+    record.write_text("3 1700000100 logon\n")  # the worker started loading: one more try noted
+    assert worker.park("Free VRAM now") == 4242
+    assert (record.read_bytes() if record.exists() else None) == before
+
+
+def test_a_worker_that_loaded_keeps_its_cleared_record_when_ended(tmp_path):
+    record = tmp_path / "restarts.txt"
+    worker = Worker([sys.executable, "-c", "pass"], restarts_file=record)
+    worker.tries_before = b"1 1700000000 logon\n"
+    worker.proc, worker.ever_ready = _Ending(), True   # the good load deleted the record
+    worker.park("Free VRAM now")
+    assert not record.exists()
+
+
+def test_the_idle_watch_does_not_park_a_worker_that_was_replaced_or_sent_a_line(tmp_path):
+    worker = Worker([sys.executable, "-c", "pass"])
+    old, new = _Ending(), _Ending()
+    worker.proc = new                       # a model pick swapped it after the watch looked
+    assert worker.park("idle", idle=old) is None and not worker.parked and not new.ended
+    worker.line_came()                      # a line just came
+    assert worker.park("idle", idle=new) is None and not worker.parked

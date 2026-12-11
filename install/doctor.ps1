@@ -174,10 +174,22 @@ if (-not $health) {
 }
 $deadline = (Get-Date).AddSeconds($WaitSeconds)
 $last = ''
+$woke = $false
 while (-not $dead -and (Get-Date) -lt $deadline) {
     $health = Get-Health
     $state = if ($health) { $health.state } else { 'not answering' }
     if ($state -ne $last) { Info "server: $state"; $last = $state }
+    if ($state -eq 'idle' -and -not $woke) {
+        # Resting after Free VRAM now or its idle time: the next line would wake it. Wake it now to
+        # check that it loads.
+        $woke = $true
+        Info 'the voice model is resting (Free VRAM now, or its idle time passed): waking it to check that it loads'
+        try {
+            [void](Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/wake" -ContentType 'application/json' -Body '{}' -TimeoutSec 5)
+        } catch {
+            Info "could not wake it: $($_.Exception.Message)"
+        }
+    }
     if ($state -eq 'ready' -or $state -eq 'error') { break }
     if ($state -eq 'not answering' -and ((Get-Date) -gt $deadline.AddSeconds(-$WaitSeconds + 60))) { break }
     Start-Sleep -Seconds 3

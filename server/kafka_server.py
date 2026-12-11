@@ -342,7 +342,8 @@ def run_supervisor(args: argparse.Namespace, argv: list[str]) -> int:
         command = replace_worker_model_args(base_command, active_ckpt, active_backend)
     else:
         command = base_command
-    worker = Worker(command, cwd=str(HERE), console=Path(log_path).with_name("qwen_console.log"))
+    worker = Worker(command, cwd=str(HERE), console=Path(log_path).with_name("qwen_console.log"),
+                    restarts_file=state_dir / "restarts.txt")  # the worker's own record (it logs beside us)
     sup = Supervisor(worker, PiperFallback(args.piper), LexiconFile(args.lexicon), models=models,
                      state_dir=state_dir, consistency=consistency, seed=seed,
                      idle_unload_minutes=idle_unload_minutes)

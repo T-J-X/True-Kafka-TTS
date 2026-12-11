@@ -3710,6 +3710,9 @@ function Set-VoiceStability([string]$Preset) {
             if (Get-JsonProp $reply 'restarting') {
                 $hint.Text = "Reloading the voice as $now. Piper speaks until it is back."
                 Set-ThemeBrush $hint 'Ink' 'ThemeWarn'
+            } elseif (Get-JsonProp $reply 'resting') {
+                $hint.Text = "Voice stability is $now. The voice is resting; the next line wakes it with this."
+                Set-ThemeBrush $hint 'Ink' 'ThemeOk'
             } else {
                 $hint.Text = "Voice stability is $now."
                 Set-ThemeBrush $hint 'Ink' 'ThemeOk'
@@ -5061,7 +5064,7 @@ function Invoke-TrayUnload {
         $req = [Net.WebRequest]::Create("http://127.0.0.1:$Port/unload")
         $req.Method = 'POST'
         $req.ContentType = 'application/json'
-        $req.Timeout = 5000
+        $req.Timeout = 15000   # the server waits up to 10 s for the model's process to end
         $bytes = [Text.Encoding]::UTF8.GetBytes('{}')
         $req.ContentLength = $bytes.Length
         $rs = $req.GetRequestStream()

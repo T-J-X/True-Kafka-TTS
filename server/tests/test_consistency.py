@@ -285,6 +285,7 @@ def test_voice_settings_http_endpoints_and_health(tmp_path):
             "seed": 777,
             "idle_unload_minutes": 5.0,
             "restarting": True,
+            "resting": False,
         }
         assert len(replaced) == 1
         assert "--consistency" in replaced[0] and "deterministic" in replaced[0]

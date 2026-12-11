@@ -361,6 +361,9 @@ class Service:
             except OSError:
                 pass
         if ok:
+            # The idle time counts from a usable model, not from the process start (a load can take
+            # longer than a short idle time: the model would go again at once)
+            self.last_used = time.monotonic()
             if self.restarts_file is not None:
                 try:
                     self.restarts_file.unlink()

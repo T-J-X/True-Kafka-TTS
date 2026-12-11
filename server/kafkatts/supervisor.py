@@ -233,10 +233,15 @@ class KillWithMe:
 class Worker:
     """Starts the worker, watches it, and starts it again when it stops."""
 
-    def __init__(self, argv: list[str], cwd: Optional[str] = None, console: Optional[Path] = None):
+    def __init__(self, argv: list[str], cwd: Optional[str] = None, console: Optional[Path] = None,
+                 restarts_file: Optional[Path] = None):
         self.argv = argv           # the command, without --port and --parent-pid
         self.cwd = cwd
         self.console = console     # what the worker and its libraries print, and where it crashed
+        # The worker's own record of loads that did not end well (httpd.note_load_try). A worker this
+        # side ends on purpose while it loads did not fail: its try is taken off the record again.
+        self.restarts_file = restarts_file
+        self.tries_before: Optional[bytes] = None
         self.proc: Optional[subprocess.Popen] = None
         self.port = 0
         self.started_at = 0.0
@@ -260,8 +265,8 @@ class Worker:
     def ready(self) -> bool:
         """Lines go to it: loaded, or unloaded after idle time (the line it is sent loads it again, and
         Piper says that one)."""
-        s = self.snapshot
-        return bool(self.proc is not None and self.proc.poll() is None and s and s.get("state") in ("ready", "idle"))
+        proc, s = self.proc, self.snapshot  # read once: park() and replace_argv() clear them from other threads
+        return bool(proc is not None and proc.poll() is None and s and s.get("state") in ("ready", "idle"))
 
     def line_was_slow(self, slow: bool) -> None:
         self.slow_lines = self.slow_lines + 1 if slow else 0
@@ -287,6 +292,10 @@ class Worker:
         # On Windows, past the venv's launcher: one worker process in Task Manager, not two (kafkatts/launch.py)
         command, env = direct_python(command)
         try:
+            self.tries_before = self.restarts_file.read_bytes() if self.restarts_file is not None else None
+        except OSError:
+            self.tries_before = None
+        try:
             self.proc = subprocess.Popen(command, cwd=self.cwd, creationflags=flags, env=env,
                                          stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         finally:
@@ -300,12 +309,32 @@ class Worker:
         self.starts += 1
         log.info("started the Qwen3-TTS worker (pid %d, port %d)", self.proc.pid, self.port)
 
+    def end_on_purpose(self, proc: subprocess.Popen, was_ready: bool) -> None:
+        """End a worker this side chose to end (a model swap, Free VRAM now, idle time). One ended
+        while it loaded did not fail to load: its try comes off the record, or the next worker would
+        wait minutes before loading and show an error meanwhile."""
+        proc.kill()
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            return  # still going: it may yet write the record, so leave it be
+        if was_ready or self.restarts_file is None:
+            return  # a good load already cleared the record
+        try:
+            if self.tries_before is None:
+                self.restarts_file.unlink(missing_ok=True)
+            else:
+                self.restarts_file.write_bytes(self.tries_before)
+        except OSError:
+            pass
+
     def replace_argv(self, new_argv: list[str]) -> None:
         """Swap the worker's command line and terminate the running worker immediately so 100% of
         its GPU VRAM and RAM is reclaimed before the new model starts."""
         with self.lock:
             self.argv = list(new_argv)
             proc = self.proc
+            was_ready = self.ever_ready
             self.proc = None
             self.snapshot = None
             self.last_error = None
@@ -315,18 +344,19 @@ class Worker:
             self.next_start = 0.0
         if proc is not None and proc.poll() is None:
             log.info("offloading previous worker (pid %d) for model switch", proc.pid)
-            proc.kill()
-            try:
-                proc.wait(10)
-            except subprocess.TimeoutExpired:
-                pass
+            self.end_on_purpose(proc, was_ready)
         self.wake.set()
 
-    def park(self, why: str) -> Optional[int]:
+    def park(self, why: str, idle: Optional[subprocess.Popen] = None) -> Optional[int]:
         """End the worker and leave it down until unpark(): its model, its CUDA context and the
-        PyTorch it imported all go, so it holds 0 VRAM and 0 RAM. Returns the pid it ended."""
+        PyTorch it imported all go, so it holds 0 VRAM and 0 RAM. Returns the pid it ended.
+        `idle`: the process the watch found idle; nothing is done if, since, it was replaced, parked
+        or sent a line (each of those happens on another thread)."""
         with self.lock:
-            proc = self.proc
+            if idle is not None and (self.proc is not idle or self.parked
+                                     or time.monotonic() - self.line_at <= LINE_WAKES_S):
+                return None
+            proc, was_ready = self.proc, self.ever_ready
             self.proc, self.snapshot = None, None
             self.parked = True
             self.slow_lines = 0
@@ -334,17 +364,14 @@ class Worker:
             return None
         log.info("ending the Qwen3-TTS worker (pid %d) to free all of its memory (%s); "
                  "the next line starts it again", proc.pid, why)
-        proc.kill()
-        try:
-            proc.wait(10)
-        except subprocess.TimeoutExpired:
-            pass
+        self.end_on_purpose(proc, was_ready)
         return proc.pid
 
     def line_came(self) -> None:
         """Every line: an idle worker the line reaches starts loading again, so it is not ended for
         being idle for a while after; a parked one is started again (Piper says this line)."""
-        self.line_at = time.monotonic()
+        with self.lock:
+            self.line_at = time.monotonic()
         self.unpark("a line came")
 
     def unpark(self, why: str) -> bool:
@@ -355,6 +382,7 @@ class Worker:
             self.parked = False
             self.next_start = 0.0
             self.quick_deaths = 0
+            self.last_error = self.last_cause = None  # a fresh start on purpose: old trouble is not news
         log.info("starting the Qwen3-TTS worker again: %s", why)
         self.wake.set()
         return True
@@ -430,7 +458,7 @@ class Worker:
             else:
                 return
         if idled:
-            self.park("its model was unloaded after the idle time")
+            self.park("its model was unloaded after the idle time", idle=proc)
 
     def health(self) -> dict:
         """Qwen's part of /health."""
@@ -440,6 +468,9 @@ class Worker:
         if proc is None and self.parked:
             return {"state": "idle", "error": None, "parked": True,
                     "worker": {**info, "status": "ended to free memory; the next line starts it"}}
+        if proc is None and self.next_start <= now and self.last_error is None:
+            # About to start (the next watch tick, within POLL_S): not an error
+            return {"state": "loading", "error": None, "loading_s": 0, "worker": {**info, "status": "starting"}}
         if proc is None:
             wait = max(0, int(self.next_start - now))
             return {"state": "error", "error": f"{self.last_error or 'not started yet'}; starting it again in {wait} s",
@@ -629,7 +660,9 @@ class Supervisor:
             "consistency": cons,
             "seed": seed_val,
             "idle_unload_minutes": idle_val,
-            "restarting": need_restart,
+            # Resting (parked), it stays down: the new settings apply when the next line wakes it
+            "restarting": need_restart and not self.worker.parked,
+            "resting": self.worker.parked,
         }
 
     def unload_vram(self) -> tuple[int, dict]:
@@ -637,6 +670,11 @@ class Supervisor:
         still holds a 400-500 MB CUDA context and PyTorch's RAM."""
         pid = self.worker.park("Free VRAM now")
         return 200, {"ok": True, "state": "unloaded", "ended_pid": pid}
+
+    def wake(self) -> tuple[int, dict]:
+        """Start a resting worker without a line (Kafka Doctor checks that the voice loads)."""
+        woke = self.worker.unpark("asked to wake")
+        return 200, {"ok": True, "woke": woke}
 
     def wake_for_line(self) -> None:
         """A line came: a parked worker is started again (Piper says this line)."""
@@ -851,12 +889,12 @@ class SupervisorHandler(BaseHTTPRequestHandler):
             )
             self._json(status, payload)
             return
-        if route == "/unload":
+        if route in ("/unload", "/wake"):
             _, err = self._read_json_body(allow_empty=True)
             if err is not None:
                 self._json(400, {"ok": False, "error": err})
                 return
-            status, payload = self.sup.unload_vram()
+            status, payload = self.sup.unload_vram() if route == "/unload" else self.sup.wake()
             self._json(status, payload)
             return
         if route != "/speak":
