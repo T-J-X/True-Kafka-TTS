@@ -313,7 +313,7 @@ try {
             }
         }
         Step 'Unpacking fast update'
-        Set-DownloadHud @{ stage = 5; pct = 92; title = 'UNPACKING FAST UPDATE'; sub = 'Ready in seconds...'; detail = 'Extracting updated server, Voice Studio, tray and bridge files...' }
+        Set-DownloadHud @{ stage = 5; pct = 92; title = 'UNPACKING FAST UPDATE'; sub = 'Ready in seconds...'; detail = 'Extracting the updated server, app and bridge files...' }
         $fresh = Join-Path $Root 'kit.new'
         if (Test-Path -LiteralPath $fresh) { Remove-Item -LiteralPath $fresh -Recurse -Force }
         New-Item -ItemType Directory -Force -Path $fresh | Out-Null

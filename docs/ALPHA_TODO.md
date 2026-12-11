@@ -168,6 +168,10 @@ DONE: expanded into a decision doc, `docs/RUST_PLAN.md`. The notes below are the
 
 Status: the automated items pass in CI on Linux and Windows. The three Live items are still to do on a Windows PC.
 
+Versions: this PowerShell build ships as Alpha 0.12.3 for the live checks. Alpha 0.13.0 is the Rust app (docs/RUST_PLAN.md):
+its installer first removes everything earlier kits left (tasks, processes, shortcuts, old code, the bridge registration)
+and then installs clean, keeping the downloaded models, the player's settings, lexicon edits and logs.
+
 - `pytest server/tests install/tests` green (needs `torch` for `test_consistency.py`, so run in the install venv).
 - `install/tests/ui_checks.ps1` renders every screen with zero `ui-warn:*`.
 - `install/tests/installer_checks.ps1`, `tools/tests/get_kafka_test.ps1`, bridge `cargo test`.
