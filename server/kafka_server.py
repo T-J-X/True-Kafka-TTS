@@ -198,7 +198,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--first-frames", type=int, default=2, help="frames (80 ms each) before the first audio goes out, at least")
     p.add_argument("--chunk-frames", type=int, default=2, help="frames per audio chunk after the first")
     p.add_argument("--idle-unload-minutes", type=not_negative, default=0.0, action=_TrackStore,
-                   help="free the GPU after this long without a line (0: never). The next line then reloads it")
+                   help="free the GPU after this long without a line (0: never). The next line then reloads it. "
+                        "Default: the saved choice, else 10 for Qwen3-TTS and off for LuxTTS")
     p.add_argument("--cache-mb", type=int, default=64,
                    help="memory for lines said before, replayed at once when repeated (0: off)")
     p.add_argument("--lexicon", default=str(HERE / "lexicon.txt"))
@@ -258,13 +259,17 @@ def resolve_startup_voice_settings(
 def resolve_startup_idle_unload_minutes(
     args: argparse.Namespace,
     state_dir: Optional[Path] = None,
-) -> float:
-    from kafkatts.backends import load_voice_settings
+) -> Optional[float]:
+    """--idle-unload-minutes when given, else voice-settings.json's choice, else the model's default
+    (10 minutes for Qwen3-TTS, off for LuxTTS: kafkatts.backends.resolve_idle_unload_minutes). The
+    supervisor (--piper, not --worker) loads no model: with nothing chosen it gets None (automatic) and
+    leaves the default to the worker, which knows its model."""
+    from kafkatts.backends import resolve_idle_unload_minutes
 
     explicit = getattr(args, "_explicit", set())
-    if "idle_unload_minutes" in explicit:
-        return float(args.idle_unload_minutes)
-    return float(load_voice_settings(state_dir).get("idle_unload_minutes", 0.0))
+    cli = float(args.idle_unload_minutes) if "idle_unload_minutes" in explicit else None
+    supervisor_mode = bool(args.piper) and not args.worker
+    return resolve_idle_unload_minutes(cli, state_dir, None if supervisor_mode else args.backend)
 
 
 def build_cache_fingerprint(
@@ -325,7 +330,7 @@ def run_supervisor(args: argparse.Namespace, argv: list[str]) -> int:
         base_command += ["--consistency", consistency]
     if "seed" not in explicit:
         base_command += ["--seed", str(seed)]
-    if "idle_unload_minutes" not in explicit and idle_unload_minutes > 0:
+    if "idle_unload_minutes" not in explicit and idle_unload_minutes:
         base_command += ["--idle-unload-minutes", str(idle_unload_minutes)]
     if not args.stub:
         active_ckpt, active_backend = models.active_checkpoint_and_backend()

@@ -45,6 +45,7 @@ from .backends import (
     DEFAULT_CONSISTENCY,
     DEFAULT_IDLE_UNLOAD_MINUTES,
     DEFAULT_SEED,
+    default_idle_unload_minutes,
     save_voice_settings,
 )
 from .hardware import detect_hardware
@@ -422,7 +423,9 @@ class FrameEnd:
 class Supervisor:
     def __init__(self, worker: Worker, piper: PiperFallback, lexicon: LexiconFile, models=None,
                  state_dir: Optional[Path] = None, consistency: str = DEFAULT_CONSISTENCY,
-                 seed: int = DEFAULT_SEED, idle_unload_minutes: float = DEFAULT_IDLE_UNLOAD_MINUTES):
+                 seed: int = DEFAULT_SEED, idle_unload_minutes: Optional[float] = DEFAULT_IDLE_UNLOAD_MINUTES):
+        """idle_unload_minutes None: nobody chose one, so each model gets its own default
+        (default_idle_unload_minutes: 10 minutes for Qwen3-TTS, off for LuxTTS), also after a swap."""
         self.worker = worker
         self.piper = piper
         self.lexicon = lexicon
@@ -432,7 +435,8 @@ class Supervisor:
         )
         self.consistency = str(consistency or DEFAULT_CONSISTENCY).strip().lower()
         self.seed = int(seed)
-        self.idle_unload_minutes = float(idle_unload_minutes)
+        self.idle_unload_auto = idle_unload_minutes is None
+        self.idle_unload_minutes = 0.0 if idle_unload_minutes is None else float(idle_unload_minutes)
         self.started = time.time()
         self.lines_by_voice = {"qwen": 0, "piper": 0}
         self.last_line: Optional[dict] = None
@@ -463,13 +467,32 @@ class Supervisor:
                 "supervisor": {"pid": os.getpid(), "since": int(self.started)},
                 "consistency": qwen.get("consistency", self.consistency),
                 "seed": qwen.get("seed", self.seed),
-                "idle_unload_minutes": qwen.get("idle_unload_minutes", self.idle_unload_minutes)}
+                "idle_unload_minutes": qwen.get("idle_unload_minutes", self.effective_idle_unload_minutes())}
+
+    def active_backend(self) -> str:
+        """The worker's --backend (what replace_worker_model_args last set), "qwen" when it has none."""
+        backend = "qwen"
+        argv = list(self.worker.argv)
+        for i, arg in enumerate(argv):
+            if arg == "--backend" and i + 1 < len(argv):
+                backend = argv[i + 1]
+            elif arg.startswith("--backend="):
+                backend = arg.split("=", 1)[1]
+        return backend
+
+    def effective_idle_unload_minutes(self) -> float:
+        """What the worker uses: the chosen value, or (automatic) its model's default, as the worker
+        itself works it out from the same --backend."""
+        if self.idle_unload_auto:
+            return default_idle_unload_minutes(self.active_backend())
+        return self.idle_unload_minutes
 
     def voice_settings(self) -> dict:
         return {
             "consistency": self.consistency,
             "seed": self.seed,
-            "idle_unload_minutes": self.idle_unload_minutes,
+            "idle_unload_minutes": self.effective_idle_unload_minutes(),
+            "idle_unload_auto": self.idle_unload_auto,
             "presets": list(CONSISTENCY_PRESET_ORDER),
         }
 
@@ -509,8 +532,10 @@ class Supervisor:
         except (TypeError, ValueError):
             return 400, {"ok": False, "error": f"invalid seed '{seed}'"}
         try:
-            idle_val = self.idle_unload_minutes if idle_unload_minutes is None else float(idle_unload_minutes)
-            if idle_val < 0.0:
+            # None: not chosen in this request. An automatic idle unload stays automatic (not saved, not
+            # put on the worker's command line), so a later model swap still gets that model's default.
+            chosen = None if idle_unload_minutes is None else float(idle_unload_minutes)
+            if chosen is not None and chosen < 0.0:
                 raise ValueError("negative")
         except (TypeError, ValueError):
             return 400, {"ok": False, "error": f"invalid idle_unload_minutes '{idle_unload_minutes}'"}
@@ -518,11 +543,14 @@ class Supervisor:
         need_restart = (cons != self.consistency) or (seed_val != self.seed)
         self.consistency = cons
         self.seed = seed_val
-        self.idle_unload_minutes = idle_val
+        if chosen is not None:
+            self.idle_unload_minutes, self.idle_unload_auto = chosen, False
+        idle_val = self.effective_idle_unload_minutes()
         if self.state_dir is not None:
-            save_voice_settings(self.state_dir, cons, seed_val, idle_val)
+            save_voice_settings(self.state_dir, cons, seed_val, chosen)
         new_argv = replace_worker_voice_args(
-            self.worker.argv, cons, seed_val, idle_unload_minutes=idle_val,
+            self.worker.argv, cons, seed_val,
+            idle_unload_minutes=None if self.idle_unload_auto else self.idle_unload_minutes,
             preserve_sampling=(not need_restart),
         )
         if need_restart:
@@ -534,8 +562,9 @@ class Supervisor:
         else:
             with self.worker.lock:
                 self.worker.argv = list(new_argv)
-            self._post_worker_json("/voice-settings", {"idle_unload_minutes": idle_val})
-            log.info("updated idle_unload_minutes=%.2f min on worker", idle_val)
+            if chosen is not None:
+                self._post_worker_json("/voice-settings", {"idle_unload_minutes": chosen})
+                log.info("updated idle_unload_minutes=%.2f min on worker", chosen)
         return 200, {
             "ok": True,
             "consistency": cons,

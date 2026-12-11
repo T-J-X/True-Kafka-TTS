@@ -490,7 +490,9 @@ class Service:
             if callable(refresh):
                 refresh()
         if self.state_dir is not None:
-            save_voice_settings(self.state_dir, cons, seed_val, idle_val)
+            # An idle unload not chosen in this request is not saved: one never chosen stays automatic
+            # (each model's own default when the next process starts).
+            save_voice_settings(self.state_dir, cons, seed_val, None if idle_unload_minutes is None else idle_val)
         return 200, {
             "ok": True,
             "consistency": cons,
