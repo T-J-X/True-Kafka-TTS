@@ -124,3 +124,15 @@ def test_the_app_is_called_true_kafka_tts():
     assert 'Title="True Kafka TTS by TJX"' in HELPER
     app = block(HELPER, "# APP:BEGIN", "# APP:END")
     assert "Voice Studio" not in app
+
+
+def test_the_retired_python_tray_steps_aside_for_the_app():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("kafka_tray_app", INSTALL / "kafka_tray.py")
+    tray = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tray)
+    assert f"$AppMutexName = '{tray.APP_MUTEX}'" in COMMON
+    src = text("install/kafka_tray.py")
+    main = src[src.index("def main("):]
+    assert main.index("if app_running():") < main.index("if not one_instance():")

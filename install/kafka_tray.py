@@ -451,6 +451,23 @@ def console_window() -> bool:
     return bool(ctypes.windll.kernel32.GetConsoleWindow())
 
 
+APP_MUTEX = "Local\\KafkaTTS-App"   # common.ps1 $AppMutexName: True Kafka TTS (helper-ui.ps1) with its own tray icon
+
+
+def app_running() -> bool:
+    """True Kafka TTS is one app with its tray icon built in (Alpha 0.13 on): this icon would be a second one."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenMutexW.restype = ctypes.c_void_p
+    handle = k32.OpenMutexW(0x00100000, False, APP_MUTEX)  # SYNCHRONIZE
+    if handle:
+        k32.CloseHandle(ctypes.c_void_p(handle))
+        return True
+    return False
+
+
 def one_instance() -> bool:
     if sys.platform != "win32":
         return True
@@ -1332,6 +1349,9 @@ def main(argv=None) -> int:
     if args.no_icon:
         tray.refresh(with_checks=True)
         tray.write_status()
+        return 0
+    if app_running():
+        log.info("True Kafka TTS is running with its own tray icon: this one is not needed")
         return 0
     if not one_instance():
         log.info("the tray icon is already running")
