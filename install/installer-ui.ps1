@@ -1172,7 +1172,7 @@ $script:HeroSpec = @{
     'studio'        = @{ Art = 'kafka_hero_lace_mic.jpg';    Focus = '0.77,0.20'; Rings = '1500 500 380 66 -20 13 1 0.32 4.4; 1483 375 345 60 3 17 -1 0.26 3.6' }
     'studio_wow'    = @{ Art = 'kafka_hero_lace_finger.jpg'; Focus = '0.73,0.18'; Rings = '1454 648 375 66 -9 13 1 0.32 4.4; 1419 363 240 42 -3 16 -1 0.28 4.0' }
     'studio_health' = @{ Art = 'kafka_hero_exam.jpg';   Focus = '0.73,0.17'; Rings = '1395 672 300 52 6 13 1 0.32 4.4; 1470 430 230 40 8 17 -1 0.26 3.6' }
-    'studio_models' = @{ Art = 'kafka_hero_runway.jpg'; Focus = '0.74,0.12'; Rings = '1383 576 225 39 -6 13 1 0.32 4.4; 1421 399 210 37 -6 17 -1 0.26 3.6' }
+    'studio_models' = @{ Art = 'kafka_hero_lace_runway.jpg'; Focus = '0.74,0.12'; Rings = '1398 540 240 42 -9 13 1 0.32 4.4; 1421 399 210 37 -6 17 -1 0.26 3.6' }
 }
 # How far each layer moves with the mouse (art pixels): nearer layers move further. Kafka and both halves of her
 # threads move together, so a thread never comes apart where it passes behind her.
