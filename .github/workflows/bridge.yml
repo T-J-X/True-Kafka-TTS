@@ -77,11 +77,11 @@ jobs:
         run: ./bridge/tests/sapi_smoke.ps1 -Dll bridge/target/release/kafka_sapi.dll -Python python
       - name: Logon session and boot time (a restart resets the server's failed loads)
         run: python server/tests/check_windows_session.py
-      - name: Server HTTP and Piper fallback tests on Windows
+      - name: Server HTTP, Piper fallback, request guard, launch and memory tests on Windows
         working-directory: server
         env:
           KAFKA_TTS_REQUIRE_PIPER: "1"
-        run: python -m pytest -q -rs tests/test_httpd.py tests/test_supervisor.py
+        run: python -m pytest -q -rs tests/test_httpd.py tests/test_supervisor.py tests/test_guard.py tests/test_launch.py tests/test_memory.py
       - name: Tray icon logic on Windows
         run: python -m pytest -q -rs install/tests
       - name: Installer checks (Windows PowerShell 5.1)
