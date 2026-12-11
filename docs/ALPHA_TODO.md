@@ -1,5 +1,20 @@
 # True Kafka TTS: what still needs finishing (Alpha, after 0.12.2)
 
+## Start here (for whoever picks this up)
+
+- Branch: `wip/alpha-redesign` (based on `main` at `fe8886b`, kit `0.12.2`). Do not push to `main` until the checklist in section 10 passes.
+- Work order that unblocks the most: section 3 (one app, clean Quit) -> section 2 (tray highlight) -> section 4 and 5 (Models tab UI over the
+  endpoints that already exist) -> section 1 check -> section 7 (sheen, art) -> sections 8 and 9 (writing, log analysis).
+- Tests (the torch-dependent ones need the installed venv; Program Files is read-only, so put pytest on `PYTHONPATH`):
+  `uv pip install pytest --target <scratch dir> --python "<install dir>\venv\Scripts\python.exe"`, then with `PYTHONPATH=<scratch dir>` and
+  `NUMBA_CACHE_DIR=%LOCALAPPDATA%\KafkaTTS\numba_cache` run `python -m pytest server\tests install\tests -q`. Last result on this branch: **223 passed**.
+  UI renders: `powershell -File install\tests\ui_checks.ps1`. Installer and one-liner: `install\tests\installer_checks.ps1`, `tools\tests\get_kafka_test.ps1`.
+- Repo rules: commit as `TJX <TJX@Ngage.com>`, never add a `Co-Authored-By` trailer, no real names or `C:\Users\<name>` paths and no AI tool names in
+  committed files. `.ps1` files stay pure ASCII with LF endings, and the `KIT:BEGIN..KIT:END` block must stay identical in all three screens
+  (`install/tests/test_ui_design.py` enforces this).
+- Machine notes: scratch files go outside the repo; the model worker needs `NUMBA_CACHE_DIR` set or it hangs importing `librosa`.
+- Release flow when ready: `gh workflow run kit.yml -f version=v0.X.Y -f channel=alpha` (release tag `kit-v0.X.Y`, shown as Alpha 0.X.Y).
+
 Snapshot of the unfinished redesign. Base is `kit-v0.12.2` (`fe8886b`). This work was started by a
 multi-agent run that stopped on a quota error part way through, so the **server side is largely
 written but never wired to the UI**, and the **UI/tray side was not started on top of 0.12.2**.
