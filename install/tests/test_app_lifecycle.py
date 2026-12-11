@@ -133,6 +133,6 @@ def test_the_retired_python_tray_steps_aside_for_the_app():
     tray = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tray)
     assert f"$AppMutexName = '{tray.APP_MUTEX}'" in COMMON
-    src = text("install/kafka_tray.py")
+    src = (INSTALL / "kafka_tray.py").read_text(encoding="utf-8")
     main = src[src.index("def main("):]
     assert main.index("if app_running():") < main.index("if not one_instance():")
