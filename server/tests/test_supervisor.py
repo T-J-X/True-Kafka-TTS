@@ -298,3 +298,51 @@ def test_a_worker_that_resets_while_taking_a_line_does_not_leave_the_caller_wait
     finally:
         server.shutdown()
         server.server_close()
+
+
+@need_piper
+def test_piper_says_ready_only_after_its_warm_up_line(monkeypatch):
+    """The bridge speaks the moment /health shows Piper ready and waits 3 s for first audio (sapi_smoke.ps1). A slow
+    PC's first synthesis (onnxruntime's set-up) once took 2 s, and Piper said 'ready' before that warm-up: the first
+    real line queued behind it and the bridge gave up. Here the first synthesis is made 2.5 s slow."""
+    real_import = supervisor._import_piper
+
+    def slow_first_synthesis():
+        piper = real_import()
+        real_load = piper.PiperVoice.load
+
+        class Voice:
+            def __init__(self, voice):
+                self._voice, self._cold = voice, True
+
+            def __getattr__(self, name):
+                return getattr(self._voice, name)
+
+            def synthesize(self, *args, **kwargs):
+                if self._cold:
+                    self._cold = False
+                    time.sleep(2.5)
+                yield from self._voice.synthesize(*args, **kwargs)
+
+        class Piper:
+            SynthesisConfig = piper.SynthesisConfig
+
+            class PiperVoice:
+                @staticmethod
+                def load(*args, **kwargs):
+                    return Voice(real_load(*args, **kwargs))
+
+        return Piper
+
+    monkeypatch.setattr(supervisor, "_import_piper", slow_first_synthesis)
+    piper = PiperFallback(str(VOICE))
+    loader = threading.Thread(target=piper.load, daemon=True)
+    loader.start()
+    deadline = time.monotonic() + 60
+    while piper.state not in ("ready", "error") and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert piper.state == "ready", piper.error
+    asked, first = time.monotonic(), []
+    piper.say("Piper speaks while Qwen loads.", 1.0, lambda _pcm: first or first.append(time.monotonic()))
+    loader.join(30)
+    assert first and first[0] - asked < 1.0, "the first line waited behind Piper's warm-up"

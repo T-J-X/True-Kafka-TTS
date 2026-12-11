@@ -204,6 +204,20 @@ def test_each_screen_shows_a_hero_the_block_knows(name):
     assert "HeroStage" in names_outside_templates(tree_of(name)), f"{name}: no HeroStage in the XAML"
 
 
+def test_every_3d_expectation_has_its_cut_out():
+    """ui_checks.ps1 expects 'hero X 3d' on the Windows screens job: X shows layered only with its _clean.jpg and
+    _mask.png beside the art (Set-HeroSlot shows it 'flat' otherwise), so expect it only once both are in."""
+    checks = (INSTALL / "tests" / "ui_checks.ps1").read_bytes().decode("ascii").replace("\r\n", "\n")
+    expected = re.findall(r"ui-info: hero (\w+) 3d", checks)
+    assert expected, "ui_checks.ps1 expects no hero in 3d"
+    specs = hero_specs()
+    for hero in expected:
+        assert hero in specs, f"ui_checks.ps1 expects hero {hero}, which HeroSpec lacks"
+        for part in ("_clean.jpg", "_mask.png"):
+            f = specs[hero]["Art"].replace(".jpg", part)
+            assert (ASSETS / f).is_file(), f"ui_checks.ps1 expects {hero} in 3d, but assets/{f} is missing"
+
+
 @pytest.mark.parametrize("hero", sorted(hero_specs()))
 def test_hero_files_line_up(hero):
     from PIL import Image

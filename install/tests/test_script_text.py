@@ -1,10 +1,11 @@
-"""Every PowerShell script is plain ASCII with no byte-order mark.
+"""Every PowerShell script is plain ASCII with no byte-order mark, and reads .Count only from an array.
 
 get-kafka.ps1 runs as `irm <raw url> | iex`: irm hands iex the text with a UTF-8 byte-order mark still at the
 front, which turns the first line into an unknown command (a red error at the top of every update). Windows
 PowerShell 5.1 also reads a .ps1 without a mark as the ANSI code page, so any other non-ASCII byte is garbled.
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -24,3 +25,50 @@ def test_script_is_ascii_without_a_byte_order_mark(path):
     assert not data.startswith(b"\xef\xbb\xbf"), "starts with a UTF-8 byte-order mark"
     bad = [i for i, b in enumerate(data) if b > 127]
     assert not bad, f"{len(bad)} non-ASCII bytes, the first at byte {bad[0]}"
+
+
+def _array_functions(texts):
+    """Script functions that return an array: return @(...), or a body that is one @(...) or ,(...)."""
+    found = set()
+    for t in texts.values():
+        for m in re.finditer(r"(?im)^\s*function\s+([\w-]+)[^{]*\{", t):
+            body = t[m.end(): m.end() + 1500]
+            nxt = re.search(r"(?im)^\s*function\s", body)
+            body = body[: nxt.start()] if nxt else body
+            if re.search(r"return\s+@\(|^\s*,\s*@?\(|^\s*@\(", body, re.M):
+                found.add(m.group(1).lower())
+    return found
+
+
+MANY = r"(Get-ChildItem|Get-Process|Get-CimInstance|Get-WmiObject|Where-Object|Select-String|Get-ItemProperty)\b"
+
+
+def test_count_is_read_only_from_an_array():
+    """PowerShell unrolls what a function or pipeline outputs (none -> $null, one -> the bare item), and Windows
+    PowerShell 5.1 under Set-StrictMode -Version 2 then throws "The property 'Count' cannot be found" (that broke
+    Stop-VoiceStudio with none or one Voice Studio open). Wrap such a result in @() before reading .Count/.Length."""
+    texts = {str(p.relative_to(ROOT)): p.read_bytes().decode("ascii", "replace").replace("\r\n", "\n") for p in SCRIPTS}
+    arrays = _array_functions(texts)
+    bad = []
+    for name, text in texts.items():
+        lines = text.split("\n")
+        for i, line in enumerate(lines):
+            code = line.split("#", 1)[0]
+            m = re.match(r"\s*\$(\w+)\s*=\s*(?!@\(|,|\[)(.*)$", code)
+            if m:
+                var, rhs = m.group(1), m.group(2)
+                first = re.match(r"([A-Za-z]+-\w+)\b", rhs)
+                unrolled = (first and first.group(1).lower() in arrays) or (
+                    re.match(r"[A-Z][a-z]+-[A-Z]\w+", rhs) and ("|" in rhs or re.match(MANY, rhs)))
+                if unrolled:
+                    for j in range(i + 1, min(i + 40, len(lines))):
+                        if re.search(rf"\${var}\s*=(?!=)", lines[j]):
+                            break
+                        if re.search(rf"\${var}\.(Count|Length)\b", lines[j]):
+                            bad.append(f"{name}:{i + 1}: ${var} = {rhs.strip()[:50]} is not wrapped in @(), "
+                                       f"then .Count at line {j + 1}")
+                            break
+            for c in re.finditer(r"(?<![@\w])\(\s*([A-Za-z]+-\w+)\b[^()]*\)\.Count\b", code):
+                if c.group(1).lower() in arrays or re.match(MANY, c.group(1)):
+                    bad.append(f"{name}:{i + 1}: ({c.group(1)} ...).Count: write @({c.group(1)} ...).Count")
+    assert not bad, "\n".join(bad)

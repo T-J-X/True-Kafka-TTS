@@ -114,10 +114,12 @@ class PiperFallback:
             started = time.perf_counter()
             self.voice = piper.PiperVoice.load(self.model)
             self.config_cls = piper.SynthesisConfig
+            # The first line runs onnxruntime's set-up: do it now, not while someone waits. Say "ready" only
+            # after it, so the first real line never queues behind the warm-up (on a slow PC that took 2 s,
+            # longer than the bridge waits for first audio).
+            self.say("Ready.", 1.0, lambda _pcm: None)
             self.state = "ready"
             log.info("Piper fallback voice ready in %.1f s (%s)", time.perf_counter() - started, self.model)
-            # The first line runs onnxruntime's set-up: do it now, not while someone waits.
-            self.say("Ready.", 1.0, lambda _pcm: None)
         except BaseException as exc:  # noqa: BLE001 - reported through /health
             log.exception("the Piper fallback voice did not load")
             self.state, self.error = "error", f"{type(exc).__name__}: {exc}"
