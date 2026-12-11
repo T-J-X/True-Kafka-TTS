@@ -227,6 +227,25 @@ try {
     Set-ItemProperty $TokenKey -Name 'StartCommand' -Value (Get-StartCommand $startCmd)
     Test-StartsServer 'server down: the voice starts it (start-server.cmd, no task)' 'starting the server directly' 'asked the scheduled task'
 
+    # After Quit in True Kafka TTS (app-quit.flag) a line from WoW must not bring the server back:
+    # only opening the app does. The cmd checks the flag before it asks the task or starts anything.
+    $quitFlag = Join-Path $env:LOCALAPPDATA "KafkaTTS\$AppQuitFlagName"
+    $hadQuitFlag = Test-Path -LiteralPath $quitFlag
+    Try-Check 'after Quit a line from WoW does not start the server' {
+        New-Item -ItemType Directory -Force -Path (Split-Path $quitFlag) | Out-Null
+        Set-Content -LiteralPath $quitFlag -Value 'quit'
+        Start-Sleep -Seconds 31   # the voice starts the server at most once every 30 s
+        $startBefore = @(Get-Content $startLog -ErrorAction SilentlyContinue).Count
+        [void](Speak-ToFile 'Kafka was quit, so this line starts nothing.')
+        Start-Sleep -Seconds 8
+        $said = @(Get-Content $startLog -ErrorAction SilentlyContinue | Select-Object -Skip $startBefore) -join ' | '
+        $state = Wait-Server -Port $Port -Seconds 4
+        Check 'after Quit a line from WoW does not start the server' ($said -match 'was quit' -and $said -notmatch 'directly|scheduled task' -and $state -notlike 'ready*') `
+            "server: $state; start.log: $said"
+    }
+    if (-not $hadQuitFlag) { Remove-Item -LiteralPath $quitFlag -Force -ErrorAction SilentlyContinue }
+    Stop-PortOwner
+
     $interactive = (Get-CimInstance Win32_ComputerSystem).UserName
     if ($interactive) {
         # An old instance the task still counts as running, holding no port (a crash Windows kept
@@ -237,7 +256,9 @@ try {
         Start-Sleep -Seconds 2
         Register-ServerTask -Task $smokeTask -Pythonw $pythonw -ServerArgs $serverArgs -WorkingDirectory "$Root\server" -User $interactive
         $reps = @((Get-ScheduledTask -TaskName $smokeTask).Triggers | ForEach-Object { "$($_.CimClass.CimClassName) $($_.Repetition.Interval) '$($_.Repetition.Duration)'" })
-        Check 'the task starts at logon and runs every 5 minutes, for good' (($reps -match '^MSFT_TaskLogonTrigger').Count -eq 1 -and ($reps -match "^MSFT_TaskTimeTrigger PT5M ''$").Count -eq 1) ($reps -join '; ')
+        # No triggers: the app starts the server, and a line from WoW does through start-server.cmd. A
+        # logon or 5-minute trigger would bring the server back after Quit.
+        Check 'the task has no triggers: it runs only when asked' ($reps.Count -eq 0) ($reps -join '; ')
         Write-StartServerCmd -Path $startCmd -Task $smokeTask -Pythonw $pythonExe -ServerArgs @('-c', '"raise SystemExit(5)"') -WorkingDirectory $Work -Port $Port
         Start-Sleep -Seconds 31   # the voice starts the server at most once every 30 s
         Test-StartsServer 'server down: the voice starts it (through the task, past a stale instance)' 'asked the scheduled task.*the server listens' 'directly'
@@ -250,13 +271,18 @@ try {
         Write-StartServerCmd -Path $startCmd -Task $smokeTask -Pythonw $pythonw -ServerArgs $serverArgs -WorkingDirectory "$Root\server" -Port $Port
         Start-Sleep -Seconds 31
         Test-StartsServer 'server down: the voice starts it (the task ran but nothing listens)' 'asked the scheduled task.*starting the server directly' 'listens'
-        # The 5-minute runs begin without a logon: the first comes a minute after registering.
+        # It never runs by itself (the old 5-minute trigger fired a minute after registering), and it
+        # runs when asked.
         $touch = Join-Path $Work 'touch.py'; $ran = Join-Path $Work 'task_ran.txt'
         Set-Content -LiteralPath $touch -Value 'import pathlib, sys; pathlib.Path(sys.argv[1]).write_text("ran")'
         Register-ServerTask -Task $smokeTask -Pythonw $pythonExe -ServerArgs @("`"$touch`"", "`"$ran`"") -WorkingDirectory $Work -User $interactive
-        $until = (Get-Date).AddSeconds(110)
-        while (-not (Test-Path -LiteralPath $ran) -and (Get-Date) -lt $until) { Start-Sleep -Seconds 2 }
-        Check 'the task runs by itself soon after it is registered (no logon needed)' (Test-Path -LiteralPath $ran) `
+        Start-Sleep -Seconds 75
+        Check 'the task does not run by itself after it is registered' (-not (Test-Path -LiteralPath $ran)) `
+            ("last run {0}" -f (Get-ScheduledTaskInfo -TaskName $smokeTask).LastRunTime)
+        Start-ScheduledTask -TaskName $smokeTask
+        $until = (Get-Date).AddSeconds(40)
+        while (-not (Test-Path -LiteralPath $ran) -and (Get-Date) -lt $until) { Start-Sleep -Seconds 1 }
+        Check 'the task runs when asked' (Test-Path -LiteralPath $ran) `
             ("last run {0}" -f (Get-ScheduledTaskInfo -TaskName $smokeTask).LastRunTime)
         Unregister-ScheduledTask -TaskName $smokeTask -Confirm:$false -ErrorAction SilentlyContinue
     } else {
