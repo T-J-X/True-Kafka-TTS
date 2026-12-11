@@ -18,8 +18,8 @@ Why 5.1 today:
 - It ships with every Windows 10 and 11. 7.x does not, so the one-line installer
   (`irm .../get-kafka.ps1 | iex`) cannot assume it. On a stock PC, typing "PowerShell" in the Start menu
   opens 5.1.
-- WPF windows (installer, download screen, the True Kafka TTS window) work in both. Moving to 7.x fixes nothing the
-  user can see.
+- WPF windows (installer, download screen, the True Kafka TTS window) work in both. Moving to 7.x fixes
+  nothing the user can see.
 - Per-PC Authenticode signing of the scripts works the same in both.
 
 What 5.1 costs us [code]:
@@ -33,45 +33,78 @@ What 5.1 costs us [code]:
   line, and single instance needs a named mutex we manage ourselves.
 
 **Decision:** stay on 5.1 for as long as PowerShell is used at all. Do not move to 7.x: it would add an
-install step and fix none of the problems above. When PowerShell goes, replace it with a compiled app
-(section 2). Keep PowerShell only for the installer and the one-liner, where "built into Windows" is the
-whole point.
+install step and fix none of the problems above. When PowerShell goes, replace it with the Rust app
+(section 2, phase 2). Keep PowerShell only for the installer and the one-liner, where "built into
+Windows" is the whole point.
 
-## 2. Replacing the wrapper, in order of effort
+## 2. One app, ending in Rust
 
-Today [code]: `helper-ui.ps1` (WPF window) and `kafka_tray.py` (pystray tray) are separate programs with
-separate mutexes and logon tasks. The supervisor and worker are `pythonw.exe` processes. Each one sits
-behind a 0.6 MB venv launcher stub, so Task Manager lists four entries. The Alpha "one app" work moves the
-tray into the process of the app window, `helper-ui.ps1`: a WPF window plus a Windows tray icon, one
-mutex, and a Job Object around the server. That is step 0 and is being built now.
+True Kafka TTS is **one app with its tray built in**, like Steam: one process, closing the window hides it
+to the tray, and Exit/Quit lives in the tray menu. The plan gets there in three phases, and the app ends
+up in Rust.
 
-1. **One compiled app for the window and the tray** (recommended next).
-   - `True Kafka TTS.exe`, written in Rust with the `windows` crate. It owns the single-instance mutex,
-     the tray icon (`Shell_NotifyIcon`), the Job Object with `KILL_ON_JOB_CLOSE` that holds the
-     supervisor, and Quit.
-   - Native menu: call `SetForegroundWindow` before `TrackPopupMenu`. That is the documented fix for the
-     missing hover highlight (TODO section 2).
-   - UI layer: **WebView2**. It comes with Windows 10 and 11 through the Edge runtime, and the Kafka Glass
-     look already exists as HTML/CSS/JS in `install/tutorial.html`. The supervisor's JSON routes
-     (`/health`, `/hardware`, `/models`, `/hf/*`, `/voice-settings`) already answer like a web backend.
-   - Destroy the WebView when the window hides to the tray. Idle then costs a few MB, not a browser
-     [estimate].
-   - Fallback if WebView2 turns out to be a poor fit: a .NET 8 WPF app that reuses the existing XAML
-     almost as it is. That is not Rust, and it needs the .NET runtime or a self-contained build of about
-     70 MB [estimate].
-   - Not recommended: a pure-Rust GUI toolkit. We would have to redraw every glass and art effect.
-2. **Rust supervisor, tray, transport and updater. Python only for the model worker.**
-   - The Rust app takes over what `supervisor.py` does: own the endpoint, start and restart the worker,
-     give a line to Piper when the worker has no first audio by 4.8 s, hold the phrase cache, and
-     download models. The updater logic in `Select-KitUpdate`, `get-kafka.ps1` and `kafka_tray.py` merges
-     into one place.
-   - Qwen stays in Python, because it needs torch plus faster-qwen3-tts CUDA graphs. Nothing else runs it
-     at this speed.
-   - Piper moves to `ort` (onnxruntime). Watch out: Piper's phonemizer is espeak-ng, which is GPL-3.0.
-     Linking it into the exe changes the exe's licence, so call it as a separate DLL or process.
-3. **Later: ONNX models in-process in Rust via `ort`.** LuxTTS-class and Piper-class models run in the
-   app with no Python. Python becomes an optional download for Qwen only, and the kit shrinks by
-   gigabytes. This depends on an ONNX export of LuxTTS (section 5).
+Where it starts [code]: `helper-ui.ps1` (the WPF window) and `kafka_tray.py` (a pystray tray, which runs
+Windows checks through `tray-helper.ps1`) are separate programs. They have separate mutexes and logon
+tasks. The supervisor and the worker run as `pythonw.exe`, each behind a 0.6 MB venv launcher stub, so
+Task Manager lists four entries.
+
+### Phase 1: the WPF app becomes the one app (being built now)
+
+- `helper-ui.ps1` becomes the single app, with its own Windows tray icon. There is one mutex for the whole
+  app and one logon task, which starts the app hidden in the tray.
+- The separate Python tray process (`kafka_tray.py`, with `tray-helper.ps1`) is retired.
+- The app starts the server on the **base interpreter**, with no venv launcher stub in front. Each
+  process then shows up once in Task Manager.
+- **Quit** stops the server, the worker and Piper, and leaves `app-quit.flag`. While that flag exists,
+  nothing starts the server again (logon task, bridge wake-up). Opening the app again removes the flag
+  and starts the server.
+
+### Phase 2: the app in Rust (recommended next)
+
+- **Rust host** (`True Kafka TTS.exe`). It owns:
+  - the tray icon and its menu,
+  - single instance,
+  - starting, stopping and supervising the Python model worker and Piper (in a Job Object with
+    `KILL_ON_JOB_CLOSE`, so a crash cannot leave orphans),
+  - the updater,
+  - the transport to the bridge (section 3).
+- **UI: a WebView2 page via Tauri 2.** Tauri 2 provides the tray, single instance and updater, and WebView2
+  ships with Windows 10 and 11. The look is the reason:
+  - Glass, blur, parallax, hero art and the animated threads are ordinary HTML/CSS.
+    `install/tutorial.html` already has that style.
+  - In pure-Rust toolkits (egui, Slint, iced) the same look means writing our own blur, compositing and
+    animation code.
+- Python is kept only for the model worker (torch plus faster-qwen3-tts CUDA graphs; nothing else runs
+  Qwen this fast). The host first starts `supervisor.py` as it is, then takes its routes over one at a
+  time, keeping the same paths and JSON.
+- Tray menu: Tauri's tray uses the native Win32 menu, so keep the `SetForegroundWindow`-before-popup fix
+  for the hover highlight (TODO section 2).
+- Watch out: Piper's phonemizer is espeak-ng, which is GPL-3.0. Keep it in its own process or DLL, never
+  linked into the exe.
+
+**Carries over unchanged from phase 1 to phase 2:**
+
+- The server HTTP API: `/speak`, `/health`, `/models`, `/model`, `/model/delete`, `/hardware`, `/hf/search`,
+  `/hf/download`, `/hf/cancel`, `/hf/status`, `/unload`, `/voice-settings`.
+- The quit flag (`app-quit.flag`) and what it means.
+- The single logon task, which starts the app hidden in the tray.
+- The version rules (`docs/VERSIONING.md`).
+- The installer steps: signing, SAPI registration, venv, model copy.
+
+**Replaced:**
+
+- The `helper-ui.ps1` window and its tray code.
+- `tray-helper.ps1`.
+- `kafka_tray.py` (already retired in phase 1).
+
+### Phase 3: ONNX models in-process via `ort`
+
+- LuxTTS-class and Piper-class models run inside the Rust app with no Python.
+- Python becomes an optional download for Qwen only, and the kit shrinks by gigabytes.
+- This depends on an ONNX export of LuxTTS (section 5).
+
+Not recommended: PowerShell 7 (section 1), or a .NET rewrite of the WPF window. Either one is a second
+rewrite before the Rust app.
 
 ## 3. Transport
 
@@ -96,8 +129,8 @@ Recommendation:
 - **Do not build a shared-memory PCM ring buffer.** Audio is 48 KB/s. The ring buffer only wins when
   frames are tiny and many, and here they are neither. Keep it as a note in case profiling ever says
   otherwise.
-- Do this together with the Rust supervisor (section 2, step 2), not before it. Changing the Python
-  supervisor to pipes is throw-away work.
+- Do this in phase 2 (section 2), when the Rust host owns the bridge side, not before. Changing the
+  Python supervisor to pipes is throw-away work.
 
 The pipe also fixes a security gap [code], which is the real reason to do it:
 
@@ -134,9 +167,10 @@ Fixes, in order of payoff:
 
 1. **Cap WoW's foreground FPS** (WoW: System > Advanced > Max Foreground FPS). This gives the GPU back.
    It is free; say it in Kafka Doctor and the guide.
-2. **Use LuxTTS on GPUs where Qwen runs below about 1.1x under game load** (below the pacer's margin). LuxTTS makes a whole sentence
-   in about 300 ms and needs about 0.5 GB VRAM, so the pacer never holds. A good default: suggest the
-   switch when `speed` in `/health` stays under 1.0 for several lines.
+2. **Use LuxTTS on GPUs where Qwen runs below about 1.1x under game load** (below the pacer's
+   margin). LuxTTS makes a whole sentence in about 300 ms and needs about 0.5 GB VRAM, so the pacer
+   never holds. A good default: suggest the switch when `speed` in `/health` stays under 1.0 for
+   several lines.
 3. Already done [code]: a high-priority CUDA stream (`torch.cuda.Stream(priority=-1)`) for Qwen and
    LuxTTS, and `--chunk-frames 2` / `--first-frames 2`.
 4. Transport (section 3): last. It saves a few ms.
@@ -162,7 +196,7 @@ Target: start in under 100 ms, 0 VRAM, on the CPU, in Kafka's cloned voice.
      takes under about 1 s on a 6-core CPU, it is already a 0-VRAM option for WoW players.
   2. **Export LuxTTS to ONNX.** The architecture is in this repo (`server/kafkatts/zipvoice_arch/` plus
      the Vocos head in `luxtts.py`), so the export is ours to do. Try int8 on the CPU through
-     onnxruntime, which Piper already ships. This export is also what section 2, step 3 needs.
+     onnxruntime, which Piper already ships. This export is also what phase 3 (section 2) needs.
   3. **Stream LuxTTS by clause.** It makes a whole sentence before any audio, so the first audio could
      start after the first clause instead of the first sentence [estimate: about half the first-audio
      time on long sentences].
@@ -210,9 +244,12 @@ Recommendation:
    (section 6).
 2. **Cheap latency wins.** Add the WoW FPS-cap advice to Kafka Doctor and the guide. Suggest LuxTTS when
    Qwen's speed stays under 1.0.
-3. **Finish the Alpha one-app work** (step 0): one process tree, Quit stops everything, Job Object.
+3. **Finish phase 1:**
+   - one app with its tray built in,
+   - the server on the base interpreter,
+   - Quit stops everything and leaves `app-quit.flag`.
 4. **Close the localhost POST gap** (section 3, the Python-side fix).
-5. **Rust app.** Tray, single instance, Job Object and updater, with WebView2 for the window (section 2,
-   step 1).
-6. **Rust supervisor and named-pipe transport together** (section 2, step 2, and section 3).
-7. **ONNX LuxTTS in-process via `ort`** (section 5). Quick wake only if the step 1 numbers justify it.
+5. **Phase 2: the Rust app** with Tauri 2 and a WebView2 UI. The host takes over supervision, the
+   updater and the named-pipe transport. Keep the HTTP API.
+6. **Phase 3: ONNX LuxTTS in-process via `ort`** (section 5). Quick wake only if the step 1 numbers
+   justify it.
