@@ -939,7 +939,7 @@ $xamlRaw = @'
 
                 <Border Style="{StaticResource KWellCard}" Padding="13,10">
                   <TextBlock Style="{StaticResource KTextMeta}" TextWrapping="Wrap" LineHeight="16"
-                             Text="Includes Qwen3-TTS 1.7B GPU voice, instant Kafka Piper CPU fallback, per-PC signed 64-bit Rust SAPI 5 bridge ('Spoken Players Kafka') and Voice Studio."/>
+                             Text="Includes Qwen3-TTS 1.7B GPU voice, instant Kafka Piper CPU fallback, per-PC signed 64-bit Rust SAPI 5 bridge ('Spoken Players Kafka') and the True Kafka TTS app."/>
                 </Border>
               </StackPanel>
             </Border>
@@ -2435,7 +2435,7 @@ function Show-InstallDone {
     (Find-El 'StatusTag').Text = 'COMPLETE'
     (Find-El 'StatusTag').Foreground = Brush '#4FD8A0'
     (Find-El 'StepPct').Foreground = Brush '#4FD8A0'
-    (Find-El 'StepSub').Text = "Restart WoW, type /sp, and pick '$($script:finalVoice)'. Open Voice Studio anytime from the tray."
+    (Find-El 'StepSub').Text = "Restart WoW, type /sp, and pick '$($script:finalVoice)'. Open True Kafka TTS anytime from the tray."
     (Find-El 'RunningDock').Visibility = 'Collapsed'
     (Find-El 'FailedDock').Visibility  = 'Collapsed'
     (Find-El 'DoneDock').Visibility    = 'Visible'
