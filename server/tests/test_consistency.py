@@ -308,7 +308,7 @@ def test_voice_settings_http_endpoints_and_health(tmp_path):
 
         # POST /unload via Supervisor forwards to worker (or returns unloaded cleanly when worker offline)
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-        conn.request("POST", "/unload", body=b"", headers={"Content-Length": "0"})
+        conn.request("POST", "/unload", body=b"", headers={"Content-Length": "0", "Content-Type": "application/json"})
         u_res = json.loads(conn.getresponse().read().decode())
         conn.close()
         assert u_res["ok"] is True and u_res["state"] == "unloaded"

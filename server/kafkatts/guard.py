@@ -9,14 +9,18 @@ without CORS, yet a plain form POST still arrives and runs. So:
 * A request from a browser (one that carries Origin or Sec-Fetch-* headers) may only read
   /health, which the Setup Guide polls over file://. It then gets only the fields the guide shows:
   never the last chat line, process ids or file paths.
-* A POST with a body must say Content-Type: application/json. A browser cannot send that to
-  another site without a CORS preflight, and these servers never grant one.
+* Every POST must say Content-Type: application/json. A browser cannot send that to another site
+  without a CORS preflight, and these servers never grant one.
+* Refusals are logged at most once a minute, so a page that keeps trying cannot flood server.log.
 
 The Rust bridge, True Kafka TTS (the app), Kafka Doctor and the supervisor itself send JSON with
 a loopback Host and no Origin, so none of them is affected.
 """
 from __future__ import annotations
 
+import re
+import threading
+import time
 from typing import Mapping, Optional
 
 LOOPBACK_NAMES = frozenset({"127.0.0.1", "localhost", "::1"})
@@ -29,6 +33,16 @@ PAGE_HEALTH_FIELDS = (
 
 # The one route a browser may use.
 PAGE_ROUTES = frozenset({"/health"})
+
+# A file path in an error a page may read: a drive or UNC path runs to the next quote, bracket or line
+# end (it can hold spaces, as in C:\Users\First Last\...); a POSIX one to the next space.
+_PATHS = re.compile(r"""(?:(?<!\w)[A-Za-z]:|\\\\[^\\\s'"]+)[\\/][^'"\r\n)\]>]*"""
+                    r"""|(?<![\w.:/])/[\w.\-]+/[^'"\s)\]>]*""")
+
+LOG_EVERY_S = 60.0
+_log_lock = threading.Lock()
+_logged_at: Optional[float] = None
+_held_back = 0
 
 
 def is_loopback_host(host: Optional[str]) -> bool:
@@ -64,16 +78,33 @@ def refusal(method: str, route: str, headers: Mapping[str, str]) -> Optional[tup
     if from_browser(headers) and not (method == "GET" and route in PAGE_ROUTES):
         return 403, "web pages may only read /health"
     if method == "POST":
-        try:
-            length = int(headers.get("Content-Length") or "0")
-        except ValueError:
-            length = 0
         ctype = (headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
-        if length > 0 and ctype != "application/json":
+        if ctype != "application/json":
             return 415, "send the body as Content-Type: application/json"
     return None
 
 
+def without_paths(text: str) -> str:
+    """`text` with every file path replaced, so a page cannot read the Windows user name in it."""
+    return _PATHS.sub("<path>", text)
+
+
+def refusal_to_log(now: Optional[float] = None) -> Optional[int]:
+    """None when this refusal goes unlogged (one was logged under LOG_EVERY_S ago); otherwise how
+    many went unlogged since the last one that was."""
+    global _logged_at, _held_back
+    now = time.monotonic() if now is None else now
+    with _log_lock:
+        if _logged_at is not None and now - _logged_at < LOG_EVERY_S:
+            _held_back += 1
+            return None
+        held, _logged_at, _held_back = _held_back, now, 0
+        return held
+
+
 def health_for_page(health: Mapping[str, object]) -> dict:
-    """The /health a web page gets."""
-    return {key: health[key] for key in PAGE_HEALTH_FIELDS if key in health}
+    """The /health a web page gets: the guide's fields, with no file paths in the error."""
+    page = {key: health[key] for key in PAGE_HEALTH_FIELDS if key in health}
+    if isinstance(page.get("error"), str):
+        page["error"] = without_paths(page["error"])
+    return page

@@ -45,7 +45,7 @@ from .backends import (
     gpu_lost,  # noqa: F401 - gpu_lost is used here and by the tests
     save_voice_settings,
 )
-from .guard import from_browser, health_for_page, refusal
+from .guard import from_browser, health_for_page, refusal, refusal_to_log
 from .hardware import detect_hardware
 from .pacing import SAMPLE_RATE, Cancelled
 from .prosody import HighShelf, PauseShaper, Prosody
@@ -611,8 +611,10 @@ class Handler(BaseHTTPRequestHandler):
         if refused is None:
             return False
         status, reason = refused
-        log.warning("refused %s %s from %s (Host %r, Origin %r): %s", method, route,
-                    self.address_string(), self.headers.get("Host"), self.headers.get("Origin"), reason)
+        held = refusal_to_log()
+        if held is not None:
+            log.warning("refused %s %s (Host %r, Origin %r): %s%s", method, route, self.headers.get("Host"),
+                        self.headers.get("Origin"), reason, f" ({held} more refused since the last note)" if held else "")
         self._json(status, {"ok": False, "error": reason})
         return True
 

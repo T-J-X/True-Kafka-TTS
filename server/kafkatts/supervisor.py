@@ -48,7 +48,7 @@ from .backends import (
     default_idle_unload_minutes,
     save_voice_settings,
 )
-from .guard import from_browser, health_for_page, refusal
+from .guard import from_browser, health_for_page, refusal, refusal_to_log
 from .hardware import detect_hardware
 from .httpd import END, MAX_BODY, Server, Writer, frame, to_pcm16
 from .launch import direct_python
@@ -766,8 +766,10 @@ class SupervisorHandler(BaseHTTPRequestHandler):
         if refused is None:
             return False
         status, reason = refused
-        log.warning("refused %s %s from %s (Host %r, Origin %r): %s", method, route,
-                    self.address_string(), self.headers.get("Host"), self.headers.get("Origin"), reason)
+        held = refusal_to_log()
+        if held is not None:
+            log.warning("refused %s %s (Host %r, Origin %r): %s%s", method, route, self.headers.get("Host"),
+                        self.headers.get("Origin"), reason, f" ({held} more refused since the last note)" if held else "")
         self._json(status, {"ok": False, "error": reason})
         return True
 

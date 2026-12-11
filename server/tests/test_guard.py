@@ -14,7 +14,8 @@ import pytest
 
 from kafkatts import httpd
 from kafkatts.backends import StubBackend
-from kafkatts.guard import from_browser, health_for_page, is_loopback_host, refusal
+from kafkatts import guard
+from kafkatts.guard import from_browser, health_for_page, is_loopback_host, refusal, refusal_to_log, without_paths
 from kafkatts.httpd import Service, make_server
 from kafkatts.supervisor import PiperFallback, Supervisor, Worker, make_supervisor_server
 from kafkatts.textnorm import LexiconFile
@@ -41,7 +42,10 @@ def test_other_hosts_are_not(host):
 def test_the_rules():
     ours = {"Host": "127.0.0.1:41729", "Content-Type": "application/json", "Content-Length": "12"}
     assert refusal("POST", "/speak", ours) is None
-    assert refusal("POST", "/unload", {"Host": "127.0.0.1", "Content-Length": "0"}) is None
+    assert refusal("POST", "/unload", {"Host": "127.0.0.1", "Content-Type": "application/json",
+                                       "Content-Length": "0"}) is None
+    # an empty POST must say JSON too: a very old browser sends neither Origin nor Sec-Fetch-*
+    assert refusal("POST", "/unload", {"Host": "127.0.0.1", "Content-Length": "0"})[0] == 415
     assert refusal("GET", "/hardware", {"Host": "127.0.0.1"}) is None
 
     # DNS rebinding: the page's own name, resolved to 127.0.0.1
@@ -134,8 +138,10 @@ def test_the_app_and_the_bridge_still_get_through(supervisor_port):
     # what the app sends for Free VRAM now, and an empty POST
     status, _, data = call(supervisor_port, "POST", "/unload", b"{}", JSON)
     assert status == 200 and json.loads(data)["ok"] is True
-    status, _, _ = call(supervisor_port, "POST", "/unload", b"", {"Content-Length": "0"})
+    status, _, _ = call(supervisor_port, "POST", "/unload", b"", {"Content-Length": "0", **JSON})
     assert status == 200
+    status, _, _ = call(supervisor_port, "POST", "/unload", b"", {"Content-Length": "0"})
+    assert status == 415
     # the bridge's own request line and headers (bridge/src/client.rs)
     status, _, _ = call(supervisor_port, "POST", "/speak", json.dumps({"text": "hi", "rate": 0}).encode(),
                         {"Host": "127.0.0.1:41729", **JSON, "Connection": "close"})
@@ -168,3 +174,29 @@ def test_the_worker_turns_pages_away_too(tmp_path, monkeypatch):
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.mark.parametrize("error, hidden", [
+    (r"ValueError: C:\Users\First Last\AppData\Local\KafkaTTS\models\x is a 'base' model", "First Last"),
+    (r"cannot open 'C:\Users\someone\ref.wav': no such file", "someone"),
+    (r"share \\server\people\someone\voice.onnx is gone", "someone"),
+    ("FileNotFoundError: /home/someone/.cache/model.bin", "someone"),
+])
+def test_a_page_never_reads_a_path(error, hidden):
+    page = health_for_page({"state": "error", "error": error})
+    assert hidden not in page["error"] and "<path>" in page["error"]
+
+
+def test_errors_without_paths_read_the_same():
+    for text in ("the stub was told to fail (--stub-fail)", "CUDA out of memory: 4.2 GB asked, 1.1 GB free",
+                 "see https://huggingface.co/owner/repo for the licence", "loading took 12/40 s"):
+        assert without_paths(text) == text
+
+
+def test_refusals_are_logged_once_a_minute(monkeypatch):
+    monkeypatch.setattr(guard, "_logged_at", None)
+    monkeypatch.setattr(guard, "_held_back", 0)
+    assert refusal_to_log(now=1000.0) == 0          # the first is logged
+    assert refusal_to_log(now=1001.0) is None       # then held back
+    assert refusal_to_log(now=1030.0) is None
+    assert refusal_to_log(now=1061.0) == 2          # a minute on: logged, with how many were held back
