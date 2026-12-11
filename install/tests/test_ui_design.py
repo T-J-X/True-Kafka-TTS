@@ -216,14 +216,30 @@ def test_alternate_scenes_belong_to_a_screen_and_stay_out_of_the_screenshots():
     pick = re.search(r"^function Get-HeroPick.*?^}$", block, re.S | re.M)
     assert pick, "Get-HeroPick not found"
     assert "KAFKA_UI_SHOT" in pick.group(0) and "Test-Path" in pick.group(0) and "heroPick[$Id] = $pick" in pick.group(0)
+    assert "KAFKA_UI_HERO" in pick.group(0), "a screenshot run cannot ask for an alternate scene (KAFKA_UI_HERO)"
     assert "$pick = Get-HeroPick $Id" in block and "Set-HeroSlot $new $pick" in block
+
+
+def test_every_alternate_scene_has_its_own_screenshot():
+    """The screenshot runs show the main scenes, so each alternate gets a shot of its own (Hero = '<id>_altN' sets
+    KAFKA_UI_HERO) that must come up in 3D: an alternate that fails to load in the window then fails CI too."""
+    checks = (INSTALL / "tests" / "ui_checks.ps1").read_bytes().decode("ascii").replace("\r\n", "\n")
+    assert "$env:KAFKA_UI_HERO = " in checks, "ui_checks.ps1 never sets KAFKA_UI_HERO for a shot"
+    for key in hero_specs():
+        alt = re.match(r"(\w+?)_alt\d+$", key)
+        if not alt:
+            continue
+        shot = re.search(r"@\{[^}]*Hero = '" + re.escape(key) + r"';[^}]*\}", checks)
+        assert shot, f"ui_checks.ps1 has no shot with Hero = '{key}'"
+        want = f"Expect = 'ui-info: hero {alt.group(1)} 3d ({key})'"
+        assert want in shot.group(0), f"{key}: its shot should say {want}"
 
 
 def test_every_3d_expectation_has_its_cut_out():
     """ui_checks.ps1 expects 'hero X 3d' on the Windows screens job: X shows layered only with its _clean.jpg and
     _mask.png beside the art (Set-HeroSlot shows it 'flat' otherwise), so expect it only once both are in."""
     checks = (INSTALL / "tests" / "ui_checks.ps1").read_bytes().decode("ascii").replace("\r\n", "\n")
-    expected = re.findall(r"ui-info: hero (\w+) 3d", checks)
+    expected = re.findall(r"ui-info: hero (\w+) 3d", checks) + re.findall(r"ui-info: hero \w+ 3d \((\w+)\)", checks)
     assert expected, "ui_checks.ps1 expects no hero in 3d"
     specs = hero_specs()
     for hero in expected:

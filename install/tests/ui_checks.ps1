@@ -131,6 +131,9 @@ if (-not $NoShots) {
            Releases = $true; Expect = 'ui-info: update ready kit-v0.12.0' },
         @{ Name = 'installer';           Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = '';
            Expect = 'ui-info: hero install 3d' },
+        # The install screen's second scene: a window picks one scene per launch, so name it to check it renders
+        @{ Name = 'installer-balcony';   Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = '';
+           Hero = 'install_alt1'; Expect = 'ui-info: hero install 3d (install_alt1)' },
         @{ Name = 'installer-progress';  Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = 'progress' },
         @{ Name = 'installer-done';      Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = 'done' },
         @{ Name = 'installer-failed';    Script = 'installer-ui.ps1'; Args = @('-PreviewOnly');           Tab = '';  Theme = '';      Panel = 'failed' },
@@ -151,13 +154,14 @@ if (-not $NoShots) {
         $env:KAFKA_UI_TAB = $shot.Tab
         $env:KAFKA_UI_THEME = $shot.Theme
         $env:KAFKA_UI_PANEL = $shot.Panel
+        $env:KAFKA_UI_HERO = [string]$shot['Hero']
         $argList = @('-STA', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $install $shot.Script)`"") + $shot.Args
         $errFile = Join-Path $OutDir "$($shot.Name).stderr.txt"
         $proc = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argList -PassThru -WindowStyle Hidden `
             -RedirectStandardError $errFile -RedirectStandardOutput (Join-Path $OutDir "$($shot.Name).stdout.txt")
         $exited = $proc.WaitForExit(120000)
         if (-not $exited) { try { $proc.Kill() } catch { } }
-        $env:KAFKA_UI_SHOT = ''; $env:KAFKA_UI_TAB = ''; $env:KAFKA_UI_THEME = ''; $env:KAFKA_UI_PANEL = ''; $env:KAFKA_UI_RELEASES = ''
+        $env:KAFKA_UI_SHOT = ''; $env:KAFKA_UI_TAB = ''; $env:KAFKA_UI_THEME = ''; $env:KAFKA_UI_PANEL = ''; $env:KAFKA_UI_RELEASES = ''; $env:KAFKA_UI_HERO = ''
         $detail = ''
         if (Test-Path -LiteralPath "$png.err") { $detail += (Get-Content -LiteralPath "$png.err" -Raw) }
         if (Test-Path -LiteralPath $errFile) { $detail += ((Get-Content -LiteralPath $errFile -Raw) -replace '\s+', ' ') }

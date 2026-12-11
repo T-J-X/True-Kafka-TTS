@@ -2266,10 +2266,14 @@ function Update-HeroLens {
 function Get-HeroPick([string]$Id) {
     # The scene this window shows for a screen: the main one or one of its alternates whose art is on disk (the
     # downloader runs before the kit is installed and only has the main art). The screenshot runs always take the
-    # main one, so the pictures CI checks stay the same.
+    # main one, so the pictures CI checks stay the same, unless the run names one of the screen's alternates
+    # (KAFKA_UI_HERO = '<id>_altN') to check that scene in the window too.
     if ($script:heroPick.ContainsKey($Id)) { return $script:heroPick[$Id] }
     $pick = $Id
-    if (-not $env:KAFKA_UI_SHOT) {
+    $want = [string]$env:KAFKA_UI_HERO
+    if ($want -and $want -match ('^' + [regex]::Escape($Id) + '_alt\d+$') -and $script:HeroSpec.ContainsKey($want)) {
+        $pick = $want
+    } elseif (-not $env:KAFKA_UI_SHOT) {
         $alts = @($script:HeroSpec.Keys | Where-Object { $_ -match ('^' + [regex]::Escape($Id) + '_alt\d+$') } | Sort-Object |
             Where-Object { Test-Path -LiteralPath (Join-Path $Assets $script:HeroSpec[$_].Art) })
         if ($alts.Count -gt 0) {
