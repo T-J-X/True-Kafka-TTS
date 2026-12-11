@@ -1628,16 +1628,11 @@ $xamlRaw = @'
             <!-- ========================================================== -->
             <!-- TAB 3: MODELS (Hugging Face Voice Model Swapper + Offload) -->
             <!-- ========================================================== -->
-            <Grid x:Name="PanelModels" Visibility="Collapsed">
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-              </Grid.RowDefinitions>
-
-              <Grid Grid.Row="0" Margin="2,0,2,12">
+            <!-- The tab scrolls: the three models, then voice stability and memory, then the Hugging Face search -->
+            <ScrollViewer x:Name="PanelModels" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Focusable="False">
+             <StackPanel Margin="0,0,10,0">
+              <Grid Margin="2,0,2,12">
                 <StackPanel>
                   <TextBlock Text="Voice model swapper" Style="{StaticResource KTextHeading}" Foreground="{DynamicResource ThemeInkHi}"/>
                   <TextBlock Text="Hot-swap Kafka models from Hugging Face. Switching offloads 100% of the old model's VRAM."
@@ -1648,7 +1643,7 @@ $xamlRaw = @'
               </Grid>
 
               <!-- Model Card 0: Qwen3-TTS 1.7B -->
-              <Border x:Name="ModelCard0" Grid.Row="1" Style="{StaticResource KCard}" Padding="16,12" Margin="0,0,0,10"
+              <Border x:Name="ModelCard0" Style="{StaticResource KCard}" Padding="16,12" Margin="0,0,0,10"
                       Background="{DynamicResource ThemeGlassRaised}" BorderBrush="{DynamicResource ThemeEdge}">
                 <Grid>
                   <Grid.ColumnDefinitions>
@@ -1678,7 +1673,7 @@ $xamlRaw = @'
               </Border>
 
               <!-- Model Card 1: Qwen3-TTS 0.6B -->
-              <Border x:Name="ModelCard1" Grid.Row="2" Style="{StaticResource KCard}" Padding="16,12" Margin="0,0,0,10"
+              <Border x:Name="ModelCard1" Style="{StaticResource KCard}" Padding="16,12" Margin="0,0,0,10"
                       Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeEdge}">
                 <Grid>
                   <Grid.ColumnDefinitions>
@@ -1708,7 +1703,7 @@ $xamlRaw = @'
               </Border>
 
               <!-- Model Card 2: LuxTTS Turbo -->
-              <Border x:Name="ModelCard2" Grid.Row="3" Style="{StaticResource KCard}" Padding="16,12" Margin="0,0,0,10"
+              <Border x:Name="ModelCard2" Style="{StaticResource KCard}" Padding="16,12" Margin="0,0,0,10"
                       Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeEdge}">
                 <Grid>
                   <Grid.ColumnDefinitions>
@@ -1737,13 +1732,115 @@ $xamlRaw = @'
                 </Grid>
               </Border>
 
+              <!-- Voice stability (GET/POST /voice-settings: consistency) and memory (POST /unload, idle_unload_minutes).
+                   The chip in use gets the raised fill and accent edge (Set-ChipRow). -->
+              <Border x:Name="StabilityCard" Style="{StaticResource KCard}" Padding="16,12" Margin="0,0,0,10"
+                      Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeEdge}">
+                <StackPanel>
+                  <Grid>
+                    <TextBlock Text="VOICE STABILITY" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeInkMuted}" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="StabilityNowText" Text="Checking..." Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeAccent}"
+                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  </Grid>
+                  <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button x:Name="StabilitySteadyBtn" Content="Steady" Style="{StaticResource KBtnChip}" Margin="0,0,8,0"
+                            ToolTip="The same line comes out the same way every time"/>
+                    <Button x:Name="StabilityBalancedBtn" Content="Balanced" Style="{StaticResource KBtnChip}" Margin="0,0,8,0"
+                            ToolTip="A little variety, still close to her reference clip (default)"/>
+                    <Button x:Name="StabilityExpressiveBtn" Content="Expressive" Style="{StaticResource KBtnChip}"
+                            ToolTip="More feeling and more variety from line to line"/>
+                  </StackPanel>
+                  <TextBlock x:Name="StabilityHintText" Text="Qwen models only. A change reloads the voice; Piper speaks until it is back."
+                             Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInkMuted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+
+                  <Border Height="1" Background="{DynamicResource ThemeHairline}" Margin="0,12,0,12"/>
+
+                  <Grid>
+                    <TextBlock Text="MEMORY" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeInkMuted}" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="MemoryNoteText" Text="Checking..." Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeAccent}"
+                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="FreeVramBtn" Grid.Column="0" Content="FREE VRAM NOW" Style="{StaticResource KBtnGlass}" Height="28" Padding="12,0"
+                            Foreground="{DynamicResource ThemeInkHi}" Background="{DynamicResource ThemeGlassRaised}" BorderBrush="{DynamicResource ThemeEdge}"
+                            ToolTip="Unload the voice model now. The next line loads it again."/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                      <TextBlock Text="Unload when idle" Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInk}"
+                                 VerticalAlignment="Center" Margin="0,0,8,0"/>
+                      <Button x:Name="IdleOffBtn" Content="Never" Style="{StaticResource KBtnChip}" Margin="0,0,6,0" ToolTip="Keep the voice loaded"/>
+                      <Button x:Name="Idle5Btn" Content="5 min" Style="{StaticResource KBtnChip}" Margin="0,0,6,0" ToolTip="Unload after 5 idle minutes"/>
+                      <Button x:Name="Idle10Btn" Content="10 min" Style="{StaticResource KBtnChip}" Margin="0,0,6,0"
+                              ToolTip="Unload after 10 idle minutes (good for a GPU model)"/>
+                      <Button x:Name="Idle30Btn" Content="30 min" Style="{StaticResource KBtnChip}" ToolTip="Unload after 30 idle minutes"/>
+                    </StackPanel>
+                  </Grid>
+                  <TextBlock Text="VRAM in use: LuxTTS about 0.5 GB, Qwen 0.6B about 2.2 GB, Qwen 1.7B about 4.2 GB. Piper and the bridge use none."
+                             Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInkMuted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                </StackPanel>
+              </Border>
+
+              <!-- Find more voices: this PC (GET /hardware), a Hugging Face search (GET /hf/search), and one download at a
+                   time (POST /hf/download, GET /hf/status, POST /hf/cancel). Result rows are built by Show-HfResults. -->
+              <Border x:Name="HfCard" Style="{StaticResource KCard}" Padding="16,12" Margin="0,0,0,10"
+                      Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeEdge}">
+                <StackPanel>
+                  <Grid>
+                    <TextBlock Text="Find more voices" Style="{StaticResource KTextHeading}" FontSize="13" Foreground="{DynamicResource ThemeInkHi}"
+                               VerticalAlignment="Center"/>
+                    <TextBlock Text="HUGGING FACE" Style="{StaticResource KTextLabel}" Foreground="{DynamicResource ThemeInkMuted}"
+                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  </Grid>
+                  <TextBlock x:Name="HfHardwareText" Text="This PC: checking..." Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInk}"
+                             Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                  <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="HfSearchBox" Grid.Column="0" Style="{StaticResource KInput}"
+                             Background="{DynamicResource ThemeWell}" Foreground="{DynamicResource ThemeInkHi}"
+                             BorderBrush="{DynamicResource ThemeHairline}" CaretBrush="{DynamicResource ThemeAccent}"
+                             ToolTip="Search text-to-speech models. Leave it empty for the most downloaded. Press Enter to search."/>
+                    <Button x:Name="HfSearchBtn" Grid.Column="1" Content="SEARCH" Style="{StaticResource KBtnGlass}" MinWidth="104" Padding="14,0" Margin="8,0,0,0"
+                            Foreground="{DynamicResource ThemeInkHi}" Background="{DynamicResource ThemeGlassRaised}" BorderBrush="{DynamicResource ThemeEdge}"
+                            ToolTip="Search Hugging Face and check each model against this PC"/>
+                  </Grid>
+                  <CheckBox x:Name="HfShowAllCheck" Style="{StaticResource KCheck}" Content="Also show models Kafka cannot use" Margin="0,8,0,0"
+                            ToolTip="Models without voice cloning can be downloaded, but Kafka cannot speak with them"/>
+                  <Grid x:Name="HfProgRow" Margin="0,10,0,0" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Border x:Name="HfProgTrack" Grid.Row="0" Height="4" CornerRadius="2" Background="#24314A" ClipToBounds="True" VerticalAlignment="Center">
+                      <Border x:Name="HfProgFill" HorizontalAlignment="Left" Width="8" Height="4" CornerRadius="2" Background="{DynamicResource ThemeAccent}"/>
+                    </Border>
+                    <TextBlock x:Name="HfProgText" Grid.Row="1" Text="Downloading..." Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeAccent}"
+                               Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                    <Button x:Name="HfCancelBtn" Grid.Column="1" Grid.RowSpan="2" Content="Cancel" Style="{StaticResource KBtnGhost}" Margin="8,0,-12,0"
+                            Foreground="{DynamicResource ThemeInk}" ToolTip="Stop this download"/>
+                  </Grid>
+                  <TextBlock x:Name="HfStatusText" Text="Search to see which models run well on this PC." Style="{StaticResource KTextMeta}"
+                             Foreground="{DynamicResource ThemeInkMuted}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                  <StackPanel x:Name="HfResultsList" Margin="0,8,0,0"/>
+                  <TextBlock Text="Kafka speaks with Qwen3-TTS Base and LuxTTS models: they clone her from refs\kafka_ref_clean.wav, so they can say Use. Other models need a new server backend first, so they are Download only."
+                             Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInkMuted}" TextWrapping="Wrap" LineHeight="16" Margin="0,4,0,0"/>
+                </StackPanel>
+              </Border>
+
               <!-- Reference & offload note -->
-              <Border Grid.Row="4" VerticalAlignment="Bottom" Style="{StaticResource KCard}" Padding="16,12"
+              <Border Style="{StaticResource KCard}" Padding="16,12"
                       Background="{DynamicResource ThemeGlass}" BorderBrush="{DynamicResource ThemeHairline}">
-                <TextBlock Text="All models clone directly from your bundled Kafka clip (refs\kafka_ref_clean.wav) with zero Hugging Face login. Only one model is ever loaded in VRAM at a time."
+                <TextBlock Text="Every model clones Kafka from the bundled clip (refs\kafka_ref_clean.wav). Only one model is loaded in VRAM at a time."
                            Style="{StaticResource KTextMeta}" Foreground="{DynamicResource ThemeInkMuted}" TextWrapping="Wrap" LineHeight="16"/>
               </Border>
-            </Grid>
+             </StackPanel>
+            </ScrollViewer>
           </Grid>
 
           <!-- ROW 4: what WoW last did, the composer's keys, and the project link -->
@@ -3243,6 +3340,7 @@ function Update-ModelsPanel {
     $list = @(Get-LiveModels)
     if ($list.Count -eq 0) {
         (Find-El 'ModelsNoteText').Text = 'Start server to swap models'
+        Update-StudioExtras $false
         return
     }
     $anyDl = $false
@@ -3314,6 +3412,7 @@ function Update-ModelsPanel {
         (Find-El 'ModelsNoteText').Text = if ($activeItem) { "Active: $($activeItem.name)" } else { "1 active  $dot  Piper covers swaps" }
         $pollTimer.Interval = [TimeSpan]::FromMilliseconds(3500)
     }
+    Update-StudioExtras $true
 }
 
 for ($mi = 0; $mi -lt 3; $mi++) {
@@ -3337,6 +3436,681 @@ for ($mi = 0; $mi -lt 3; $mi++) {
             Update-ModelsPanel
         }
     }.GetNewClosure())
+}
+
+# ---- Models tab extras: Hugging Face search, voice stability and memory ----
+# Each call to the local server goes out as a background WebClient request, and a timer picks the answer up on the
+# window's thread (the way the update check works). A slow answer (the hardware probe, a Hugging Face search, a
+# download that first checks the repo) never freezes the window, and every call gives up after its own timeout.
+$script:studioCalls = @{}
+$studioCallPoll = New-Object Windows.Threading.DispatcherTimer
+$studioCallPoll.Interval = [TimeSpan]::FromMilliseconds(250)
+
+# A property of a parsed JSON reply, or $null when the reply or the property is missing.
+function Get-JsonProp($Obj, [string]$Name) {
+    if ($null -eq $Obj) { return $null }
+    $p = $Obj.PSObject.Properties[$Name]
+    if ($null -eq $p) { return $null }
+    return $p.Value
+}
+
+# Why a call failed, in a few words: the server's own error when it gave one.
+function Get-CallError($Reply, [int]$Code, [string]$Err) {
+    $e = "$(Get-JsonProp $Reply 'error')"
+    if ($e) { return $e }
+    if ($Code -gt 0) { return "HTTP $Code" }
+    if ($Err) { return $Err }
+    return 'no answer'
+}
+
+# Previews and CI shots have no server: they get fixed answers in the same shapes as server/kafkatts.
+function Get-StudioPreviewReply([string]$Route, $Body) {
+    $gpu = [pscustomobject]@{ name = 'NVIDIA GeForce RTX 3070 Ti'; vram_total_gb = 8.0; vram_free_gb = 6.4; cuda_available = $true; driver = '560.94'; count = 1 }
+    $hw = [pscustomobject]@{
+        gpu = $gpu
+        cpu = [pscustomobject]@{ name = 'AMD Ryzen 7 5800X 8-Core Processor'; physical_cores = 8; logical_threads = 16 }
+        ram = [pscustomobject]@{ total_gb = 31.9; available_gb = 18.2 }
+        disk_free_gb = 212.5
+    }
+    if ($Route -eq '/hardware') { return $hw }
+    if ($Route -eq '/voice-settings') {
+        if ($null -ne $Body) {
+            $cons = if ($Body.ContainsKey('consistency')) { "$($Body.consistency)" } else { 'consistent' }
+            $idle = if ($Body.ContainsKey('idle_unload_minutes')) { [double]$Body.idle_unload_minutes } else { 0.0 }
+            return [pscustomobject]@{ ok = $true; consistency = $cons; seed = 1234; idle_unload_minutes = $idle; restarting = $Body.ContainsKey('consistency') }
+        }
+        return [pscustomobject]@{ consistency = 'consistent'; seed = 1234; idle_unload_minutes = 0.0; presets = @('deterministic', 'consistent', 'expressive') }
+    }
+    if ($Route -eq '/unload') { return [pscustomobject]@{ ok = $true; state = 'unloaded' } }
+    if ($Route -eq '/hf/cancel') { return [pscustomobject]@{ ok = $true; cancelled = $true } }
+    if ($Route -eq '/hf/download') { return [pscustomobject]@{ ok = $true; repo = "$($Body.repo)"; status = "Downloading $($Body.repo)..." } }
+    if ($Route -eq '/hf/status') { return [pscustomobject]@{ downloading = $false; repo = $null; pct = 0; status = ''; error = ''; installed_hf = @() } }
+    if ($Route -eq '/model') { return [pscustomobject]@{ ok = $true; action = 'switched'; model = "$($Body.id)" } }
+    if ($Route -like '/hf/search*') {
+        $row = {
+            param($repo, $level, $label, $w, $v, $rt, $inst, $id, $gated, $lic)
+            [pscustomobject]@{
+                repo = $repo; author = $repo.Split('/')[0]; name = $repo.Split('/')[1]; downloads = 1000; likes = 10
+                tags = @('text-to-speech', "license:$lic"); gated = $gated; weights_gb = $w; est_vram_gb = $v
+                compat_level = $level; compat_label = $label; compat_reason = $label; lightweight = $false; zero_vram = $false
+                runtime_support = $rt; runtime_label = $rt; installed = $inst; active = $false; downloading = $false
+                download_pct = $(if ($inst) { 100 } else { 0 }); local_id = $id
+            }
+        }
+        return [pscustomobject]@{ ok = $true; query = ''; hardware = $hw; results = @(
+            (& $row 'Qwen/Qwen3-TTS-12Hz-0.6B-Base' 'fits' 'FITS VRAM' 1.8 2.65 'native_qwen' $false 'qwen-0.6b' $false 'apache-2.0'),
+            (& $row 'YatharthS/LuxTTS' 'fits' 'FITS VRAM' 0.48 1.0 'native_luxtts' $true 'luxtts' $false 'apache-2.0'),
+            (& $row 'Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice' 'tight' 'TIGHT WITH WOW' 4.2 5.65 'external_only' $false 'hf:Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice' $false 'apache-2.0'),
+            (& $row 'example/gated-tts' 'too_large' 'GATED' 2.0 2.9 'external_only' $false 'hf:example/gated-tts' $true 'other')
+        ) }
+    }
+    return $null
+}
+
+# Starts one call. $Key keeps one call of a kind in flight; $Done runs on the window's thread with
+# (reply, HTTP status, error text): status 0 means no answer (server offline or timed out).
+function Start-StudioCall([string]$Key, [string]$Method, [string]$Route, $Body, [int]$TimeoutSec, [scriptblock]$Done) {
+    if ($script:studioCalls.ContainsKey($Key)) { return $false }
+    if ($PreviewState -ne 'auto') {
+        try { & $Done (Get-StudioPreviewReply $Route $Body) 200 '' } catch { }
+        return $true
+    }
+    $wc = $null
+    try {
+        # .NET Framework allows two open connections per host: a search and a hardware probe would then hold the
+        # health poll (Get-LiveHealth) back until it timed out, and the window would read the server as offline
+        $sp = [Net.ServicePointManager]::FindServicePoint((New-Object Uri("http://127.0.0.1:$Port/")))
+        if ($sp.ConnectionLimit -lt 16) { $sp.ConnectionLimit = 16 }
+        $wc = New-Object Net.WebClient
+        $wc.Proxy = $null
+        $wc.Encoding = [Text.Encoding]::UTF8
+        $uri = "http://127.0.0.1:$Port$Route"
+        if ($Method -eq 'POST') {
+            $json = if ($null -ne $Body) { ConvertTo-Json -InputObject $Body -Compress } else { '{}' }
+            $wc.Headers.Add('Content-Type', 'application/json')
+            $task = $wc.UploadStringTaskAsync($uri, 'POST', $json)
+        } else {
+            $task = $wc.DownloadStringTaskAsync($uri)
+        }
+        $script:studioCalls[$Key] = @{ Client = $wc; Task = $task; Started = [DateTime]::Now; Timeout = $TimeoutSec; Done = $Done }
+        $studioCallPoll.Start()
+    } catch {
+        try { if ($wc) { $wc.Dispose() } } catch { }
+        try { & $Done $null 0 $_.Exception.Message } catch { }
+    }
+    return $true
+}
+
+function Complete-StudioCalls {
+    foreach ($key in @($script:studioCalls.Keys)) {
+        $c = $script:studioCalls[$key]
+        $t = $c.Task
+        if (-not $t.IsCompleted) {
+            if (([DateTime]::Now - $c.Started).TotalSeconds -lt $c.Timeout) { continue }
+            $script:studioCalls.Remove($key)
+            try { $c.Client.CancelAsync(); $c.Client.Dispose() } catch { }
+            try { & $c.Done $null 0 'timed out' } catch { }
+            continue
+        }
+        $script:studioCalls.Remove($key)
+        $reply = $null; $code = 0; $err = ''
+        try {
+            if ("$($t.Status)" -eq 'RanToCompletion') {
+                $code = 200
+                $reply = "$($t.Result)" | ConvertFrom-Json
+            } elseif ($null -ne $t.Exception) {
+                $ex = $t.Exception.InnerException
+                if ($null -eq $ex) { $ex = $t.Exception }
+                $err = $ex.Message
+                # The server answers errors (403 gated, 409 busy, 502 Hugging Face down) with a JSON body too
+                if ($ex -is [Net.WebException] -and $null -ne $ex.Response) {
+                    $code = [int]$ex.Response.StatusCode
+                    $sr = New-Object IO.StreamReader($ex.Response.GetResponseStream())
+                    try { $reply = $sr.ReadToEnd() | ConvertFrom-Json } catch { } finally { $sr.Close() }
+                }
+            }
+        } catch { if (-not $err) { $err = $_.Exception.Message } }
+        try { $c.Client.Dispose() } catch { }
+        try { & $c.Done $reply $code $err } catch {
+            if ($env:KAFKA_UI_SHOT) { [Console]::Out.WriteLine("ui-warn: models call ${key}: $($_.Exception.Message)") }
+        }
+    }
+    if ($script:studioCalls.Count -eq 0) { $studioCallPoll.Stop() }
+}
+$studioCallPoll.Add_Tick({ Complete-StudioCalls })
+
+# ---- This PC (GET /hardware) ----
+$script:hwInfo = $null
+$script:hwAt = [DateTime]::MinValue
+
+function Format-HardwareLine($Hw) {
+    $dot = [char]0x00B7
+    if ($null -eq $Hw) { return 'This PC: start the server to check it' }
+    $parts = New-Object System.Collections.Generic.List[string]
+    $gpu = Get-JsonProp $Hw 'gpu'
+    $gName = "$(Get-JsonProp $gpu 'name')" -replace '^NVIDIA GeForce ', '' -replace '^NVIDIA ', ''
+    $vram = [double](Get-JsonProp $gpu 'vram_total_gb')
+    if ($gName -and $gName -ne 'None / Unknown') {
+        if (Get-JsonProp $gpu 'cuda_available') { [void]$parts.Add("$gName $([Math]::Round($vram, 1)) GB VRAM") }
+        else { [void]$parts.Add("$gName (no CUDA)") }
+    } else {
+        [void]$parts.Add('No GPU found')
+    }
+    $threads = Get-JsonProp (Get-JsonProp $Hw 'cpu') 'logical_threads'
+    if ($threads) { [void]$parts.Add("CPU $threads threads") }
+    $ram = Get-JsonProp (Get-JsonProp $Hw 'ram') 'total_gb'
+    if ($ram) { [void]$parts.Add("$([Math]::Round([double]$ram, 1)) GB RAM") }
+    $disk = Get-JsonProp $Hw 'disk_free_gb'
+    if ($disk) { [void]$parts.Add("$([Math]::Round([double]$disk)) GB free disk") }
+    return 'This PC: ' + ($parts -join "  $dot  ")
+}
+
+function Show-Hardware {
+    (Find-El 'HfHardwareText').Text = Format-HardwareLine $script:hwInfo
+}
+
+function Request-Hardware {
+    [void](Start-StudioCall 'hardware' 'GET' '/hardware' $null 15 {
+        param($reply, $code, $err)
+        $script:hwAt = [DateTime]::Now
+        if ($code -eq 200 -and $null -ne $reply) { $script:hwInfo = $reply; Show-Hardware }
+        elseif ($null -eq $script:hwInfo) { (Find-El 'HfHardwareText').Text = 'This PC: could not read it just now. It is tried again in a minute.' }
+    })
+}
+
+# ---- Voice stability and memory (GET/POST /voice-settings, POST /unload) ----
+# The server's consistency presets (server/kafkatts/backends.py CONSISTENCY_PRESETS) under plain names.
+$script:stabilityPresets = [ordered]@{
+    deterministic = @{ Name = 'Steady';     Btn = 'StabilitySteadyBtn' }
+    consistent    = @{ Name = 'Balanced';   Btn = 'StabilityBalancedBtn' }
+    expressive    = @{ Name = 'Expressive'; Btn = 'StabilityExpressiveBtn' }
+}
+$script:idleChips = [ordered]@{ 'IdleOffBtn' = 0; 'Idle5Btn' = 5; 'Idle10Btn' = 10; 'Idle30Btn' = 30 }
+$script:voiceSettings = $null
+$script:voiceSettingsAt = [DateTime]::MinValue
+
+function Get-StabilityName([string]$Preset) {
+    $key = "$Preset".Trim().ToLower()
+    if ($script:stabilityPresets.Contains($key)) { return $script:stabilityPresets[$key].Name }
+    return ''
+}
+
+function Format-IdleNote($Minutes) {
+    if ($null -eq $Minutes) { return '' }
+    $m = [double]$Minutes
+    if ($m -le 0) { return 'Stays loaded' }
+    return "Unloads after $([Math]::Round($m, 1)) idle min"
+}
+
+# One row of chips: the chip in use gets the raised fill, the accent edge and bright text.
+function Set-ChipRow([string[]]$Names, [string]$OnName) {
+    foreach ($n in $Names) {
+        $b = Find-El $n
+        if ($n -eq $OnName) {
+            Set-ThemeBrush $b 'Fill' 'ThemeGlassRaised'; Set-ThemeBrush $b 'Edge' 'ThemeAccent'; Set-ThemeBrush $b 'Ink' 'ThemeInkHi'
+        } else {
+            Set-ThemeBrush $b 'Fill' 'ThemeChip'; Set-ThemeBrush $b 'Edge' 'ThemeHairline'; Set-ThemeBrush $b 'Ink' 'ThemeInk'
+        }
+    }
+}
+
+function Show-VoiceSettings {
+    $vs = $script:voiceSettings
+    $stabBtns = @($script:stabilityPresets.Values | ForEach-Object { $_.Btn })
+    $idleBtns = @($script:idleChips.Keys)
+    if ($null -eq $vs) {
+        Set-ChipRow $stabBtns ''
+        Set-ChipRow $idleBtns ''
+        return
+    }
+    $cons = "$(Get-JsonProp $vs 'consistency')".Trim().ToLower()
+    $name = Get-StabilityName $cons
+    Set-ChipRow $stabBtns $(if ($name) { $script:stabilityPresets[$cons].Btn } else { '' })
+    (Find-El 'StabilityNowText').Text = if ($name) { "Now: $name" } else { "Now: $cons" }
+    Set-ThemeBrush (Find-El 'StabilityNowText') 'Ink' 'ThemeAccent'
+
+    $idle = Get-JsonProp $vs 'idle_unload_minutes'
+    $onIdle = ''
+    if ($null -ne $idle) {
+        foreach ($k in $script:idleChips.Keys) { if ([double]$script:idleChips[$k] -eq [double]$idle) { $onIdle = $k } }
+    }
+    Set-ChipRow $idleBtns $onIdle
+    (Find-El 'MemoryNoteText').Text = Format-IdleNote $idle
+    Set-ThemeBrush (Find-El 'MemoryNoteText') 'Ink' 'ThemeAccent'
+}
+
+function Request-VoiceSettings {
+    [void](Start-StudioCall 'voice-settings' 'GET' '/voice-settings' $null 5 {
+        param($reply, $code, $err)
+        $script:voiceSettingsAt = [DateTime]::Now
+        if ($code -eq 200 -and $null -ne $reply) { $script:voiceSettings = $reply; Show-VoiceSettings }
+    })
+}
+
+function Set-VoiceStability([string]$Preset) {
+    $name = Get-StabilityName $Preset
+    (Find-El 'StabilityNowText').Text = "Setting $name..."
+    $started = Start-StudioCall 'voice-settings-set' 'POST' '/voice-settings' @{ consistency = $Preset } 15 {
+        param($reply, $code, $err)
+        $hint = Find-El 'StabilityHintText'
+        if ($code -eq 200 -and $null -ne $reply -and (Get-JsonProp $reply 'ok')) {
+            $script:voiceSettings = $reply
+            $script:voiceSettingsAt = [DateTime]::Now
+            Show-VoiceSettings
+            $now = Get-StabilityName "$(Get-JsonProp $reply 'consistency')"
+            if (Get-JsonProp $reply 'restarting') {
+                $hint.Text = "Reloading the voice as $now. Piper speaks until it is back."
+                Set-ThemeBrush $hint 'Ink' 'ThemeWarn'
+            } else {
+                $hint.Text = "Voice stability is $now."
+                Set-ThemeBrush $hint 'Ink' 'ThemeOk'
+            }
+            Update-LiveStatus
+        } else {
+            $why = if ($code -eq 0) { 'The server did not answer. Click Start above first.' } else { "Not saved: $(Get-CallError $reply $code $err)" }
+            $hint.Text = $why
+            Set-ThemeBrush $hint 'Ink' 'ThemeBad'
+            Show-VoiceSettings
+        }
+    }
+    if (-not $started) { (Find-El 'StabilityNowText').Text = 'Still saving...' }
+}
+
+function Set-IdleUnload([double]$Minutes) {
+    (Find-El 'MemoryNoteText').Text = 'Saving...'
+    [void](Start-StudioCall 'idle-set' 'POST' '/voice-settings' @{ idle_unload_minutes = $Minutes } 10 {
+        param($reply, $code, $err)
+        if ($code -eq 200 -and $null -ne $reply -and (Get-JsonProp $reply 'ok')) {
+            $script:voiceSettings = $reply
+            $script:voiceSettingsAt = [DateTime]::Now
+            Show-VoiceSettings
+        } else {
+            Show-VoiceSettings
+            (Find-El 'MemoryNoteText').Text = if ($code -eq 0) { 'Server offline' } else { 'Not saved' }
+            Set-ThemeBrush (Find-El 'MemoryNoteText') 'Ink' 'ThemeBad'
+        }
+    })
+}
+
+function Invoke-FreeVram {
+    $btn = Find-El 'FreeVramBtn'
+    $btn.IsEnabled = $false
+    (Find-El 'MemoryNoteText').Text = 'Freeing VRAM...'
+    [void](Start-StudioCall 'unload' 'POST' '/unload' @{} 15 {
+        param($reply, $code, $err)
+        (Find-El 'FreeVramBtn').IsEnabled = $true
+        $note = Find-El 'MemoryNoteText'
+        if ($code -eq 200 -and $null -ne $reply -and (Get-JsonProp $reply 'ok')) {
+            $note.Text = 'VRAM freed. The next line loads the voice again.'
+            Set-ThemeBrush $note 'Ink' 'ThemeOk'
+            $script:hwAt = [DateTime]::MinValue   # free VRAM changed: read the PC again
+        } else {
+            $note.Text = if ($code -eq 0) { 'Server offline' } else { "Could not free VRAM: $(Get-CallError $reply $code $err)" }
+            Set-ThemeBrush $note 'Ink' 'ThemeBad'
+        }
+        Update-LiveStatus
+    })
+}
+
+(Find-El 'StabilitySteadyBtn').Add_Click({ Set-VoiceStability 'deterministic' })
+(Find-El 'StabilityBalancedBtn').Add_Click({ Set-VoiceStability 'consistent' })
+(Find-El 'StabilityExpressiveBtn').Add_Click({ Set-VoiceStability 'expressive' })
+(Find-El 'IdleOffBtn').Add_Click({ Set-IdleUnload 0 })
+(Find-El 'Idle5Btn').Add_Click({ Set-IdleUnload 5 })
+(Find-El 'Idle10Btn').Add_Click({ Set-IdleUnload 10 })
+(Find-El 'Idle30Btn').Add_Click({ Set-IdleUnload 30 })
+(Find-El 'FreeVramBtn').Add_Click({ Invoke-FreeVram })
+
+# ---- Find more voices (GET /hf/search, POST /hf/download, GET /hf/status, POST /hf/cancel, POST /model) ----
+$script:hfResults = @()
+$script:hfQuery = $null
+$script:hfWatching = $false
+$script:hfLastActiveId = ''
+
+# Whether Kafka can speak with a model: only the engines the server has (Qwen3-TTS Base and LuxTTS), because only
+# they clone her voice from refs\kafka_ref_clean.wav (models.py classify_runtime_support).
+function Test-HfUsable($R) { return ("$(Get-JsonProp $R 'runtime_support')" -like 'native_*') }
+
+# The fit badge: how well a model runs on this PC (models.py evaluate_hf_compat: compat_level).
+function Get-HfFit($R) {
+    if (Get-JsonProp $R 'gated') { return @{ Text = 'Needs login'; Ink = 'ThemeWarn' } }
+    switch ("$(Get-JsonProp $R 'compat_level')") {
+        'fits'      { return @{ Text = 'Runs great'; Ink = 'ThemeOk' } }
+        'tight'     { return @{ Text = 'Runs'; Ink = 'ThemeAccent' } }
+        'cpu_only'  { return @{ Text = 'Runs'; Ink = 'ThemeAccent' } }
+        'too_large' { return @{ Text = 'Too big'; Ink = 'ThemeBad' } }
+    }
+    return @{ Text = 'Size unknown'; Ink = 'ThemeInkMuted' }
+}
+
+# The row's button: Use (installed and Kafka can speak with it), Download, or a word that says why not.
+function Get-HfAction($R, [string]$ActiveId) {
+    $usable = Test-HfUsable $R
+    $id = "$(Get-JsonProp $R 'local_id')"
+    if (Get-JsonProp $R 'gated') { return @{ Text = 'LOGIN NEEDED'; Enabled = $false; Kind = ''; Ink = 'ThemeWarn' } }
+    if ($usable -and $ActiveId -and $id -eq $ActiveId) { return @{ Text = 'ACTIVE'; Enabled = $false; Kind = ''; Ink = 'ThemeOk' } }
+    if (Get-JsonProp $R 'downloading') { return @{ Text = "$([int](Get-JsonProp $R 'download_pct'))%"; Enabled = $false; Kind = ''; Ink = 'ThemeAccent' } }
+    if (Get-JsonProp $R 'installed') {
+        if ($usable) { return @{ Text = 'USE'; Enabled = $true; Kind = 'use'; Ink = 'ThemeInkHi' } }
+        return @{ Text = 'DOWNLOADED'; Enabled = $false; Kind = ''; Ink = 'ThemeInkMuted' }
+    }
+    if ("$(Get-JsonProp $R 'compat_level')" -eq 'too_large') { return @{ Text = 'TOO BIG'; Enabled = $false; Kind = ''; Ink = 'ThemeInkMuted' } }
+    return @{ Text = 'DOWNLOAD'; Enabled = $true; Kind = 'download'; Ink = 'ThemeAccent' }
+}
+
+function Format-HfMeta($R) {
+    $dot = [char]0x00B7
+    $parts = New-Object System.Collections.Generic.List[string]
+    $author = "$(Get-JsonProp $R 'author')"
+    if ($author) { [void]$parts.Add($author) }
+    $w = Get-JsonProp $R 'weights_gb'
+    [void]$parts.Add($(if ($null -ne $w) { "$([Math]::Round([double]$w, 2)) GB on disk" } else { 'size unknown' }))
+    $v = Get-JsonProp $R 'est_vram_gb'
+    if ("$(Get-JsonProp $R 'compat_level')" -eq 'cpu_only') { [void]$parts.Add('CPU only') }
+    elseif ($null -ne $v) { [void]$parts.Add("~$([Math]::Round([double]$v, 1)) GB VRAM") }
+    $lic = @(@(Get-JsonProp $R 'tags') | Where-Object { "$_" -like 'license:*' } | Select-Object -First 1)
+    [void]$parts.Add($(if ($lic.Count -gt 0) { "$($lic[0])".Substring(8) } else { 'license not listed' }))
+    return ($parts -join "  $dot  ")
+}
+
+function Format-HfNote($R) {
+    if (Get-JsonProp $R 'gated') { return 'Needs a Hugging Face login, so True Kafka TTS cannot download it.' }
+    switch ("$(Get-JsonProp $R 'runtime_support')") {
+        'native_qwen'   { return 'Qwen3-TTS Base: clones Kafka from refs\kafka_ref_clean.wav.' }
+        'native_luxtts' { return 'LuxTTS: clones Kafka from refs\kafka_ref_clean.wav.' }
+    }
+    return 'Download only: it cannot clone Kafka from her reference clip.'
+}
+
+function Get-HfActiveId {
+    $id = Get-JsonProp $script:lastHealth 'model_id'
+    if ($id) { return "$id" }
+    return ''
+}
+
+function New-HfRow($R, [string]$ActiveId) {
+    $fit = Get-HfFit $R
+    $act = Get-HfAction $R $ActiveId
+    $row = New-Object Windows.Controls.Border
+    $row.Style = $window.FindResource('KWellCard')
+    Set-ThemeBrush $row 'Fill' 'ThemeWell'
+    Set-ThemeBrush $row 'Edge' $(if ($act.Text -eq 'ACTIVE') { 'ThemeOk' } else { 'ThemeHairline' })
+    $row.Padding = New-Object Windows.Thickness(12, 8, 12, 8)
+    $row.Margin = New-Object Windows.Thickness(0, 0, 0, 8)
+
+    $grid = New-Object Windows.Controls.Grid
+    $c0 = New-Object Windows.Controls.ColumnDefinition; $c0.Width = New-Object Windows.GridLength(1, [Windows.GridUnitType]::Star)
+    $c1 = New-Object Windows.Controls.ColumnDefinition; $c1.Width = [Windows.GridLength]::Auto
+    $grid.ColumnDefinitions.Add($c0); $grid.ColumnDefinitions.Add($c1)
+
+    $left = New-Object Windows.Controls.StackPanel
+    $left.Margin = New-Object Windows.Thickness(0, 0, 12, 0)
+    $left.VerticalAlignment = 'Center'
+    $top = New-Object Windows.Controls.StackPanel
+    $top.Orientation = 'Horizontal'
+    $name = New-Object Windows.Controls.TextBlock
+    $name.Style = $window.FindResource('KTextHeading')
+    $name.FontSize = 13
+    $name.Text = "$(Get-JsonProp $R 'name')"
+    $name.ToolTip = "$(Get-JsonProp $R 'repo')"
+    $name.TextTrimming = 'CharacterEllipsis'
+    $name.MaxWidth = 330
+    Set-ThemeBrush $name 'Ink' 'ThemeInkHi'
+    $badge = New-Object Windows.Controls.TextBlock
+    $badge.Style = $window.FindResource('KTextLabel')
+    $badge.Text = $fit.Text.ToUpper()
+    $badge.VerticalAlignment = 'Center'
+    $badge.Margin = New-Object Windows.Thickness(10, 0, 0, 0)
+    $badge.ToolTip = "$(Get-JsonProp $R 'compat_reason')"
+    Set-ThemeBrush $badge 'Ink' $fit.Ink
+    [void]$top.Children.Add($name); [void]$top.Children.Add($badge)
+    $meta = New-Object Windows.Controls.TextBlock
+    $meta.Style = $window.FindResource('KTextMeta')
+    $meta.Text = Format-HfMeta $R
+    $meta.Margin = New-Object Windows.Thickness(0, 3, 0, 0)
+    $meta.TextTrimming = 'CharacterEllipsis'
+    Set-ThemeBrush $meta 'Ink' 'ThemeInk'
+    $note = New-Object Windows.Controls.TextBlock
+    $note.Style = $window.FindResource('KTextMeta')
+    $note.Text = Format-HfNote $R
+    $note.Margin = New-Object Windows.Thickness(0, 2, 0, 0)
+    $note.TextTrimming = 'CharacterEllipsis'
+    Set-ThemeBrush $note 'Ink' $(if (Get-JsonProp $R 'gated') { 'ThemeWarn' } else { 'ThemeInkMuted' })
+    [void]$left.Children.Add($top); [void]$left.Children.Add($meta); [void]$left.Children.Add($note)
+    [Windows.Controls.Grid]::SetColumn($left, 0)
+
+    $btn = New-Object Windows.Controls.Button
+    $btn.Style = $window.FindResource('KBtnGlass')
+    $btn.Height = 32
+    $btn.MinWidth = 104
+    $btn.Padding = New-Object Windows.Thickness(14, 0, 14, 0)
+    $btn.VerticalAlignment = 'Center'
+    $btn.Content = $act.Text
+    $btn.IsEnabled = $act.Enabled
+    Set-ThemeBrush $btn 'Ink' $act.Ink
+    $btn.Tag = @{ Kind = $act.Kind; Repo = "$(Get-JsonProp $R 'repo')"; Id = "$(Get-JsonProp $R 'local_id')"; Name = "$(Get-JsonProp $R 'name')" }
+    $btn.ToolTip = if ($act.Kind -eq 'use') { 'Switch Kafka to this model' } elseif ($act.Kind -eq 'download') { 'Download from Hugging Face' } else { Format-HfNote $R }
+    $btn.Add_Click({
+        param($s, $e)
+        $t = $s.Tag
+        if ($t.Kind -eq 'use') { Invoke-HfUse $t.Id $t.Name } elseif ($t.Kind -eq 'download') { Start-HfDownload $t.Repo }
+    })
+    [Windows.Controls.Grid]::SetColumn($btn, 1)
+    [void]$grid.Children.Add($left); [void]$grid.Children.Add($btn)
+    $row.Child = $grid
+    return $row
+}
+
+function Show-HfResults {
+    $list = Find-El 'HfResultsList'
+    $list.Children.Clear()
+    if ($null -eq $script:hfQuery) { return }
+    $all = @($script:hfResults)
+    $showAll = [bool](Find-El 'HfShowAllCheck').IsChecked
+    $usable = @($all | Where-Object { Test-HfUsable $_ })
+    $other = @($all | Where-Object { -not (Test-HfUsable $_) })
+    $shown = if ($showAll) { @($usable) + @($other) } else { @($usable) }
+    $activeId = Get-HfActiveId
+    $script:hfLastActiveId = $activeId
+    foreach ($r in $shown) { [void]$list.Children.Add((New-HfRow $r $activeId)) }
+
+    $status = Find-El 'HfStatusText'
+    if ($all.Count -eq 0) {
+        $status.Text = if ($script:hfQuery) { "No text-to-speech models found for '$($script:hfQuery)'." } else { 'No text-to-speech models found.' }
+    } elseif ($showAll) {
+        $status.Text = "$($all.Count) models found. Kafka can speak with $($usable.Count) of them."
+    } else {
+        $more = if ($other.Count -gt 0) { " $($other.Count) more cannot clone her voice (tick the box to see them)." } else { '' }
+        $status.Text = if ($usable.Count -gt 0) { "Kafka can speak with $($usable.Count) of these models.$more" } else { "None of these models can clone Kafka's voice.$more" }
+    }
+    Set-ThemeBrush $status 'Ink' 'ThemeInkMuted'
+}
+
+function Start-HfSearch {
+    $q = (Find-El 'HfSearchBox').Text.Trim()
+    $status = Find-El 'HfStatusText'
+    $route = '/hf/search?limit=20&q=' + [Uri]::EscapeDataString($q)
+    $started = Start-StudioCall 'hf-search' 'GET' $route $null 30 {
+        param($reply, $code, $err)
+        (Find-El 'HfSearchBtn').IsEnabled = $true
+        $status = Find-El 'HfStatusText'
+        $hw = Get-JsonProp $reply 'hardware'
+        if ($null -ne $hw) { $script:hwInfo = $hw; $script:hwAt = [DateTime]::Now; Show-Hardware }
+        if ($code -eq 200 -and (Get-JsonProp $reply 'ok')) {
+            $script:hfQuery = "$(Get-JsonProp $reply 'query')"
+            $script:hfResults = @(Get-JsonProp $reply 'results')
+            Show-HfResults
+        } elseif ($code -eq 0) {
+            $status.Text = 'The server did not answer. Click Start above first, then search again.'
+            Set-ThemeBrush $status 'Ink' 'ThemeBad'
+        } else {
+            $status.Text = 'Could not reach Hugging Face. Check the internet connection and try again.'
+            $status.ToolTip = "$(Get-JsonProp $reply 'error')"
+            Set-ThemeBrush $status 'Ink' 'ThemeWarn'
+        }
+    }
+    if ($started -and $PreviewState -eq 'auto') {
+        (Find-El 'HfSearchBtn').IsEnabled = $false
+        $status.Text = 'Searching Hugging Face...'
+        Set-ThemeBrush $status 'Ink' 'ThemeAccent'
+    }
+}
+
+function Set-HfProgress([bool]$Show, [int]$Pct, [string]$Text, [string]$Ink) {
+    $row = Find-El 'HfProgRow'
+    $row.Visibility = if ($Show) { 'Visible' } else { 'Collapsed' }
+    if (-not $Show) { return }
+    $trackW = (Find-El 'HfProgTrack').ActualWidth
+    if ($trackW -le 0) { $trackW = 480 }
+    (Find-El 'HfProgFill').Width = [Math]::Max(8, [Math]::Round($trackW * ([Math]::Min(100, [Math]::Max(0, $Pct)) / 100.0)))
+    $pt = Find-El 'HfProgText'
+    $pt.Text = $Text
+    Set-ThemeBrush $pt 'Ink' $Ink
+    Set-ThemeBrush (Find-El 'HfProgFill') 'Fill' $Ink
+}
+
+# Marks a repo in the shown results (downloading, installed) and draws the list again.
+function Update-HfResultFlags([string]$Repo, [bool]$Downloading, [int]$Pct, $InstalledHf) {
+    $installed = @{}
+    foreach ($i in @($InstalledHf)) { $ir = "$(Get-JsonProp $i 'repo')"; if ($ir) { $installed[$ir.ToLower()] = $true } }
+    foreach ($r in @($script:hfResults)) {
+        $rr = "$(Get-JsonProp $r 'repo')".ToLower()
+        $isDl = ($Downloading -and $Repo -and $rr -eq $Repo.ToLower())
+        $r.downloading = $isDl
+        if ($isDl) { $r.download_pct = $Pct }
+        if ($installed.ContainsKey($rr)) { $r.installed = $true }
+    }
+    Show-HfResults
+}
+
+function Start-HfDownload([string]$Repo) {
+    Set-HfProgress $true 1 "Checking $Repo on Hugging Face..." 'ThemeAccent'
+    [void](Start-StudioCall 'hf-download' 'POST' '/hf/download' @{ repo = $Repo } 30 {
+        param($reply, $code, $err)
+        $status = Find-El 'HfStatusText'
+        $repo = "$(Get-JsonProp $reply 'repo')"
+        if (($code -eq 200 -or $code -eq 202) -and (Get-JsonProp $reply 'ok')) {
+            $script:hfWatching = $true
+            Set-HfProgress $true 1 "Downloading $repo..." 'ThemeAccent'
+            Update-HfResultFlags $repo $true 1 @()
+            $pollTimer.Interval = [TimeSpan]::FromMilliseconds(1200)
+            Request-HfStatus
+            return
+        }
+        Set-HfProgress $false 0 '' 'ThemeAccent'
+        if (Get-JsonProp $reply 'gated') {
+            $status.Text = 'That model needs a Hugging Face login, so True Kafka TTS cannot download it.'
+            Set-ThemeBrush $status 'Ink' 'ThemeWarn'
+        } elseif ($code -eq 409) {
+            $status.Text = 'Another download is running. Wait for it, or cancel it, then try again.'
+            Set-ThemeBrush $status 'Ink' 'ThemeWarn'
+        } elseif ($code -eq 0) {
+            $status.Text = 'The server did not answer. Click Start above first.'
+            Set-ThemeBrush $status 'Ink' 'ThemeBad'
+        } else {
+            $status.Text = "Download failed: $(Get-CallError $reply $code $err)"
+            Set-ThemeBrush $status 'Ink' 'ThemeBad'
+        }
+    })
+}
+
+function Request-HfStatus {
+    [void](Start-StudioCall 'hf-status' 'GET' '/hf/status' $null 5 {
+        param($reply, $code, $err)
+        if ($code -ne 200 -or $null -eq $reply) { return }
+        $repo = "$(Get-JsonProp $reply 'repo')"
+        $pct = [int](Get-JsonProp $reply 'pct')
+        if (Get-JsonProp $reply 'downloading') {
+            $script:hfWatching = $true
+            $msg = "$(Get-JsonProp $reply 'status')"
+            if (-not $msg) { $msg = "Downloading $repo..." }
+            Set-HfProgress $true $pct "$pct%  $([char]0x00B7)  $msg" 'ThemeAccent'
+            Update-HfResultFlags $repo $true $pct (Get-JsonProp $reply 'installed_hf')
+            return
+        }
+        if (-not $script:hfWatching) { return }
+        # The download this panel was watching has ended: say how
+        $script:hfWatching = $false
+        $errText = "$(Get-JsonProp $reply 'error')"
+        if ($errText -like 'gated*') {
+            Set-HfProgress $true 0 'That model needs a Hugging Face login, so True Kafka TTS cannot download it.' 'ThemeWarn'
+        } elseif ($errText -eq 'cancelled') {
+            Set-HfProgress $true 0 'Download cancelled.' 'ThemeInkMuted'
+        } elseif ($errText) {
+            Set-HfProgress $true 0 "Download failed: $errText" 'ThemeBad'
+        } else {
+            Set-HfProgress $true 100 'Download finished. Models Kafka can speak with now say Use.' 'ThemeOk'
+        }
+        Update-HfResultFlags '' $false 0 (Get-JsonProp $reply 'installed_hf')
+        Update-LiveStatus
+    })
+}
+
+function Stop-HfDownload {
+    (Find-El 'HfProgText').Text = 'Cancelling...'
+    [void](Start-StudioCall 'hf-cancel' 'POST' '/hf/cancel' @{} 5 {
+        param($reply, $code, $err)
+        Request-HfStatus
+    })
+}
+
+function Invoke-HfUse([string]$Id, [string]$Name) {
+    $status = Find-El 'HfStatusText'
+    $status.Text = "Switching to $Name..."
+    Set-ThemeBrush $status 'Ink' 'ThemeAccent'
+    [void](Start-StudioCall 'hf-use' 'POST' '/model' @{ id = $Id } 20 {
+        param($reply, $code, $err)
+        $status = Find-El 'HfStatusText'
+        if ($code -ge 200 -and $code -lt 300 -and (Get-JsonProp $reply 'ok')) {
+            $status.Text = if ("$(Get-JsonProp $reply 'action')" -eq 'downloading') { 'Downloading it first. Kafka switches to it when it is ready.' } else { 'Switching models. Piper speaks while the new one loads.' }
+            Set-ThemeBrush $status 'Ink' 'ThemeOk'
+        } elseif ($code -eq 0) {
+            $status.Text = 'The server did not answer. Click Start above first.'
+            Set-ThemeBrush $status 'Ink' 'ThemeBad'
+        } else {
+            $status.Text = "Could not switch: $(Get-CallError $reply $code $err)"
+            Set-ThemeBrush $status 'Ink' 'ThemeBad'
+        }
+        Update-LiveStatus
+    })
+}
+
+(Find-El 'HfSearchBtn').Add_Click({ Start-HfSearch })
+(Find-El 'HfSearchBox').Add_KeyDown({
+    param($s, $e)
+    if ($e.Key -eq [Windows.Input.Key]::Return) { $e.Handled = $true; Start-HfSearch }
+})
+(Find-El 'HfShowAllCheck').Add_Click({ Show-HfResults })
+(Find-El 'HfCancelBtn').Add_Click({ Stop-HfDownload })
+
+# Called by Update-ModelsPanel (each poll while the Models tab is open, or while a model downloads). Starts only
+# the calls that are due, so a poll costs nothing when everything is fresh.
+function Update-StudioExtras([bool]$Online) {
+    try {
+        $onTab = ($script:activeTabIdx -eq 3)
+        $now = [DateTime]::Now
+        if (-not $Online -and $PreviewState -eq 'auto') {
+            if ($onTab) {
+                (Find-El 'HfHardwareText').Text = Format-HardwareLine $script:hwInfo
+                (Find-El 'StabilityNowText').Text = 'Server offline'
+                Set-ThemeBrush (Find-El 'StabilityNowText') 'Ink' 'ThemeInkMuted'
+                (Find-El 'MemoryNoteText').Text = 'Server offline'
+                Set-ThemeBrush (Find-El 'MemoryNoteText') 'Ink' 'ThemeInkMuted'
+            }
+            return
+        }
+        if ($onTab -and ($now - $script:hwAt).TotalSeconds -gt 60) { $script:hwAt = $now; Request-Hardware }
+        if ($onTab -and ($now - $script:voiceSettingsAt).TotalSeconds -gt 20) { $script:voiceSettingsAt = $now; Request-VoiceSettings }
+        $dl = Get-JsonProp $script:lastHealth 'downloading_model'
+        if ($null -ne $dl -or $script:hfWatching) {
+            Request-HfStatus
+            $pollTimer.Interval = [TimeSpan]::FromMilliseconds(1200)
+        }
+        # The model in use changed (here, on a card, or from the tray): the result rows show it
+        if ($onTab -and $null -ne $script:hfQuery -and (Get-HfActiveId) -ne $script:hfLastActiveId) { Show-HfResults }
+    } catch {
+        if ($env:KAFKA_UI_SHOT) { [Console]::Out.WriteLine("ui-warn: models extras: $($_.Exception.Message)") }
+    }
 }
 
 # ---- Voice chat: the typed line and Kafka's answer as two bubbles, with Up / Down history like WoW's chat ----
@@ -3498,7 +4272,8 @@ function Send-ChatInput {
     (Find-El 'ClearChatBtn').IsEnabled = $false
     (Find-El 'SpeakInput').Focus() | Out-Null
 })
-(Find-El 'PlayGreetingBtn').Add_Click({ Invoke-SpeakLine (Format-GreetingLine $script:lastHealth) })
+# A name still being typed is saved first, so the greeting always says the name in the box
+(Find-El 'PlayGreetingBtn').Add_Click({ Save-PlayerName; Invoke-SpeakLine (Format-GreetingLine $script:lastHealth) })
 
 (Find-El 'SpeakInput').Add_PreviewKeyDown({
     param($s, $e)
@@ -3524,9 +4299,23 @@ function Send-ChatInput {
 })
 
 $script:savedBadgeTicks = 0
+# The name as Kafka will say it: one line of at most 24 characters. Curly quotes become a plain apostrophe (the
+# speech command quotes the line in single quotes), and the marks that mean something in a spoken line go:
+# {skull} raid icons, [item] links, <tags> and double quotes. An empty name falls back to Louie.
+function Get-CleanPlayerName([string]$Raw) {
+    $val = "$Raw"
+    foreach ($q in @(0x2018, 0x2019, 0x201A, 0x201B, 0x00B4, 0x0060)) { $val = $val.Replace([string][char]$q, "'") }
+    $val = $val -replace '\{[^}]*\}|\[[^\]]*\]|<[^>]*>', ' ' -replace '[\x00-\x1F\x7F{}\[\]<>"]', '' -replace '\s+', ' '
+    $val = $val.Trim()
+    if ($val.Length -gt 24) { $val = $val.Substring(0, 24).Trim() }
+    if (-not $val) { $val = 'Louie' }
+    return $val
+}
+
 function Save-PlayerName {
-    $val = (Find-El 'PlayerEditBox').Text.Trim()
-    if (-not $val) { $val = 'Louie'; (Find-El 'PlayerEditBox').Text = $val }
+    $box = Find-El 'PlayerEditBox'
+    $val = Get-CleanPlayerName $box.Text
+    if ($box.Text -ne $val) { $box.Text = $val }
     if ($val -eq $script:playerName) { return }
     $script:playerName = $val
     try {
