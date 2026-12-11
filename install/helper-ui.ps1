@@ -5359,6 +5359,7 @@ $window.Add_Closed({
     $updateTimer.Stop()
     Stop-UpdateDownload
     if ($appEventTimer) { $appEventTimer.Stop() }
+    if ($studioCallPoll) { $studioCallPoll.Stop() }
     Remove-TrayIcon
     foreach ($ev in @($script:showEvent, $script:exitEvent)) { if ($ev) { try { $ev.Dispose() } catch { } } }
     try { $mutex.ReleaseMutex(); $mutex.Dispose() } catch { }

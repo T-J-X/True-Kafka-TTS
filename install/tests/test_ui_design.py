@@ -566,6 +566,8 @@ TIMERS_THAT_KEEP_RUNNING = {
     ("helper-ui.ps1", "updatePoll"): "runs only while an update check downloads, and stops itself",
     ("helper-ui.ps1", "updateTimer"): "one update check every 30 minutes",
     ("helper-ui.ps1", "shotTimer"): "screenshot runs only (KAFKA_UI_SHOT), fires once",
+    ("helper-ui.ps1", "studioCallPoll"): "reads the Models tab's server calls (250 ms) only while one is in flight, and "
+                                         "stops itself: a model download goes on while the app is in the tray",
     ("helper-ui.ps1", "appEventTimer"): "the app's show and exit events (400 ms, two zero-wait checks): a hidden app must "
                                         "still open when started again, and close when the installer asks",
     ("installer-ui.ps1", "pollTimer"): "follows the running install, which goes on while the window is minimised",
