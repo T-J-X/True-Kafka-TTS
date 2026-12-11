@@ -165,11 +165,11 @@ def test_bad_requests(serve):
     backend.ensure_loaded(background=False)
     port, _ = serve(backend)
     sock = socket.create_connection(("127.0.0.1", port), timeout=5)
-    sock.sendall(b"POST /speak HTTP/1.1\r\nContent-Length: 5\r\n\r\n{bad}")
+    sock.sendall(b"POST /speak HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: 5\r\n\r\n{bad}")
     assert read_response(sock)[0] == 400
     assert read_response(request(port, "GET", "/nope"))[0] == 404
     sock = socket.create_connection(("127.0.0.1", port), timeout=5)
-    sock.sendall(b"POST /speak HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n")
+    sock.sendall(b"POST /speak HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: 999999999\r\n\r\n")
     assert read_response(sock)[0] == 400
 
 

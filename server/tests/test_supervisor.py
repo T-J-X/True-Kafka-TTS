@@ -33,7 +33,7 @@ def speak(port, text, rate=0):
     """Returns (status, voice header, seconds of audio, whether the end frame came)."""
     body = json.dumps({"text": text, "rate": rate}).encode()
     sock = socket.create_connection(("127.0.0.1", port), timeout=30)
-    sock.sendall(f"POST /speak HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body)
+    sock.sendall(f"POST /speak HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body)
     data = b""
     while True:
         chunk = sock.recv(65536)
@@ -290,7 +290,7 @@ def test_a_worker_that_resets_while_taking_a_line_does_not_leave_the_caller_wait
     try:
         body = json.dumps({"text": "The worker died just now.", "rate": 0}).encode()
         sock = real_connect(("127.0.0.1", server.server_address[1]), timeout=5)
-        sock.sendall(b"POST /speak HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+        sock.sendall(b"POST /speak HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
                      + f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
         reply = sock.recv(65536)  # before the fix: nothing came, and this timed out
         sock.close()

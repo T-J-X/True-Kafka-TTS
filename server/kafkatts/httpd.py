@@ -45,6 +45,7 @@ from .backends import (
     gpu_lost,  # noqa: F401 - gpu_lost is used here and by the tests
     save_voice_settings,
 )
+from .guard import from_browser, health_for_page, refusal
 from .hardware import detect_hardware
 from .pacing import SAMPLE_RATE, Cancelled
 from .prosody import HighShelf, PauseShaper, Prosody
@@ -600,40 +601,58 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
         self.close_connection = True
 
+    def _refused(self, method: str, route: str) -> bool:
+        refused = refusal(method, route, self.headers)
+        if refused is None:
+            return False
+        status, reason = refused
+        log.warning("refused %s %s from %s (Host %r, Origin %r): %s", method, route,
+                    self.address_string(), self.headers.get("Host"), self.headers.get("Origin"), reason)
+        self._json(status, {"ok": False, "error": reason})
+        return True
+
     def do_GET(self):
         route = self.path.split("?")[0]
+        if self._refused("GET", route):
+            return
         if route == "/health":
-            self._json(200, self.service.health(), cors=True)
+            health = self.service.health()
+            if from_browser(self.headers):
+                self._json(200, health_for_page(health), cors=True)
+            else:
+                self._json(200, health)
         elif route == "/hardware":
-            self._json(200, detect_hardware(), cors=True)
+            self._json(200, detect_hardware())
         elif route == "/voice-settings":
-            self._json(200, self.service.voice_settings(), cors=True)
+            self._json(200, self.service.voice_settings())
         else:
             self._json(404, {"error": "not found"})
 
     def do_POST(self):
         route = self.path.split("?")[0]
+        if self._refused("POST", route):
+            return
         if route == "/voice-settings":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 length = -1
             if not 0 < length <= MAX_BODY:
-                self._json(400, {"ok": False, "error": "bad Content-Length"}, cors=True)
+                self._json(400, {"ok": False, "error": "bad Content-Length"})
                 return
             try:
                 req = json.loads(self.rfile.read(length).decode("utf-8"))
                 if not isinstance(req, dict):
                     raise ValueError("expected JSON object")
             except (ValueError, UnicodeDecodeError):
-                self._json(400, {"ok": False, "error": "bad JSON"}, cors=True)
+                self._json(400, {"ok": False, "error": "bad JSON"})
                 return
             status, payload = self.service.set_voice_settings(
                 consistency=req.get("consistency"),
                 seed=req.get("seed"),
                 idle_unload_minutes=req.get("idle_unload_minutes"),
             )
-            self._json(status, payload, cors=True)
+            self._json(status, payload)
             return
         if route == "/unload":
             try:
@@ -642,7 +661,7 @@ class Handler(BaseHTTPRequestHandler):
                 length = 0
             if 0 < length <= MAX_BODY:
                 self.rfile.read(length)
-            self._json(200, self.service.unload(), cors=True)
+            self._json(200, self.service.unload())
             return
         if route != "/speak":
             self._json(404, {"error": "not found"})

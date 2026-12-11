@@ -132,15 +132,16 @@ Recommendation:
 - Do this in phase 2 (section 2), when the Rust host owns the bridge side, not before. Changing the
   Python supervisor to pipes is throw-away work.
 
-The pipe also fixes a security gap [code], which is the real reason to do it:
+The pipe also closes a security gap for good, which is the real reason to do it:
 
-- The supervisor's JSON routes send `Access-Control-Allow-Origin: *` and do not check `Content-Type`
-  (`_read_json_body`).
-- So any web page open in a browser can send a "simple" cross-origin POST to `127.0.0.1:41729`, for
-  example `/model`, `/model/delete`, `/hf/download`, `/unload` or `/speak`.
-- A pipe with an ACL for the signed-in user closes this.
-- Until then, a cheap fix in Python: reject POSTs whose `Content-Type` is not `application/json`, and
-  drop the CORS header on POST replies.
+- Up to Alpha 0.12.2 the supervisor's JSON routes sent `Access-Control-Allow-Origin: *` and read any
+  body as JSON. Any web page open in a browser could send a "simple" cross-origin POST to
+  `127.0.0.1:41729`, for example `/model`, `/model/delete`, `/hf/download`, `/unload` or `/speak`.
+- The stop-gap is in Python now (`server/kafkatts/guard.py`, used by the supervisor and the worker):
+  the Host must be a loopback name (no DNS rebinding), a browser may only read `/health` and gets
+  only the fields the Setup Guide shows, and a POST body must be `application/json`.
+- A loopback TCP port is still open to every local process. A pipe with an ACL for the signed-in
+  user closes that too.
 
 ## 4. Where latency really goes
 

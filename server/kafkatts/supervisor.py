@@ -47,6 +47,7 @@ from .backends import (
     DEFAULT_SEED,
     save_voice_settings,
 )
+from .guard import from_browser, health_for_page, refusal
 from .hardware import detect_hardware
 from .httpd import END, MAX_BODY, Server, Writer, frame, to_pcm16
 from .launch import direct_python
@@ -636,22 +637,38 @@ class SupervisorHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.close_connection = True
 
+    def _refused(self, method: str, route: str) -> bool:
+        refused = refusal(method, route, self.headers)
+        if refused is None:
+            return False
+        status, reason = refused
+        log.warning("refused %s %s from %s (Host %r, Origin %r): %s", method, route,
+                    self.address_string(), self.headers.get("Host"), self.headers.get("Origin"), reason)
+        self._json(status, {"ok": False, "error": reason})
+        return True
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         route = parsed.path
+        if self._refused("GET", route):
+            return
         if route == "/health":
-            self._json(200, self.sup.health(), cors=True)
+            health = self.sup.health()
+            if from_browser(self.headers):
+                self._json(200, health_for_page(health), cors=True)
+            else:
+                self._json(200, health)
         elif route == "/hardware":
             models_dir = self.sup.models.models_dir if self.sup.models is not None else None
-            self._json(200, detect_hardware(models_dir), cors=True)
+            self._json(200, detect_hardware(models_dir))
         elif route == "/models":
             models_dir = self.sup.models.models_dir if self.sup.models is not None else None
             hw = detect_hardware(models_dir)
             if self.sup.models is None:
-                self._json(200, {"models": [], "active_id": None, "hardware": hw}, cors=True)
+                self._json(200, {"models": [], "active_id": None, "hardware": hw})
             else:
                 self._json(200, {"models": self.sup.models.list_models(),
-                                 "active_id": self.sup.models.active_id, "hardware": hw}, cors=True)
+                                 "active_id": self.sup.models.active_id, "hardware": hw})
         elif route == "/hf/search":
             from .models import search_hf_models
             qs = urllib.parse.parse_qs(parsed.query)
@@ -672,18 +689,18 @@ class SupervisorHandler(BaseHTTPRequestHandler):
                     q, hw, limit=limit, installed_repos=installed,
                     active_repo=active_repo, downloading_repo=dl_repo, download_pct=dl_pct,
                 )
-                self._json(200, {"ok": True, "query": q, "hardware": hw, "results": results}, cors=True)
+                self._json(200, {"ok": True, "query": q, "hardware": hw, "results": results})
             except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
                 self._json(502, {"ok": False, "query": q, "hardware": hw, "results": [],
-                                 "error": f"Hugging Face search failed: {exc}"}, cors=True)
+                                 "error": f"Hugging Face search failed: {exc}"})
         elif route == "/hf/status":
             if self.sup.models is None:
                 self._json(200, {"downloading": False, "repo": None, "pct": 0,
-                                 "status": "", "error": "", "installed_hf": []}, cors=True)
+                                 "status": "", "error": "", "installed_hf": []})
             else:
-                self._json(200, self.sup.models.hf_status(), cors=True)
+                self._json(200, self.sup.models.hf_status())
         elif route == "/voice-settings":
-            self._json(200, self.sup.voice_settings(), cors=True)
+            self._json(200, self.sup.voice_settings())
         else:
             self._json(404, {"error": "not found"})
 
@@ -706,53 +723,55 @@ class SupervisorHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         route = urllib.parse.urlparse(self.path).path
+        if self._refused("POST", route):
+            return
         if route in ("/model", "/model/delete"):
             req, err = self._read_json_body()
             if err is not None or req is None:
-                self._json(400, {"ok": False, "error": err or "bad JSON"}, cors=True)
+                self._json(400, {"ok": False, "error": err or "bad JSON"})
                 return
             model_id = str(req.get("id") or "")
             status, payload = self.sup.select_model(model_id) if route == "/model" else self.sup.delete_model(model_id)
-            self._json(status, payload, cors=True)
+            self._json(status, payload)
             return
         if route == "/hf/download":
             req, err = self._read_json_body()
             if err is not None or req is None:
-                self._json(400, {"ok": False, "error": err or "bad JSON"}, cors=True)
+                self._json(400, {"ok": False, "error": err or "bad JSON"})
                 return
             if self.sup.models is None:
-                self._json(400, {"ok": False, "error": "model management is not enabled in this mode"}, cors=True)
+                self._json(400, {"ok": False, "error": "model management is not enabled in this mode"})
                 return
             status, payload = self.sup.models.start_hf_download(str(req.get("repo") or ""))
-            self._json(status, payload, cors=True)
+            self._json(status, payload)
             return
         if route == "/hf/cancel":
             _, err = self._read_json_body(allow_empty=True)
             if err is not None:
-                self._json(400, {"ok": False, "error": err}, cors=True)
+                self._json(400, {"ok": False, "error": err})
                 return
             cancelled = self.sup.models.cancel_download() if self.sup.models is not None else False
-            self._json(200, {"ok": True, "cancelled": cancelled}, cors=True)
+            self._json(200, {"ok": True, "cancelled": cancelled})
             return
         if route == "/voice-settings":
             req, err = self._read_json_body()
             if err is not None or req is None:
-                self._json(400, {"ok": False, "error": err or "bad JSON"}, cors=True)
+                self._json(400, {"ok": False, "error": err or "bad JSON"})
                 return
             status, payload = self.sup.set_voice_settings(
                 consistency=req.get("consistency"),
                 seed=req.get("seed"),
                 idle_unload_minutes=req.get("idle_unload_minutes"),
             )
-            self._json(status, payload, cors=True)
+            self._json(status, payload)
             return
         if route == "/unload":
             _, err = self._read_json_body(allow_empty=True)
             if err is not None:
-                self._json(400, {"ok": False, "error": err}, cors=True)
+                self._json(400, {"ok": False, "error": err})
                 return
             status, payload = self.sup.unload_vram()
-            self._json(status, payload, cors=True)
+            self._json(status, payload)
             return
         if route != "/speak":
             self._json(404, {"error": "not found"})
