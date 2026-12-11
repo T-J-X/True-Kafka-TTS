@@ -4133,19 +4133,453 @@ $pollTimer.Interval = [TimeSpan]::FromMilliseconds(3500)
 $pollTimer.Add_Tick({ Update-LiveStatus })
 $pollTimer.Start()
 
+# APP:BEGIN
+# ---- One app: the window and its tray icon --------------------------------------------------------------------
+# True Kafka TTS is one app, like any tray app: X (and Alt+F4) hides the window to the tray; the tray icon opens it
+# (click) or its menu (right-click); Quit in that menu ends the app AND stops the server it started (supervisor,
+# model worker, Piper), leaving app-quit.flag so that nothing starts the voice again until the app is opened
+# (common.ps1). Opening the app starts the server when it is not running, and starts it again if it stops.
+# The menu is a small window of the app's own (the kit's ghost buttons: they show where the pointer is, in dark
+# and light Windows alike), not the native popup menu, which could show no hover highlight.
+$script:appQuitting = $false
+$script:trayIcon = $null
+$script:trayMenu = $null
+$script:trayParts = @{}
+$script:trayImages = @{}
+$script:trayShownColour = ''
+$script:trayHintShown = $false
+$script:serverStartedAt = [DateTime]::MinValue
+$script:serverDownSince = $null
+$script:appEvents = @()
+# The server is the app's to start only in real use (not in previews and screenshot runs)
+$script:appOwnsServer = ($PreviewState -eq 'auto') -and -not $env:KAFKA_UI_SHOT
+
+function Write-AppLog([string]$Text) {
+    try {
+        $dir = Join-Path $env:LOCALAPPDATA 'KafkaTTS'
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+        $path = Join-Path $dir 'app.log'
+        if ((Test-Path -LiteralPath $path) -and (Get-Item -LiteralPath $path).Length -gt 200000) {
+            Move-Item -LiteralPath $path "$path.1" -Force
+        }
+        [IO.File]::AppendAllText($path, "$((Get-Date).ToString('yyyy-MM-dd HH:mm:ss')) $Text`r`n")
+    } catch { }
+}
+
+function Start-AppServer([string]$Why) {
+    $script:serverStartedAt = Get-Date
+    $script:serverDownSince = $null
+    try {
+        $how = Start-KafkaServerDirect -TokenKey $TokenKey
+        Write-AppLog "starting the server ($Why): $(if ($how) { $how } else { 'nothing could start it' })"
+    } catch {
+        Write-AppLog "starting the server ($Why) failed: $($_.Exception.Message)"
+    }
+}
+
+function Show-AppWindow {
+    if ($script:trayMenu) { $script:trayMenu.Hide() }
+    if (-not $window.IsVisible) { $window.Show() }
+    if ($window.WindowState -eq [Windows.WindowState]::Minimized) { $window.WindowState = [Windows.WindowState]::Normal }
+    [void]$window.Activate()
+    # Over a full-screen game too: up for a moment, then back to an ordinary window
+    $window.Topmost = $true
+    $window.Topmost = $false
+}
+
+function Hide-AppWindow {
+    Stop-ActiveSpeech
+    $window.Hide()
+    if ($script:trayIcon -and -not $script:trayHintShown -and -not (Get-RegValue 'HKCU:\SOFTWARE\KafkaTTS' 'TrayHintShown')) {
+        $script:trayHintShown = $true
+        try {
+            $script:trayIcon.ShowBalloonTip(6000, 'True Kafka TTS is still running',
+                "Kafka's voice keeps working in WoW. Click the tray icon to open the app; right-click it to quit.",
+                [Windows.Forms.ToolTipIcon]::None)
+            if (-not (Test-Path 'HKCU:\SOFTWARE\KafkaTTS')) { New-Item -Path 'HKCU:\SOFTWARE\KafkaTTS' -Force | Out-Null }
+            Set-ItemProperty -Path 'HKCU:\SOFTWARE\KafkaTTS' -Name 'TrayHintShown' -Value 1
+        } catch { }
+    }
+}
+
+function Get-TrayImage([string]$Colour) {
+    # The tray icon from the ring pictures (green, amber, red, grey), 32 px; the app icon when one is missing
+    if ($script:trayImages.ContainsKey($Colour)) { return $script:trayImages[$Colour] }
+    $img = $null
+    try {
+        $png = Join-Path $Assets "kafka_ring_$Colour.png"
+        if (Test-Path -LiteralPath $png) {
+            $src = New-Object Drawing.Bitmap($png)
+            $small = New-Object Drawing.Bitmap($src, 32, 32)
+            $src.Dispose()
+            $img = [Drawing.Icon]::FromHandle($small.GetHicon())
+        } else {
+            $ico = Join-Path $Assets 'kafka_app.ico'
+            if (Test-Path -LiteralPath $ico) { $img = New-Object Drawing.Icon($ico, 32, 32) }
+        }
+    } catch { }
+    $script:trayImages[$Colour] = $img
+    return $img
+}
+
+function Get-TrayTip {
+    # Windows takes at most 63 characters here (more throws)
+    $state = switch ($script:currentColour) {
+        'green' { 'Kafka is ready' }
+        'amber' { "Kafka's Piper backup speaks" }
+        'red'   { if ($null -eq $script:lastHealth) { 'the voice server is off' } else { 'the voice has a problem' } }
+        default { 'checking' }
+    }
+    $tip = "True Kafka TTS: $state"
+    if ($tip.Length -gt 63) { $tip = $tip.Substring(0, 63) }
+    return $tip
+}
+
+function Update-TrayState {
+    # Every health poll: the icon's colour and tip, and the server kept running while the app is open
+    if ($script:trayIcon) {
+        $colour = if ($script:currentColour -in 'green', 'amber', 'red') { $script:currentColour } else { 'grey' }
+        if ($colour -ne $script:trayShownColour) {
+            $img = Get-TrayImage $colour
+            if ($img) { $script:trayIcon.Icon = $img; $script:trayShownColour = $colour }
+        }
+        $script:trayIcon.Text = Get-TrayTip
+    }
+    if (-not $script:appOwnsServer -or $script:appQuitting) { return }
+    if ($null -ne $script:lastHealth) { $script:serverDownSince = $null; return }
+    if (-not $script:serverDownSince) { $script:serverDownSince = Get-Date }
+    # Down for 20 s, and not started in the last 5 minutes (a server takes a while to listen, and one that will
+    # not start is not started over and over): start it again
+    if (((Get-Date) - $script:serverDownSince).TotalSeconds -ge 20 -and ((Get-Date) - $script:serverStartedAt).TotalMinutes -ge 5) {
+        Start-AppServer 'it was not running'
+    }
+}
+
+function Invoke-TrayUnload {
+    # Free VRAM now: the server lets the model go (Piper speaks the next line while it loads again)
+    try {
+        $req = [Net.WebRequest]::Create("http://127.0.0.1:$Port/unload")
+        $req.Method = 'POST'
+        $req.ContentType = 'application/json'
+        $req.Timeout = 5000
+        $bytes = [Text.Encoding]::UTF8.GetBytes('{}')
+        $req.ContentLength = $bytes.Length
+        $rs = $req.GetRequestStream()
+        try { $rs.Write($bytes, 0, $bytes.Length) } finally { $rs.Close() }
+        $req.GetResponse().Close()
+        Write-AppLog 'freed the model from VRAM (tray menu)'
+    } catch {
+        Write-AppLog "freeing VRAM failed: $($_.Exception.Message)"
+    }
+}
+
+function Confirm-QuitWhileWow {
+    # One question, with "Don't ask again": quitting while WoW runs leaves WoW on its backup voice
+    $dlg = New-Object Windows.Window
+    $dlg.Title = 'Quit True Kafka TTS'
+    $dlg.WindowStyle = [Windows.WindowStyle]::None
+    $dlg.AllowsTransparency = $true
+    $dlg.Background = [Windows.Media.Brushes]::Transparent
+    $dlg.ResizeMode = [Windows.ResizeMode]::NoResize
+    $dlg.SizeToContent = [Windows.SizeToContent]::WidthAndHeight
+    $dlg.WindowStartupLocation = [Windows.WindowStartupLocation]::CenterScreen
+    $dlg.Topmost = $true
+    $dlg.FontFamily = $window.FontFamily
+    if ($window.IsVisible) { $dlg.Owner = $window; $dlg.WindowStartupLocation = [Windows.WindowStartupLocation]::CenterOwner }
+    $card = New-Object Windows.Controls.Border
+    $card.Width = 420
+    $card.CornerRadius = New-Object Windows.CornerRadius(16)
+    $card.Background = Brush '#F2121726'
+    $card.BorderBrush = $window.Resources['KHairline']
+    $card.BorderThickness = New-Object Windows.Thickness(1)
+    $card.Padding = New-Object Windows.Thickness(22, 20, 22, 18)
+    $stack = New-Object Windows.Controls.StackPanel
+    $title = New-Object Windows.Controls.TextBlock
+    $title.Text = 'World of Warcraft is running'
+    $title.Style = $window.Resources['KTextHeading']
+    $body = New-Object Windows.Controls.TextBlock
+    $body.Text = "Quitting True Kafka TTS stops Kafka's voice. WoW speaks with the backup Windows voice until you open True Kafka TTS again."
+    $body.Style = $window.Resources['KTextBody']
+    $body.TextWrapping = [Windows.TextWrapping]::Wrap
+    $body.Margin = New-Object Windows.Thickness(0, 8, 0, 12)
+    $ask = New-Object Windows.Controls.CheckBox
+    $ask.Content = "Don't ask again"
+    $ask.Style = $window.Resources['KCheck']
+    $row = New-Object Windows.Controls.StackPanel
+    $row.Orientation = [Windows.Controls.Orientation]::Horizontal
+    $row.HorizontalAlignment = [Windows.HorizontalAlignment]::Right
+    $row.Margin = New-Object Windows.Thickness(0, 16, 0, 0)
+    $keep = New-Object Windows.Controls.Button
+    $keep.Content = 'Keep running'
+    $keep.Style = $window.Resources['KBtnGhost']
+    $keep.IsCancel = $true
+    $keep.Margin = New-Object Windows.Thickness(0, 0, 8, 0)
+    $quit = New-Object Windows.Controls.Button
+    $quit.Content = 'Quit'
+    $quit.Style = $window.Resources['KBtnPrimary']
+    $quit.IsDefault = $true
+    # The answer goes to the button's own window ($this: no reliance on this function's variables in a handler)
+    $keep.Add_Click({ [Windows.Window]::GetWindow($this).DialogResult = $false })
+    $quit.Add_Click({ [Windows.Window]::GetWindow($this).DialogResult = $true })
+    [void]$row.Children.Add($keep)
+    [void]$row.Children.Add($quit)
+    foreach ($el in $title, $body, $ask, $row) { [void]$stack.Children.Add($el) }
+    $card.Child = $stack
+    $dlg.Content = $card
+    $dlg.Add_MouseLeftButtonDown({ try { $this.DragMove() } catch { } })
+    $answer = [bool]$dlg.ShowDialog()
+    if ($answer -and $ask.IsChecked) {
+        try {
+            if (-not (Test-Path 'HKCU:\SOFTWARE\KafkaTTS')) { New-Item -Path 'HKCU:\SOFTWARE\KafkaTTS' -Force | Out-Null }
+            Set-ItemProperty -Path 'HKCU:\SOFTWARE\KafkaTTS' -Name 'QuitWithoutAsking' -Value 1
+        } catch { }
+    }
+    return $answer
+}
+
+function Remove-TrayIcon {
+    if ($script:trayMenu) { try { $script:trayMenu.Close() } catch { }; $script:trayMenu = $null }
+    if ($script:trayIcon) {
+        try { $script:trayIcon.Visible = $false; $script:trayIcon.Dispose() } catch { }
+        $script:trayIcon = $null
+    }
+}
+
+function Invoke-AppQuit {
+    # Quit: the app and everything it started. Asks first while WoW runs (unless told not to).
+    if ($script:trayMenu) { $script:trayMenu.Hide() }
+    if ((Test-WowRunning) -and -not (Get-RegValue 'HKCU:\SOFTWARE\KafkaTTS' 'QuitWithoutAsking')) {
+        if (-not (Confirm-QuitWhileWow)) { return }
+    }
+    $script:appQuitting = $true
+    Write-AppLog 'quit: stopping the server, the model worker and Piper'
+    Set-AppQuitFlag
+    Remove-TrayIcon
+    Stop-ActiveSpeech
+    $window.Hide()
+    try { Stop-KafkaServer } catch { Write-AppLog "quit: stopping the server: $($_.Exception.Message)" }
+    $left = @(Get-KafkaServerProcesses)
+    Write-AppLog "quit: done ($($left.Count) server processes left)"
+    $window.Close()
+}
+
+function Exit-AppForUpdate {
+    # The installer's exit event: close, leave the server to the installer, do not mark a quit
+    Write-AppLog 'closing for the installer'
+    $script:appQuitting = $true
+    Remove-TrayIcon
+    Stop-ActiveSpeech
+    $window.Close()
+}
+
+function New-TrayMenuItem([string]$Text, [scriptblock]$OnClick, [bool]$Strong = $false) {
+    $label = New-Object Windows.Controls.TextBlock
+    $label.Text = $Text
+    $label.Width = 204
+    $label.TextAlignment = [Windows.TextAlignment]::Left
+    if ($Strong) { $label.FontWeight = [Windows.FontWeights]::Bold } else { $label.FontWeight = [Windows.FontWeights]::SemiBold }
+    $btn = New-Object Windows.Controls.Button
+    $btn.Style = $window.Resources['KBtnGhost']
+    $btn.Content = $label
+    $btn.Width = 228
+    $btn.Height = 30
+    $btn.HorizontalAlignment = [Windows.HorizontalAlignment]::Left
+    $btn.Add_Click($OnClick)
+    return $btn
+}
+
+function New-TrayRule {
+    $rule = New-Object Windows.Controls.Border
+    $rule.Height = 1
+    $rule.Margin = New-Object Windows.Thickness(6, 6, 6, 6)
+    $rule.Background = $window.Resources['KHairline']
+    return $rule
+}
+
+function New-TrayMenu {
+    $m = New-Object Windows.Window
+    $m.Title = 'True Kafka TTS'
+    $m.WindowStyle = [Windows.WindowStyle]::None
+    $m.AllowsTransparency = $true
+    $m.Background = [Windows.Media.Brushes]::Transparent
+    $m.ResizeMode = [Windows.ResizeMode]::NoResize
+    $m.SizeToContent = [Windows.SizeToContent]::WidthAndHeight
+    $m.ShowInTaskbar = $false
+    $m.Topmost = $true
+    $m.FontFamily = $window.FontFamily
+    $card = New-Object Windows.Controls.Border
+    $card.CornerRadius = New-Object Windows.CornerRadius(14)
+    $card.Background = Brush '#F2121726'
+    $card.BorderBrush = $window.Resources['KHairline']
+    $card.BorderThickness = New-Object Windows.Thickness(1)
+    $card.Padding = New-Object Windows.Thickness(8)
+    $card.Margin = New-Object Windows.Thickness(10)
+    $shadow = New-Object Windows.Media.Effects.DropShadowEffect
+    $shadow.BlurRadius = 18; $shadow.ShadowDepth = 3; $shadow.Opacity = 0.5; $shadow.Color = [Windows.Media.Colors]::Black
+    $card.Effect = $shadow
+    $stack = New-Object Windows.Controls.StackPanel
+
+    $head = New-Object Windows.Controls.TextBlock
+    $head.Style = $window.Resources['KTextLabel']
+    $head.Margin = New-Object Windows.Thickness(12, 4, 12, 2)
+    $status = New-Object Windows.Controls.StackPanel
+    $status.Orientation = [Windows.Controls.Orientation]::Horizontal
+    $status.Margin = New-Object Windows.Thickness(12, 2, 12, 0)
+    $dot = New-Object Windows.Shapes.Ellipse
+    $dot.Width = 7; $dot.Height = 7
+    $dot.Margin = New-Object Windows.Thickness(0, 0, 8, 0)
+    $dot.VerticalAlignment = [Windows.VerticalAlignment]::Center
+    $line = New-Object Windows.Controls.TextBlock
+    $line.Style = $window.Resources['KTextMeta']
+    $line.MaxWidth = 196
+    $line.TextTrimming = [Windows.TextTrimming]::CharacterEllipsis
+    [void]$status.Children.Add($dot)
+    [void]$status.Children.Add($line)
+    [void]$stack.Children.Add($head)
+    [void]$stack.Children.Add($status)
+    [void]$stack.Children.Add((New-TrayRule))
+
+    [void]$stack.Children.Add((New-TrayMenuItem 'Open True Kafka TTS' { Show-AppWindow } $true))
+    [void]$stack.Children.Add((New-TrayMenuItem 'Test voice' {
+        $script:trayMenu.Hide()
+        $cmd = Join-Path $AppRoot 'Test Kafka Voice.cmd'
+        if (Test-Path -LiteralPath $cmd) { Start-Process -FilePath 'cmd.exe' -ArgumentList '/d', '/c', "`"$cmd`"" -WorkingDirectory $AppRoot }
+    }))
+    $serverItem = New-TrayMenuItem 'Restart server' {
+        $script:trayMenu.Hide()
+        (Find-El 'RestartSrvBtn').RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+        $script:serverStartedAt = Get-Date
+    }
+    [void]$stack.Children.Add($serverItem)
+    [void]$stack.Children.Add((New-TrayMenuItem 'Free VRAM now' { $script:trayMenu.Hide(); Invoke-TrayUnload }))
+    [void]$stack.Children.Add((New-TrayMenuItem 'Check for updates' { Show-AppWindow; Start-UpdateCheck -Manual }))
+    [void]$stack.Children.Add((New-TrayMenuItem 'Run Kafka Doctor' {
+        $script:trayMenu.Hide()
+        $cmd = Join-Path $AppRoot 'Kafka Doctor.cmd'
+        if (Test-Path -LiteralPath $cmd) { Start-Process -FilePath 'cmd.exe' -ArgumentList '/d', '/c', "`"$cmd`"" -WorkingDirectory $AppRoot }
+    }))
+    [void]$stack.Children.Add((New-TrayMenuItem 'Open logs folder' {
+        $script:trayMenu.Hide()
+        $logs = Join-Path $env:LOCALAPPDATA 'KafkaTTS'
+        if (Test-Path -LiteralPath $logs) { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$logs`"" }
+    }))
+    [void]$stack.Children.Add((New-TrayRule))
+    [void]$stack.Children.Add((New-TrayMenuItem 'Quit True Kafka TTS' { Invoke-AppQuit }))
+
+    $card.Child = $stack
+    $m.Content = $card
+    $m.Add_Deactivated({ $script:trayMenu.Hide() })
+    $m.Add_PreviewKeyDown({
+        param($sender, $e)
+        if ($e.Key -eq [Windows.Input.Key]::Escape) { $e.Handled = $true; $script:trayMenu.Hide() }
+    })
+    $script:trayParts = @{ Head = $head; Dot = $dot; Line = $line; Server = $serverItem }
+    return $m
+}
+
+function Show-TrayMenu {
+    if (-not $script:trayMenu) { $script:trayMenu = New-TrayMenu }
+    $m = $script:trayMenu
+    $name = Format-KitVersion (Get-StudioKitTag)
+    $script:trayParts.Head.Text = if ($name) { "TRUE KAFKA TTS  $([char]0x00B7)  $($name.ToUpper())" } else { 'TRUE KAFKA TTS' }
+    $script:trayParts.Line.Text = (Find-El 'StateLineText').Text
+    $script:trayParts.Dot.Fill = (Find-El 'StateDot').Fill
+    $script:trayParts.Server.Content.Text = if ($null -ne $script:lastHealth) { 'Restart server' } else { 'Start server' }
+    # At the pointer, inside the work area (the taskbar can be on any edge). The pointer is in pixels, the window in
+    # device-independent units.
+    $scale = 1.0
+    try { $g = [Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $scale = $g.DpiX / 96.0; $g.Dispose() } catch { }
+    $pos = [Windows.Forms.Cursor]::Position
+    $x = $pos.X / $scale
+    $y = $pos.Y / $scale
+    $m.Content.Measure((New-Object Windows.Size([double]::PositiveInfinity, [double]::PositiveInfinity)))
+    $size = $m.Content.DesiredSize
+    $work = [Windows.SystemParameters]::WorkArea
+    $left = [Math]::Max($work.Left, [Math]::Min($x - $size.Width + 10, $work.Right - $size.Width))
+    $top = if ($y - $size.Height -ge $work.Top) { $y - $size.Height + 10 } else { $y - 10 }
+    $top = [Math]::Max($work.Top, [Math]::Min($top, $work.Bottom - $size.Height))
+    $m.Left = $left
+    $m.Top = $top
+    $m.Show()
+    # The menu takes the focus, so a click anywhere else closes it (Deactivated) like a native menu
+    [void]$m.Activate()
+}
+
+function New-AppTrayIcon {
+    try {
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        $icon = New-Object Windows.Forms.NotifyIcon
+        $img = Get-TrayImage 'grey'
+        if ($img) { $icon.Icon = $img }
+        $icon.Text = 'True Kafka TTS'
+        $icon.Add_MouseClick({
+            param($sender, $e)
+            if ($e.Button -eq [Windows.Forms.MouseButtons]::Right) { Show-TrayMenu }
+            elseif ($e.Button -eq [Windows.Forms.MouseButtons]::Left) { Show-AppWindow }
+        })
+        $icon.Add_BalloonTipClicked({ Show-AppWindow })
+        $icon.Visible = $true
+        return $icon
+    } catch {
+        Write-AppLog "no tray icon: $($_.Exception.Message)"
+        return $null
+    }
+}
+
+if (-not $env:KAFKA_UI_SHOT) {
+    $script:trayIcon = New-AppTrayIcon
+    # A second start (the Start menu, a shortcut) asks this one to show its window; the installer asks it to close
+    try {
+        $script:showEvent = New-Object Threading.EventWaitHandle($false, [Threading.EventResetMode]::AutoReset, $AppShowEventName)
+        $script:exitEvent = New-Object Threading.EventWaitHandle($false, [Threading.EventResetMode]::AutoReset, $AppExitEventName)
+        $appEventTimer = New-Object Windows.Threading.DispatcherTimer
+        $appEventTimer.Interval = [TimeSpan]::FromMilliseconds(400)
+        $appEventTimer.Add_Tick({
+            if ($script:exitEvent.WaitOne(0)) { Exit-AppForUpdate; return }
+            if ($script:showEvent.WaitOne(0)) { Show-AppWindow }
+        })
+        $appEventTimer.Start()
+    } catch {
+        Write-AppLog "no show event: $($_.Exception.Message)"
+    }
+}
+$pollTimer.Add_Tick({ Update-TrayState })
+
+$window.Add_Closing({
+    param($sender, $e)
+    # X and Alt+F4 hide to the tray; only Quit (or the installer, or a screenshot run) ends the app
+    if ($script:appQuitting -or $env:KAFKA_UI_SHOT -or -not $script:trayIcon) { return }
+    $e.Cancel = $true
+    Hide-AppWindow
+})
+# APP:END
+
 $window.Add_Closed({
     Stop-ActiveSpeech
     $animTimer.Stop()
     $pollTimer.Stop()
     $updateTimer.Stop()
     Stop-UpdateDownload
+    if ($appEventTimer) { $appEventTimer.Stop() }
+    Remove-TrayIcon
+    foreach ($ev in @($script:showEvent, $script:exitEvent)) { if ($ev) { try { $ev.Dispose() } catch { } } }
     try { $mutex.ReleaseMutex(); $mutex.Dispose() } catch { }
+    # The app's message loop (below) ends with its window
+    $window.Dispatcher.InvokeShutdown()
 })
 
 Apply-GlassTheme
 Select-HelperTab 0
 if ($env:KAFKA_UI_TAB) { $shotTab = 0; if ([int]::TryParse($env:KAFKA_UI_TAB, [ref]$shotTab)) { Select-HelperTab $shotTab } }
 Update-LiveStatus
+if ($script:appOwnsServer) {
+    # Opening the app asks for the voice: a Quit before no longer keeps it down, and a server that is not
+    # running is started now (Update-TrayState starts it again if it stops while the app is open)
+    Clear-AppQuitFlag
+    Write-AppLog "True Kafka TTS opened$(if ($StartMinimized) { ' in the tray' }) (pid $PID)"
+    if ($null -eq $script:lastHealth) { Start-AppServer 'the app opened' }
+}
+Update-TrayState
 Update-PcHealthChecks
 Update-WowAddonDetection
 Start-UpdateCheck
@@ -4185,4 +4619,15 @@ if ($env:KAFKA_UI_SHOT) {
     })
 }
 
-[void]$window.ShowDialog()
+# The window and the tray icon share this message loop. Not ShowDialog: hiding a window shown that way ends its
+# loop, and with it the app. At logon (-StartMinimized) the app starts in the tray, its window not shown yet.
+if ($StartMinimized -and $script:trayIcon) {
+    Suspend-Hero   # nothing moves until the window is first shown (Update-HeroAwake wakes it then)
+} else {
+    $window.Show()
+}
+try {
+    [Windows.Threading.Dispatcher]::Run()
+} finally {
+    Remove-TrayIcon
+}

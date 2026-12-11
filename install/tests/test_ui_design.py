@@ -566,6 +566,8 @@ TIMERS_THAT_KEEP_RUNNING = {
     ("helper-ui.ps1", "updatePoll"): "runs only while an update check downloads, and stops itself",
     ("helper-ui.ps1", "updateTimer"): "one update check every 30 minutes",
     ("helper-ui.ps1", "shotTimer"): "screenshot runs only (KAFKA_UI_SHOT), fires once",
+    ("helper-ui.ps1", "appEventTimer"): "the app's show and exit events (400 ms, two zero-wait checks): a hidden app must "
+                                        "still open when started again, and close when the installer asks",
     ("installer-ui.ps1", "pollTimer"): "follows the running install, which goes on while the window is minimised",
     ("installer-ui.ps1", "shotTimer"): "screenshot runs only (KAFKA_UI_SHOT), fires once",
     ("download-ui.ps1", "pollTimer"): "follows the download and closes the window when the script that owns it is gone",
