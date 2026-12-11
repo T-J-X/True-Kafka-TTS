@@ -1,0 +1,147 @@
+# True Kafka TTS: what still needs finishing (Alpha, after 0.12.2)
+
+Snapshot of the unfinished redesign. Base is `kit-v0.12.2` (`fe8886b`). This work was started by a
+multi-agent run that stopped on a quota error part way through, so the **server side is largely
+written but never wired to the UI**, and the **UI/tray side was not started on top of 0.12.2**.
+
+Legend: DONE = written and covered by tests, PARTIAL = code exists but is not wired or not verified,
+TODO = not started.
+
+## 0. Where things stand
+
+| Area | State | Where |
+| :-- | :-- | :-- |
+| Hardware probe (GPU, VRAM, CPU, RAM) | DONE (tests) | `server/kafkatts/hardware.py`, `server/tests/test_hardware_hf.py` |
+| Hugging Face TTS search + compatibility + download | PARTIAL: server endpoints exist, **no UI** | `supervisor.py` routes `/hardware`, `/hf/search`, `/hf/download`, `/hf/cancel`, `/hf/status`; `models.py` |
+| Qwen consistency presets and seed | PARTIAL: backend + `/voice-settings`, **no UI** | `backends.py`, `streaming.py`, `httpd.py`, `server/tests/test_consistency.py` |
+| Manual unload of VRAM | PARTIAL: `/unload` route exists, **no button** | `supervisor.py`, `httpd.py` |
+| Idle auto-unload | PARTIAL: flag exists, **default is off** (`0`) | `kafka_server.py` `--idle-unload-minutes` |
+| Version display `Alpha 0.x.y` and stale-`installed.txt` bug | PARTIAL: parsing done in `common.ps1`, `get-kafka.ps1`, `kafka_tray.py`; **needs an end-to-end check against `kit-v0.12.2` and legacy `kit-vN`** | `install/common.ps1`, `get-kafka.ps1`, `install/kafka_tray.py` |
+| Unified single app (Voice Studio = the app, tray = its Windows tray icon) | **TODO** | `install/helper-ui.ps1`, `install/kafka_tray.py` unchanged from 0.12.2 |
+| Tray right-click highlight | **TODO** | `kafka_tray.py` (pystray menu, see section 2) |
+| Quit shuts the server down fully | **TODO** | tray `quit()` and helper `Add_Closed` |
+| Duplicate processes in Task Manager | **TODO** (root cause known, section 3) | `install/common.ps1`, launchers |
+| Hero sheen consistency | **TODO** | `helper-ui.ps1`, `installer-ui.ps1`, `download-ui.ps1`, shared `KIT:` block |
+| Concept art (penthouse, balcony) as hero scenes | **TODO** (images were shared in chat, not yet in `install/assets`) | `install/assets/` |
+| Rust-first transport (named pipe / shared memory) | **TODO** (research + spec) | `bridge/src/client.rs` uses TCP today |
+| Pinned-RAM fast VRAM swap | **TODO** | `models.py`, `backends.py` |
+| Louie's 5060 Ti latency logs (about 4 s) | **TODO** (zip was never analysed) | user upload `logs_Louis_5060ti_16gb.zip` |
+| PowerShell version / wrapper-replacement plan | **TODO** (writing only) | section 8 |
+
+## 1. Version numbering and updater (finish and verify)
+
+- A release tag `kit-v0.12.2` must show as **Alpha 0.12.2**. Legacy tags `kit-v9`..`kit-v11` must still sort below it.
+- The "installed version" must come from the install folder's `kit-version.txt` first. `%LOCALAPPDATA%\KafkaKit\installed.txt`
+  is only a download-cache note and went stale (UI showed V9 with v11 installed). Confirm `Get-InstalledKitTag`-style logic
+  in `common.ps1` and `installed_kit_version()` in `kafka_tray.py` agree (the tray already prefers `kit-version.txt`).
+- Both Voice Studio and the tray must call the same rule. Add a test that feeds `kit-v0.12.2`, `kit-v11`, `v0.12.0 (abc1234)`.
+- Decide the Alpha number policy and write it down (suggested: `0.MINOR.PATCH`, minor bumps for features, patch for fixes).
+
+## 2. Tray: right-click highlight
+
+- Cause: pystray draws the native Win32 popup menu. `enable_windows_menu_theme()` calls the undocumented
+  `uxtheme` ordinal 135 (`SetPreferredAppMode`), which can leave items with no visible hover state when the app is not the
+  foreground window at the moment of the click.
+- Fix options (pick one): (a) call `SetForegroundWindow` on the tray's hidden window before `TrackPopupMenu`
+  (the documented fix for menus that do not track hover), then re-test dark and light mode;
+  (b) replace the native menu with a small custom WPF popup that uses the Kafka Glass kit (hover brush, press brush, focus ring).
+- Option (b) also matches the "one app" decision, because the tray becomes part of the same WPF process.
+
+## 3. One app, one process tree
+
+User decision: **True Kafka TTS is one app**. Voice Studio is its main window; the tray is the ordinary Windows tray icon.
+
+- `X` hides to tray. Tray **Quit** exits the app.
+- **Quit must stop everything it started**: supervisor, model worker, Piper, and (if enabled) the logon scheduled task must not
+  respawn it until the next launch. Target: zero `pythonw.exe` left in Task Manager, 0 MB RAM and VRAM.
+- Reopening the app starts the server if it is not running.
+- Task Manager showed four entries: supervisor + worker, each with a 0.6 MB `venv\Scripts\pythonw.exe` launcher stub in front
+  (a venv `pythonw.exe` re-launches the base interpreter). Fix by launching the base `python\pythonw.exe` with `PYTHONHOME`/`pyvenv.cfg`
+  semantics, or by starting with the venv interpreter but killing the whole tree (`taskkill /T`) and using a Windows Job Object
+  (`KillWithMe` in `supervisor.py` already does this for the worker; extend it to the supervisor).
+- Single instance: one named mutex for the whole app (today there is one for the helper and one for the tray). Remove the
+  separate tray scheduled task once the tray lives inside the app, or keep a tiny launcher task that only starts the app.
+- Decide: does closing the app while WoW is running warn the user that Kafka will go silent? (Suggested: one confirm, with "don't ask again".)
+
+## 4. Models tab: Hugging Face search with detected hardware
+
+Server is ready; the UI is missing.
+
+- Add a "Find more voices" panel: shows detected GPU, VRAM, CPU, RAM (from `GET /hardware`), a search box (`GET /hf/search?q=`),
+  result rows with a fit badge (Runs great / Runs / Too big), size on disk, VRAM estimate, license, and a Download button
+  (`POST /hf/download`, progress from `GET /hf/status`, `POST /hf/cancel`).
+- Only models the engine can actually run should say "Use". Everything else should say "Download only" or be hidden. State
+  which backends exist (Qwen3-TTS, LuxTTS today) and what adding a new backend takes.
+- Gated repos must show a clear "needs a Hugging Face login" message, not a failed download.
+- Remember every model must clone from `refs/kafka_ref_clean.wav` (+ transcript). A model with no cloning is useless here.
+
+## 5. Memory behaviour
+
+- Only one model resident at a time (worker is a separate process, so switching frees RAM and VRAM). Add a test that asserts the
+  old worker PID is gone after a swap and that no inactive model is cached in the supervisor process.
+- Add **Free VRAM now** button (calls `/unload`) and an **Unload after N idle minutes** setting (default decision needed;
+  suggested 10 min when a GPU model is active, off for LuxTTS).
+- First line after unload: Piper covers it while the model reloads (already how swaps work).
+- Fast reload: keep weights in pinned host RAM only when the user opts in ("Quick wake", costs RAM). Otherwise cold reload from disk.
+  Measure first: LuxTTS cold load was 1.6 s, Qwen 0.6B about 14 s (mostly CUDA graph capture, not disk).
+- VRAM reality for the docs: Rust bridge 0, Piper 0, LuxTTS about 0.5 GB, Qwen 0.6B about 2.2 GB, Qwen 1.7B about 4.2 GB.
+  A bare PyTorch CUDA context is already 400 to 500 MB.
+
+## 6. Voice consistency (1.7B vs 0.6B)
+
+You are not imagining it. Reasons (all measured or documented in code):
+
+1. Different model sizes read the same reference clip differently, so timbre and pacing differ between 1.7B and 0.6B.
+2. Sampling is random (temperature, top-k, top-p). The server already reseeds each sentence (`--seed`, default 1234), but a
+   line is split into sentences, so the second sentence starts from a different point of the voice.
+3. Streaming chunk size and the pacing margin change when audio starts, which changes how the first words sound.
+4. Phrase-cache hits replay stored audio, so a repeated line sounds identical while a new line is freshly sampled.
+
+Remaining work: expose the presets that exist in `backends.py` (`DEFAULT_CONSISTENCY`, `DEFAULT_SEED`) in a "Voice stability" control
+(Steady / Balanced / Expressive), include the preset and seed in the cache fingerprint (check `test_consistency.py` covers this),
+and show the active preset in the UI.
+
+## 7. UI polish and art
+
+- One sheen definition in the shared `KIT:BEGIN..KIT:END` block, used by every screen (hero, buttons, cards): same angle, speed,
+  and intensity. Today each screen tunes its own. Update the identical-kit test if the block changes.
+- Animations from 0.12.x (3D depth, spirit threads, parallax, speech meter) stay. Cap GPU cost when the window is hidden or minimised
+  (stop timers on hide). Verify idle CPU is about 0 when minimised to tray.
+- Add the two concept-art scenes (rainy penthouse window, rainy balcony) as extra hero scenes. Keep the left half dark and calm so
+  the glass column stays readable; keep the subject on the right stage. Generate extra scenes in the same style with ComfyUI,
+  optionally add depth maps for parallax. Keep all art tasteful for a 21+ audience and inside the existing "lace set" look.
+- Check the 21+ gate and text in the installer, guide and README are consistent.
+
+## 8. Rust-first plan and PowerShell question (writing)
+
+- Latest PowerShell: **7.x** (cross-platform, .NET). The app uses **Windows PowerShell 5.1** because it ships with every Windows 10/11
+  and needs no install. WPF windows work in both, but 7.x is not preinstalled, so the one-line installer cannot assume it.
+- Better wrapper options, in order of effort: (1) keep PowerShell only as the installer, move the window and tray to one compiled
+  app (Rust with `windows` crate + a small UI layer, or .NET/WinUI if Rust UI is too slow to build); (2) keep Python for the model
+  worker only, with the supervisor, tray, transport and updater in Rust; (3) later, run ONNX models in-process in Rust (`ort`)
+  so Python is optional for LuxTTS/Piper-class models.
+- Transport: today `bridge/src/client.rs` opens a TCP connection per line (measured 3 to 6 ms overhead, so not the main cost).
+  A persistent Windows named pipe or shared-memory PCM ring buffer removes connection setup and can get under 0.5 ms. Worth doing
+  after the first-audio latency below, because model time dominates.
+- Where the time really goes (from Louie's earlier logs): bridge + HTTP 3 to 6 ms; Qwen first audio 174 to 224 ms uncontended;
+  WoW uncapped frames starve the GPU and drop Qwen to 0.56x to 0.63x realtime. Fixes that matter more than the protocol:
+  cap WoW foreground FPS, higher-priority CUDA stream (done), smaller `chunk_frames` (done), a lighter model (LuxTTS).
+- Piper-class speed for a cloned voice: LuxTTS gets to about 300 ms a line on an RTX 3070 Ti today. Next candidates to evaluate
+  with the same reference clip: ONNX int8 paths (CPU, 0 VRAM), distilled flow-matching models, anything that exposes ONNX.
+
+## 9. Open items from your chat that were never actioned
+
+- Analyse `logs_Louis_5060ti_16gb.zip` (about 4 s latency) and report numbers per stage.
+- Add "Louie" pronunciation and name editing checks to the new Voice Studio (greeting uses the saved name).
+- Unify "Alpha" wording: channel name is **Alpha**, version is **0.x.y**, release tag stays `kit-v0.x.y`.
+- Tutorial / Setup Guide: update for the single-app model, Models tab and HF search.
+
+## 10. Verification checklist before the next release
+
+- `pytest server/tests install/tests` green (needs `torch` for `test_consistency.py`, so run in the install venv).
+- `install/tests/ui_checks.ps1` renders every screen with zero `ui-warn:*`.
+- `install/tests/installer_checks.ps1`, `tools/tests/get_kafka_test.ps1`, bridge `cargo test`.
+- Live: start app, Quit, confirm no Kafka/Python process remains; start again, confirm one tray icon, one window, one server.
+- Live: right-click tray shows hover highlight in dark and light Windows mode.
+- Live: swap 1.7B -> 0.6B -> LuxTTS, confirm only one worker PID and VRAM drops to that model's size.
+- Hygiene: pure ASCII `.ps1`, LF endings, no personal paths, author `TJX <TJX@Ngage.com>`, no co-author trailer.
