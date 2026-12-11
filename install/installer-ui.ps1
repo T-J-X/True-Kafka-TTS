@@ -1169,7 +1169,7 @@ $script:HeroSpec = @{
     'download'      = @{ Art = 'kafka_hero_lace_desk.jpg';   Focus = '0.74,0.16'; Rings = '1490 600 280 49 -8 13 1 0.32 4.4; 1500 430 230 40 8 17 -1 0.26 3.6' }
     'install'       = @{ Art = 'kafka_hero_lace_walk.jpg';   Focus = '0.68,0.18'; Rings = '1370 552 270 47 3 14 1 0.32 4.4; 1368 375 225 39 6 18 -1 0.26 3.6' }
     'install_alt1'  = @{ Art = 'kafka_hero_lace_balcony.jpg'; Focus = '0.78,0.20'; Rings = '1558 540 225 39 9 14 1 0.32 4.4; 1585 315 165 29 9 18 -1 0.26 3.6' }
-    'studio'        = @{ Art = 'kafka_hero_mic.jpg';    Focus = '0.77,0.20'; Rings = '1500 500 380 66 -20 13 1 0.32 4.4; 1483 375 345 60 3 17 -1 0.26 3.6' }
+    'studio'        = @{ Art = 'kafka_hero_lace_mic.jpg';    Focus = '0.77,0.20'; Rings = '1500 500 380 66 -20 13 1 0.32 4.4; 1483 375 345 60 3 17 -1 0.26 3.6' }
     'studio_wow'    = @{ Art = 'kafka_hero_lace_finger.jpg'; Focus = '0.73,0.18'; Rings = '1454 648 375 66 -9 13 1 0.32 4.4; 1419 363 240 42 -3 16 -1 0.28 4.0' }
     'studio_health' = @{ Art = 'kafka_hero_exam.jpg';   Focus = '0.73,0.17'; Rings = '1395 672 300 52 6 13 1 0.32 4.4; 1470 430 230 40 8 17 -1 0.26 3.6' }
     'studio_models' = @{ Art = 'kafka_hero_runway.jpg'; Focus = '0.74,0.12'; Rings = '1383 576 225 39 -6 13 1 0.32 4.4; 1421 399 210 37 -6 17 -1 0.26 3.6' }
